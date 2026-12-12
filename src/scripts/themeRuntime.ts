@@ -386,6 +386,93 @@ export function getCurrentWallpaperUrl(): string {
 let lastColorKey = '';
 let lastTokens: Record<string, string> | null = null;
 let lastLangApplied = '';
+let lastFaviconKey = '';
+let lastFaviconDataUrl = '';
+let faviconMaskPromise: Promise<HTMLImageElement | null> | null = null;
+
+const FAVICON_COOKIE_9_PATH =
+  'M50 3C57 3 62 9 68.5 11.4C75 13.8 83 12 87.5 17.5C92 23 90.5 31 93 37.5C95.5 44 100 49.5 98.5 56.5C97 63.5 90.5 67.5 87.5 73.5C84.5 79.5 85 87.5 79 91.5C73 95.5 65.5 92.5 59 94C52.5 95.5 47.5 99.5 41 97.5C34.5 95.5 31 89 25 85.5C19 82 11 82.5 7.5 76C4 69.5 7.5 62.5 6 56C4.5 49.5 0.5 44 2.5 37.5C4.5 31 11 27.5 14.5 21.5C18 15.5 18 7.5 24.5 4.5C31 1.5 38 5.5 44 4.2C46.2 3.7 48.1 3 50 3Z';
+
+function loadFaviconMaskImage(): Promise<HTMLImageElement | null> {
+  if (faviconMaskPromise) return faviconMaskPromise;
+  faviconMaskPromise = new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = '/images/sonetto-monet-line.png';
+  });
+  return faviconMaskPromise;
+}
+
+function applyFaviconHref(dataUrl: string): void {
+  if (!dataUrl) return;
+  let link = document.getElementById('site-favicon') as HTMLLinkElement | null;
+  if (!link) {
+    link = document.querySelector<HTMLLinkElement>('link[rel~="icon"]');
+  }
+  if (!link) {
+    link = document.createElement('link');
+    link.id = 'site-favicon';
+    link.rel = 'icon';
+    document.head.appendChild(link);
+  }
+  link.type = 'image/png';
+  if (link.href !== dataUrl) {
+    link.href = dataUrl;
+  }
+}
+
+function updateDynamicMonetFavicon(bgHex: string, fgHex: string): void {
+  if (!bgHex || !fgHex || typeof document === 'undefined') return;
+  const key = `${bgHex}|${fgHex}`;
+  if (key === lastFaviconKey && lastFaviconDataUrl) {
+    applyFaviconHref(lastFaviconDataUrl);
+    return;
+  }
+  loadFaviconMaskImage().then((maskImg) => {
+    if (!maskImg) return;
+    try {
+      const size = 64;
+      const canvas = document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      // 1. M3 Expressive 9-petal scalloped cookie backing in Monet primary-container
+      ctx.save();
+      ctx.scale(size / 100, size / 100);
+      ctx.fillStyle = bgHex;
+      ctx.fill(new Path2D(FAVICON_COOKIE_9_PATH));
+      ctx.restore();
+
+      // 2. Tint Sonetto monochrome line-art mask in Monet on-primary-container
+      const fgCanvas = document.createElement('canvas');
+      fgCanvas.width = size;
+      fgCanvas.height = size;
+      const fgCtx = fgCanvas.getContext('2d');
+      if (!fgCtx) return;
+      const pad = Math.round(size * 0.11);
+      const drawSize = size - pad * 2;
+      fgCtx.imageSmoothingEnabled = true;
+      fgCtx.imageSmoothingQuality = 'high';
+      fgCtx.drawImage(maskImg, pad, pad, drawSize, drawSize);
+      fgCtx.globalCompositeOperation = 'source-in';
+      fgCtx.fillStyle = fgHex;
+      fgCtx.fillRect(0, 0, size, size);
+
+      // 3. Composite tinted line-art cleanly over cookie-9
+      ctx.drawImage(fgCanvas, 0, 0);
+      const dataUrl = canvas.toDataURL('image/png');
+      lastFaviconKey = key;
+      lastFaviconDataUrl = dataUrl;
+      applyFaviconHref(dataUrl);
+    } catch {
+      // Fall back silently to static /favicon.svg
+    }
+  });
+}
 
 export function applyPrefs(prefs: UserPrefs, persist = true, options?: { silent?: boolean }): void {
   const root = document.documentElement;
@@ -451,6 +538,14 @@ export function applyPrefs(prefs: UserPrefs, persist = true, options?: { silent?
     applyM3TokensToRoot(tokens);
     lastColorKey = colorKey;
     lastTokens = tokens;
+  }
+
+  if (!options?.silent && tokens) {
+    const bgHex = tokens['--md-sys-color-primary-container'];
+    const fgHex = tokens['--md-sys-color-on-primary-container'];
+    if (bgHex && fgHex) {
+      updateDynamicMonetFavicon(bgHex, fgHex);
+    }
   }
 
   document.querySelectorAll<HTMLElement>('.post-feed').forEach((feed) => {
