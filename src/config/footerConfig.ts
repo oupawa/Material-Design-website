@@ -28,7 +28,7 @@ export const footerConfig: FooterConfig = {
     { label: 'RSS', href: '/rss.xml', external: true },
     { label: 'Sitemap', href: '/sitemap-index.xml', external: true },
     { label: '归档', href: '/archive' },
-    { label: '友人帐', href: '/friends' },
+    { label: '社交', href: '/friends' },
     { label: '赞助', href: '/sponsor' },
   ],
 };

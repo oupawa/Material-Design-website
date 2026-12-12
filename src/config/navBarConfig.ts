@@ -68,7 +68,7 @@ export const navBarConfig: {
     },
     {
       key: 'nav.friends',
-      label: '友人帐',
+      label: '社交',
       href: '/friends',
       icon: 'group',
     },

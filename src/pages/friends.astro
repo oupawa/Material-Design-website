@@ -8,16 +8,16 @@ const categories = Array.from(new Set(friendsConfig.items.map((f) => f.category)
 const copySnippet = JSON.stringify(friendsConfig.applyInfo, null, 2);
 ---
 
-<BaseLayout title="友人帐" description="志同道合的开发者、设计师与独立博客朋友们。">
+<BaseLayout title="社交" description="我和我的开源社区与朋友">
   <div class="mx-auto max-w-6xl px-4 py-8 sm:px-6">
     <header class="md3-card-filled mb-6 p-6 sm:p-8">
       <div class="inline-flex items-center gap-1.5 rounded-full bg-primary-container px-3 py-1 text-xs font-bold text-on-primary-container">
         <Icon name="group" size={14} />
-        <span>Friends · 友人帐</span>
+        <span>Friends · 社交</span>
       </div>
-      <h1 class="mt-3 text-3xl font-extrabold tracking-tight text-on-surface">友人帐</h1>
+      <h1 class="mt-3 text-3xl font-extrabold tracking-tight text-on-surface">社交</h1>
       <p class="mt-1 text-sm text-on-surface-variant">
-        海内存知己，天涯若比邻。这里收录了优秀的开源社区、设计灵感与独立创作者站点。
+        我和我的开源社区与朋友
       </p>
 
       <div class="mt-5 flex flex-wrap gap-1.5 border-t border-outline-variant/60 pt-4" id="friends-cat-filters">
