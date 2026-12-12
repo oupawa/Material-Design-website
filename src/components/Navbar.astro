@@ -33,13 +33,17 @@ function isActive(href?: string): boolean {
         href="/"
         class="group flex items-center gap-2.5 rounded-full py-1.5 pl-1.5 pr-3.5 transition-colors hover:bg-surface-container-high"
       >
-        <span class="relative flex h-10 w-10 items-center justify-center">
+        <span class="relative flex h-11 w-11 shrink-0 items-center justify-center">
           <ExpressiveShape
             variant="cookie-9"
-            size={40}
-            class="text-primary-container transition-transform duration-500 ease-out group-hover:rotate-45 group-hover:scale-105"
+            size={44}
+            class="sonetto-brand-shape pointer-events-none absolute inset-0 z-0 m-auto text-primary-container"
           />
-          <Icon name="auto_awesome" size={18} class="absolute text-on-primary-container" />
+          <span
+            role="img"
+            aria-label="十四行诗 Sonetto 莫奈线条头像"
+            class="sonetto-monet-icon relative z-10 block h-[34px] w-[34px] shrink-0"
+          />
         </span>
         {navBarConfig.showLogoText && (
           <div class="flex flex-col leading-tight">
@@ -152,31 +156,11 @@ function isActive(href?: string): boolean {
       <button
         id="open-settings-btn"
         type="button"
-        class="sonetto-topbar-btn group relative inline-flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-        aria-label="M3 Expressive 外观定制（十四行诗）"
-        title="Sonetto · Material 3 Expressive 2025 调色与外观设置"
+        class="md3-icon-btn tonal"
+        aria-label="M3 Expressive 外观定制"
+        title="Material 3 Expressive 2025 调色与字体设置"
       >
-        <ExpressiveShape
-          variant="cookie-9"
-          size={44}
-          class="sonetto-topbar-ring pointer-events-none absolute inset-0 z-0 m-auto text-primary-container"
-        />
-        <span class="sonetto-topbar-avatar-clip relative z-10 flex h-[38px] w-[38px] shrink-0 items-center justify-center overflow-hidden bg-surface-container-highest shadow-xs">
-          <img
-            src="/images/sonetto-topbar-avatar.png"
-            alt="十四行诗 Sonetto"
-            width="38"
-            height="38"
-            decoding="async"
-            class="sonetto-topbar-avatar-img h-full w-full object-cover object-top"
-          />
-        </span>
-        <span
-          aria-hidden="true"
-          class="sonetto-topbar-badge pointer-events-none absolute -bottom-0.5 -right-0.5 z-20 flex h-[17px] w-[17px] items-center justify-center rounded-full bg-primary text-on-primary shadow-sm ring-2 ring-surface"
-        >
-          <Icon name="palette" size={10} />
-        </span>
+        <Icon name="palette" size={20} />
       </button>
     </div>
   </div>
@@ -194,9 +178,17 @@ function isActive(href?: string): boolean {
   >
     <div class="mb-4 flex items-center justify-between px-2 pt-1">
       <div class="flex items-center gap-2.5">
-        <span class="relative flex h-9 w-9 items-center justify-center">
-          <ExpressiveShape variant="cookie-9" size={36} class="text-primary-container" />
-          <Icon name="auto_awesome" size={17} class="absolute text-on-primary-container" />
+        <span class="relative flex h-10 w-10 shrink-0 items-center justify-center">
+          <ExpressiveShape
+            variant="cookie-9"
+            size={40}
+            class="pointer-events-none absolute inset-0 z-0 m-auto text-primary-container"
+          />
+          <span
+            role="img"
+            aria-label="十四行诗 Sonetto 莫奈线条头像"
+            class="sonetto-monet-icon relative z-10 block h-[30px] w-[30px] shrink-0"
+          />
         </span>
         <div>
           <span class="block text-base font-extrabold text-on-surface">{siteConfig.title}</span>
@@ -268,51 +260,32 @@ function isActive(href?: string): boolean {
     box-shadow: var(--md-sys-elevation-1);
   }
 
-  /* M3 Expressive Top-Right Sonetto Avatar Action Button */
-  .sonetto-topbar-btn {
-    transition: transform 220ms var(--md-sys-motion-spring-default);
-  }
-  .sonetto-topbar-btn:active {
-    transform: scale(0.92);
-  }
-  .sonetto-topbar-btn :global(.sonetto-topbar-ring) {
+  /* M3 Expressive Top-Left Sonetto Monet Line-Art Brand Icon */
+  .group :global(.sonetto-brand-shape) {
     transition:
-      transform 460ms var(--md-sys-motion-spring-default),
+      transform 480ms var(--md-sys-motion-spring-default),
       color 220ms var(--md-sys-motion-emphasized);
   }
-  .sonetto-topbar-avatar-clip {
-    -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cpath fill='black' d='M50 3C57 3 62 9 68.5 11.4C75 13.8 83 12 87.5 17.5C92 23 90.5 31 93 37.5C95.5 44 100 49.5 98.5 56.5C97 63.5 90.5 67.5 87.5 73.5C84.5 79.5 85 87.5 79 91.5C73 95.5 65.5 92.5 59 94C52.5 95.5 47.5 99.5 41 97.5C34.5 95.5 31 89 25 85.5C19 82 11 82.5 7.5 76C4 69.5 7.5 62.5 6 56C4.5 49.5 0.5 44 2.5 37.5C4.5 31 11 27.5 14.5 21.5C18 15.5 18 7.5 24.5 4.5C31 1.5 38 5.5 44 4.2C46.2 3.7 48.1 3 50 3Z'/%3E%3C/svg%3E");
-    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cpath fill='black' d='M50 3C57 3 62 9 68.5 11.4C75 13.8 83 12 87.5 17.5C92 23 90.5 31 93 37.5C95.5 44 100 49.5 98.5 56.5C97 63.5 90.5 67.5 87.5 73.5C84.5 79.5 85 87.5 79 91.5C73 95.5 65.5 92.5 59 94C52.5 95.5 47.5 99.5 41 97.5C34.5 95.5 31 89 25 85.5C19 82 11 82.5 7.5 76C4 69.5 7.5 62.5 6 56C4.5 49.5 0.5 44 2.5 37.5C4.5 31 11 27.5 14.5 21.5C18 15.5 18 7.5 24.5 4.5C31 1.5 38 5.5 44 4.2C46.2 3.7 48.1 3 50 3Z'/%3E%3C/svg%3E");
-    -webkit-mask-size: 100% 100%;
-    mask-size: 100% 100%;
+  .sonetto-monet-icon {
+    background-color: var(--md-sys-color-on-primary-container);
+    -webkit-mask-image: url('/images/sonetto-monet-line.png');
+    mask-image: url('/images/sonetto-monet-line.png');
+    -webkit-mask-size: contain;
+    mask-size: contain;
     -webkit-mask-repeat: no-repeat;
     mask-repeat: no-repeat;
     -webkit-mask-position: center;
     mask-position: center;
-    transition: transform 360ms var(--md-sys-motion-spring-default);
-  }
-  .sonetto-topbar-avatar-img {
-    transition: transform 360ms var(--md-sys-motion-emphasized);
-  }
-  .sonetto-topbar-badge {
     transition:
-      transform 340ms var(--md-sys-motion-spring-default),
-      border-radius 220ms var(--md-sys-motion-shape);
+      background-color 220ms var(--md-sys-motion-emphasized),
+      transform 340ms var(--md-sys-motion-spring-default);
   }
   @media (hover: hover) and (pointer: fine) {
-    .sonetto-topbar-btn:hover :global(.sonetto-topbar-ring) {
-      color: var(--md-sys-color-primary);
-      transform: rotate(22deg) scale(1.07);
+    .group:hover :global(.sonetto-brand-shape) {
+      transform: rotate(28deg) scale(1.06);
     }
-    .sonetto-topbar-btn:hover .sonetto-topbar-avatar-clip {
-      transform: scale(1.04);
-    }
-    .sonetto-topbar-btn:hover .sonetto-topbar-avatar-img {
+    .group:hover .sonetto-monet-icon {
       transform: scale(1.06);
-    }
-    .sonetto-topbar-btn:hover .sonetto-topbar-badge {
-      transform: scale(1.12) rotate(-10deg);
-      border-radius: 6px;
     }
   }
 </style>
