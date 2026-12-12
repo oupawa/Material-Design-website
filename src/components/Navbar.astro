@@ -48,7 +48,7 @@ function isActive(href?: string): boolean {
         {navBarConfig.showLogoText && (
           <div class="flex flex-col leading-tight">
             <span class="text-base font-extrabold tracking-tight text-on-surface">{siteConfig.title}</span>
-            <span class="hidden text-[11px] font-semibold text-primary sm:block">M3 Expressive · 2025</span>
+            <span class="hidden text-[11px] font-semibold text-primary sm:block">Keep on, keeping on</span>
           </div>
         )}
       </a>
@@ -166,19 +166,20 @@ function isActive(href?: string): boolean {
   </div>
 </header>
 
-<!-- Mobile M3 Expressive Navigation Drawer -->
+<!-- Mobile M3 Expressive Navigation Drawer (mirrored right-sheet slide & choreography) -->
 <div
   id="mobile-drawer-overlay"
-  class="fixed inset-0 z-50 hidden bg-black/45 backdrop-blur-[3px] transition-opacity lg:hidden"
+  data-open="false"
+  class="mobile-drawer-backdrop fixed inset-0 z-50 bg-black/45 backdrop-blur-[3px] lg:hidden"
   aria-hidden="true"
 >
   <aside
     id="mobile-drawer"
-    class="flex h-full w-[308px] max-w-[85vw] flex-col rounded-r-[32px] bg-surface-container-low p-4 shadow-2xl"
+    class="mobile-drawer-panel flex h-full w-[308px] max-w-[85vw] flex-col rounded-r-[32px] bg-surface-container-low p-4 shadow-2xl"
   >
     <div class="mb-4 flex items-center justify-between px-2 pt-1">
       <div class="flex items-center gap-2.5">
-        <span class="relative flex h-10 w-10 shrink-0 items-center justify-center">
+        <span class="mobile-drawer-badge relative flex h-10 w-10 shrink-0 items-center justify-center">
           <ExpressiveShape
             variant="cookie-9"
             size={40}
@@ -192,7 +193,7 @@ function isActive(href?: string): boolean {
         </span>
         <div>
           <span class="block text-base font-extrabold text-on-surface">{siteConfig.title}</span>
-          <span class="block text-[10px] font-bold text-primary">M3 Expressive · 2025</span>
+          <span class="block text-[10px] font-bold text-primary">Keep on, keeping on</span>
         </div>
       </div>
       <button id="mobile-menu-close" type="button" class="md3-icon-btn" aria-label="关闭菜单">
@@ -200,7 +201,7 @@ function isActive(href?: string): boolean {
       </button>
     </div>
 
-    <div class="flex-1 space-y-1 overflow-y-auto px-1">
+    <div class="mobile-drawer-body flex-1 space-y-1 overflow-y-auto px-1">
       {navBarConfig.items.map((item) => {
         if (item.children) {
           return (
@@ -288,43 +289,163 @@ function isActive(href?: string): boolean {
       transform: scale(1.06);
     }
   }
+
+  /* Material Design 3 Expressive Left Mobile Drawer Open / Close Choreography
+     Exact mirror of DisplaySettingsSheet (right-side drawer) */
+  .mobile-drawer-backdrop {
+    will-change: opacity;
+  }
+  .mobile-drawer-backdrop[data-open="false"] {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition:
+      opacity 220ms var(--md-sys-motion-emphasized),
+      visibility 0ms linear 280ms;
+  }
+  .mobile-drawer-backdrop[data-open="true"] {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transition:
+      opacity 260ms var(--md-sys-motion-emphasized),
+      visibility 0ms linear 0ms;
+  }
+
+  .mobile-drawer-panel {
+    will-change: transform, opacity;
+  }
+  .mobile-drawer-backdrop[data-open="false"] .mobile-drawer-panel {
+    transform: translate3d(-100%, 0, 0);
+    opacity: 0.94;
+    transition:
+      transform 260ms var(--md-sys-motion-emphasized),
+      opacity 200ms var(--md-sys-motion-emphasized);
+  }
+  .mobile-drawer-backdrop[data-open="true"] .mobile-drawer-panel {
+    transform: translate3d(0, 0, 0);
+    opacity: 1;
+    transition:
+      transform 420ms var(--md-sys-motion-decelerate),
+      opacity 220ms var(--md-sys-motion-emphasized);
+  }
+
+  /* Subtle Layered Expressive Motion for Brand Badge & Nav Items */
+  .mobile-drawer-badge {
+    transition: transform 460ms var(--md-sys-motion-spring-default);
+  }
+  .mobile-drawer-backdrop[data-open="false"] .mobile-drawer-badge {
+    transform: rotate(28deg) scale(0.84);
+  }
+  .mobile-drawer-backdrop[data-open="true"] .mobile-drawer-badge {
+    transform: rotate(0deg) scale(1);
+  }
+
+  .mobile-drawer-body {
+    will-change: transform, opacity;
+  }
+  .mobile-drawer-backdrop[data-open="false"] .mobile-drawer-body {
+    opacity: 0;
+    transform: translate3d(-16px, 0, 0);
+    transition:
+      opacity 160ms var(--md-sys-motion-emphasized),
+      transform 200ms var(--md-sys-motion-emphasized);
+  }
+  .mobile-drawer-backdrop[data-open="true"] .mobile-drawer-body {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+    transition:
+      opacity 280ms var(--md-sys-motion-emphasized) 55ms,
+      transform 380ms var(--md-sys-motion-decelerate) 40ms;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .mobile-drawer-backdrop,
+    .mobile-drawer-panel,
+    .mobile-drawer-badge,
+    .mobile-drawer-body {
+      transition-duration: 0.01ms !important;
+      transition-delay: 0ms !important;
+    }
+  }
 </style>
 
 <script>
   function setupNavbar() {
     const topbar = document.getElementById('site-topbar');
+    if (!topbar || topbar.dataset.bound === 'true') return;
+    topbar.dataset.bound = 'true';
+
+    const ac = new AbortController();
+    const { signal } = ac;
+
     const onScroll = () => {
-      if (!topbar) return;
       topbar.dataset.scrolled = window.scrollY > 12 ? 'true' : 'false';
     };
     onScroll();
-    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('scroll', onScroll, { passive: true, signal });
 
     const openBtn = document.getElementById('mobile-menu-open');
     const closeBtn = document.getElementById('mobile-menu-close');
     const overlay = document.getElementById('mobile-drawer-overlay');
 
-    const closeDrawer = () => overlay?.classList.add('hidden');
-    openBtn?.addEventListener('click', () => overlay?.classList.remove('hidden'));
-    closeBtn?.addEventListener('click', closeDrawer);
-    overlay?.addEventListener('click', (e) => {
-      if (e.target === overlay) closeDrawer();
-    });
+    const openDrawer = () => {
+      if (!overlay) return;
+      overlay.dataset.open = 'true';
+      overlay.setAttribute('aria-hidden', 'false');
+      openBtn?.setAttribute('aria-expanded', 'true');
+    };
+    const closeDrawer = () => {
+      if (!overlay) return;
+      overlay.dataset.open = 'false';
+      overlay.setAttribute('aria-hidden', 'true');
+      openBtn?.setAttribute('aria-expanded', 'false');
+    };
 
-    document.getElementById('open-search-btn')?.addEventListener('click', () => {
-      window.dispatchEvent(new CustomEvent('lumina:open-search'));
-    });
+    openBtn?.addEventListener('click', openDrawer, { signal });
+    closeBtn?.addEventListener('click', closeDrawer, { signal });
+    overlay?.addEventListener(
+      'click',
+      (e) => {
+        if (e.target === overlay) closeDrawer();
+      },
+      { signal }
+    );
 
-    document.getElementById('open-settings-btn')?.addEventListener('click', () => {
-      window.dispatchEvent(new CustomEvent('lumina:open-settings'));
-    });
+    document.getElementById('open-search-btn')?.addEventListener(
+      'click',
+      () => {
+        window.dispatchEvent(new CustomEvent('lumina:open-search'));
+      },
+      { signal }
+    );
 
-    document.getElementById('quick-theme-toggle')?.addEventListener('click', () => {
-      const api = (window as unknown as Record<string, { toggleQuickDarkMode: () => void }>).__LUMINA__;
-      api?.toggleQuickDarkMode();
-    });
+    document.getElementById('open-settings-btn')?.addEventListener(
+      'click',
+      () => {
+        window.dispatchEvent(new CustomEvent('lumina:open-settings'));
+      },
+      { signal }
+    );
 
-    window.addEventListener('lumina:close-overlays', closeDrawer);
+    document.getElementById('quick-theme-toggle')?.addEventListener(
+      'click',
+      () => {
+        const api = (window as unknown as Record<string, { toggleQuickDarkMode: () => void }>).__LUMINA__;
+        api?.toggleQuickDarkMode();
+      },
+      { signal }
+    );
+
+    window.addEventListener('lumina:close-overlays', closeDrawer, { signal });
+
+    document.addEventListener(
+      'astro:before-swap',
+      () => {
+        ac.abort();
+      },
+      { once: true }
+    );
   }
 
   document.addEventListener('astro:page-load', setupNavbar);
