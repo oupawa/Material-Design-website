@@ -52,11 +52,11 @@ const initialLabel =
         </button>
       </div>
 
-      <!-- Full-Width Bilingual Two-Line Lyrics Panel -->
+      <!-- Full-Width Bilingual Two-Line Lyrics Panel (fixed height prevents progress bar vertical jump) -->
       <div class="shrink-0 px-4 pb-2.5">
         <div
           id="music-lyric-box"
-          class="flex min-h-[3.25rem] max-h-[5.5rem] flex-col items-center justify-center overflow-y-auto rounded-2xl bg-surface-container px-3.5 py-2 text-center"
+          class="flex h-[4.25rem] flex-col items-center justify-center overflow-y-auto rounded-2xl bg-surface-container px-3.5 py-2 text-center"
         >
           <p
             id="music-lyric-primary"
@@ -71,7 +71,7 @@ const initialLabel =
         </div>
       </div>
 
-      <!-- M3 Expressive Wavy Media Progress Bar + Time (Android 16 Uniform Cubic-Bezier Squiggle) -->
+      <!-- M3 Expressive Wavy Media Progress Bar + Time (Pure-GPU Zero-Jitter Squiggle) -->
       <div class="shrink-0 px-4 pb-2">
         <div
           id="music-progress-track"
@@ -86,18 +86,27 @@ const initialLabel =
           class="m3e-wavy-bar relative flex h-6 w-full cursor-pointer items-center select-none touch-none"
         >
           <div class="m3e-wavy-active">
-            <svg class="m3e-wavy-svg" aria-hidden="true">
+            <svg
+              id="music-progress-wave-svg"
+              class="m3e-wavy-svg"
+              viewBox="0 0 408 16"
+              width="408"
+              height="16"
+              aria-hidden="true"
+            >
               <path
                 id="music-progress-wave-path"
                 fill="none"
                 stroke="currentColor"
-                stroke-width="2.9"
+                stroke-width="3"
                 stroke-linecap="round"
                 stroke-linejoin="round"
               />
             </svg>
           </div>
-          <div class="m3e-wavy-handle" />
+          <div class="m3e-wavy-handle-track">
+            <div class="m3e-wavy-handle" />
+          </div>
           <div class="m3e-wavy-inactive">
             <span class="m3e-wavy-stop-dot" />
           </div>
@@ -148,7 +157,7 @@ const initialLabel =
         </button>
       </div>
 
-      <!-- M3 Expressive Wavy Volume Slider Row (Android 16 Uniform Cubic-Bezier Squiggle) -->
+      <!-- M3 Expressive Wavy Volume Slider Row (Pure-GPU Zero-Jitter Squiggle) -->
       <div class="flex shrink-0 items-center gap-2.5 px-4 pb-3">
         <span class="text-[11px] font-semibold text-on-surface-variant">音量</span>
         <div
@@ -168,18 +177,27 @@ const initialLabel =
             class="m3e-wavy-range-input"
           />
           <div class="m3e-wavy-active">
-            <svg class="m3e-wavy-svg" aria-hidden="true">
+            <svg
+              id="music-volume-wave-svg"
+              class="m3e-wavy-svg"
+              viewBox="0 0 408 16"
+              width="408"
+              height="16"
+              aria-hidden="true"
+            >
               <path
                 id="music-volume-wave-path"
                 fill="none"
                 stroke="currentColor"
-                stroke-width="2.9"
+                stroke-width="3"
                 stroke-linecap="round"
                 stroke-linejoin="round"
               />
             </svg>
           </div>
-          <div class="m3e-wavy-handle" />
+          <div class="m3e-wavy-handle-track">
+            <div class="m3e-wavy-handle" />
+          </div>
           <div class="m3e-wavy-inactive">
             <span class="m3e-wavy-stop-dot" />
           </div>
@@ -489,7 +507,9 @@ const initialLabel =
     const curEl = document.getElementById('music-time-cur');
     const durEl = document.getElementById('music-time-dur');
     const trackBar = document.getElementById('music-progress-track');
+    const progressWaveSvg = document.getElementById('music-progress-wave-svg') as SVGSVGElement | null;
     const progressWavePath = document.getElementById('music-progress-wave-path') as SVGPathElement | null;
+    const volumeWaveSvg = document.getElementById('music-volume-wave-svg') as SVGSVGElement | null;
     const volumeWavePath = document.getElementById('music-volume-wave-path') as SVGPathElement | null;
     const filterInput = document.getElementById('music-playlist-filter') as HTMLInputElement | null;
     const countBadge = document.getElementById('music-count-badge');
@@ -498,16 +518,16 @@ const initialLabel =
     const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
     /**
-     * Authentic Android 16 SquigglyProgress engine (analytical cubic-Bézier sine wave):
-     * - Draws a 100% uniform-amplitude cubic-Bézier sine wave across a fixed wide SVG
-     *   and lets CSS `.m3e-wavy-active { overflow: hidden }` clip cleanly at sub-pixel precision.
-     * - Zero amplitude pulsing ("一大一小"), zero integer clientWidth jitter, zero invalid `L` path,
-     *   and zero forced layout reads in the 60fps rAF loop.
-     * - Smoothly eases wave amplitude (0 <-> maxAmp) and phase velocity (0 <-> flowSpeed)
-     *   with continuous phase memory when toggling Play / Pause or Mute / Unmute.
+     * Pure-GPU Zero-Jitter Android 16 SquigglyProgress engine:
+     * - Steady playback NEVER mutates `<path d>` (0 CPU Skia re-rasterizations/sec):
+     *   the analytical cubic-Bézier wave is rasterized ONCE and scrolled purely on the GPU
+     *   via `transform: translate3d(phasePx, 0, 0)` inside a GPU `clip-path` active track.
+     * - `<path d>` only morphs during the ~400ms Play/Pause/Mute amplitude transition,
+     *   keeping phase continuous with zero jump, zero stroke shimmer, and zero layout reflows.
      */
     interface WavyBarState {
       bar: HTMLElement | null;
+      svgEl: SVGSVGElement | null;
       pathEl: SVGPathElement | null;
       wavelength: number;
       maxAmp: number;
@@ -517,17 +537,19 @@ const initialLabel =
       speed: number;
       targetSpeed: number;
       phasePx: number;
-      lastD: string;
+      lastRenderedAmp: number;
     }
 
     const createWaveState = (
       bar: HTMLElement | null,
+      svgEl: SVGSVGElement | null,
       pathEl: SVGPathElement | null,
       maxAmp: number,
       flowSpeed: number,
       initialAmp: number
     ): WavyBarState => ({
       bar,
+      svgEl,
       pathEl,
       wavelength: 24,
       maxAmp,
@@ -537,47 +559,56 @@ const initialLabel =
       speed: 0,
       targetSpeed: 0,
       phasePx: 0,
-      lastD: '',
+      lastRenderedAmp: -1,
     });
 
-    // Draw exact uniform-amplitude cosine/sine wave using smooth half-wave cubic Béziers
-    const WAVE_CANVAS_W = 360;
-    const renderWavePath = (st: WavyBarState) => {
+    // Static full-width analytical cubic-Bézier wave (17 full 24px cycles = 408px)
+    const WAVE_CANVAS_W = 408;
+    const syncWaveGeometry = (st: WavyBarState) => {
       if (!st.pathEl) return;
+      if (Math.abs(st.amp - st.lastRenderedAmp) < 0.006) return;
+      st.lastRenderedAmp = st.amp;
+
       const cy = 8;
-      let d = '';
       if (st.amp < 0.03) {
-        d = `M 0 ${cy} L ${WAVE_CANVAS_W} ${cy}`;
-      } else {
-        const half = st.wavelength * 0.5; // 12px half-wavelength
-        const c1 = half * 0.3642; // optimal cubic-Bézier tangent ratio for pure cosine wave
-        const c2 = half * 0.6358;
-        const amp = st.amp;
-        const shift = ((st.phasePx % st.wavelength) + st.wavelength) % st.wavelength;
-        let x = -st.wavelength + shift;
-        let dir = -1; // start at crest (cy - amp), alternating to trough (cy + amp)
-        const parts: string[] = [`M ${x.toFixed(2)} ${(cy + dir * amp).toFixed(2)}`];
-        while (x < WAVE_CANVAS_W + half) {
-          const nextX = x + half;
-          const y0 = cy + dir * amp;
-          const y1 = cy - dir * amp;
-          parts.push(
-            `C ${(x + c1).toFixed(2)} ${y0.toFixed(2)}, ${(x + c2).toFixed(2)} ${y1.toFixed(2)}, ${nextX.toFixed(2)} ${y1.toFixed(2)}`
-          );
-          x = nextX;
-          dir = -dir;
-        }
-        d = parts.join(' ');
+        st.pathEl.setAttribute('d', `M 0 ${cy} L ${WAVE_CANVAS_W} ${cy}`);
+        return;
       }
-      if (d !== st.lastD) {
-        st.lastD = d;
-        st.pathEl.setAttribute('d', d);
+      const half = st.wavelength * 0.5; // 12px half-wavelength
+      const c1 = half * 0.3642;
+      const c2 = half * 0.6358;
+      const amp = st.amp;
+      let x = 0;
+      let dir = -1;
+      const parts: string[] = [`M 0 ${(cy + dir * amp).toFixed(2)}`];
+      while (x < WAVE_CANVAS_W) {
+        const nextX = x + half;
+        const y0 = cy + dir * amp;
+        const y1 = cy - dir * amp;
+        parts.push(
+          `C ${(x + c1).toFixed(2)} ${y0.toFixed(2)}, ${(x + c2).toFixed(2)} ${y1.toFixed(2)}, ${nextX.toFixed(2)} ${y1.toFixed(2)}`
+        );
+        x = nextX;
+        dir = -dir;
       }
+      st.pathEl.setAttribute('d', parts.join(' '));
     };
 
-    const progressWave = createWaveState(trackBar, progressWavePath, 3.4, 20, 0);
+    const syncWaveTransform = (st: WavyBarState) => {
+      if (!st.svgEl) return;
+      const shift = ((st.phasePx % st.wavelength) + st.wavelength) % st.wavelength;
+      st.svgEl.style.transform = `translate3d(${shift.toFixed(3)}px, 0, 0)`;
+    };
+
+    const renderWavePath = (st: WavyBarState) => {
+      syncWaveGeometry(st);
+      syncWaveTransform(st);
+    };
+
+    const progressWave = createWaveState(trackBar, progressWaveSvg, progressWavePath, 3.4, 20, 0);
     const volumeWave = createWaveState(
       volumeWrap,
+      volumeWaveSvg,
       volumeWavePath,
       3.1,
       14,
@@ -588,6 +619,7 @@ const initialLabel =
     let draggingVol = false;
     let waveRafId = 0;
     let waveLastTs = 0;
+    let smoothTrackRatio = 0;
 
     const needsWaveLoop = (): boolean => {
       if (!isOpen) return false;
@@ -620,10 +652,17 @@ const initialLabel =
       const dt = waveLastTs ? Math.min(0.05, Math.max(0.001, (ts - waveLastTs) / 1000)) : 1 / 60;
       waveLastTs = ts;
 
-      // 60fps smooth progress interpolation while playing (avoids 250ms HTMLAudio timeupdate stepping)
+      // Smooth monotonic progress interpolation (absorbs irregular browser audio clock steps)
       if (isPlaying && !draggingTrack && trackBar && Number.isFinite(audio.duration) && audio.duration > 0) {
-        const liveRatio = Math.max(0, Math.min(1, (audio.currentTime || 0) / audio.duration));
-        trackBar.style.setProperty('--p', String(liveRatio));
+        const audioRatio = Math.max(0, Math.min(1, (audio.currentTime || 0) / audio.duration));
+        if (Math.abs(audioRatio - smoothTrackRatio) > 0.025 || audioRatio < smoothTrackRatio - 0.01) {
+          smoothTrackRatio = audioRatio;
+        } else {
+          // Advance predictively by dt/duration and gently phase-lock to audioRatio
+          const predicted = Math.min(1, smoothTrackRatio + dt / audio.duration);
+          smoothTrackRatio = predicted + (audioRatio - predicted) * Math.min(1, dt * 8);
+        }
+        trackBar.style.setProperty('--p', smoothTrackRatio.toFixed(6));
       }
 
       stepWave(progressWave, dt);
@@ -808,7 +847,12 @@ const initialLabel =
       if (curEl && !draggingTrack) curEl.textContent = formatSec(cur);
       if (durEl) durEl.textContent = dur > 0 ? formatSec(dur) : '--:--';
       if (trackBar && !draggingTrack) {
-        trackBar.style.setProperty('--p', String(progressRatio));
+        // While playing & card open, runWaveFrame drives smooth monotonic `--p` at 60fps;
+        // only hard-sync here when paused, collapsed, or after a seek/track switch.
+        if (!isPlaying || !isOpen || Math.abs(progressRatio - smoothTrackRatio) > 0.025) {
+          smoothTrackRatio = progressRatio;
+          trackBar.style.setProperty('--p', smoothTrackRatio.toFixed(6));
+        }
         trackBar.setAttribute('aria-valuenow', String(Math.round(progressRatio * 100)));
       }
 
@@ -948,6 +992,7 @@ const initialLabel =
       currentIdx = (idx + tracks.length) % tracks.length;
       consecutiveErrors = 0;
       loadedTrackSrc = '';
+      smoothTrackRatio = 0;
       renderPlaylist();
       updateUI();
       if (autoPlay) {
@@ -1108,7 +1153,8 @@ const initialLabel =
         if (rect.width <= 4) return;
         const ratio = Math.max(0, Math.min(1, (clientX - rect.left - 2) / (rect.width - 4)));
         pendingSeekRatio = ratio;
-        trackBar.style.setProperty('--p', String(ratio));
+        smoothTrackRatio = ratio;
+        trackBar.style.setProperty('--p', ratio.toFixed(6));
         trackBar.setAttribute('aria-valuenow', String(Math.round(ratio * 100)));
         if (Number.isFinite(audio.duration) && audio.duration > 0) {
           if (curEl) curEl.textContent = formatSec(ratio * audio.duration);
@@ -1116,7 +1162,6 @@ const initialLabel =
             audio.currentTime = ratio * audio.duration;
           }
         }
-        renderWavePath(progressWave);
       };
       trackBar.addEventListener('pointerdown', (e) => {
         if (e.button !== 0 && e.pointerType === 'mouse') return;
@@ -1320,12 +1365,14 @@ const initialLabel =
   }
 
   /* ==========================================================================
-     Android 16 Material Design 3 Expressive Wavy Media Sliders (Progress & Vol)
-     Smooth amplitude-morphing SVG sine wave + vertical pill handle + thin right track
+     Android 16 Material Design 3 Expressive Wavy Media Sliders (Pure-GPU)
+     Zero layout reflows & zero SVG path re-rasterization during playback:
+     GPU clip-path tracks + GPU translate3d wave + GPU translate3d 4px handle
      ========================================================================== */
   .m3e-wavy-bar {
     --p: 0;
     --cx: calc(2px + var(--p) * (100% - 4px));
+    contain: layout style;
   }
   .m3e-wavy-range-input {
     position: absolute;
@@ -1344,28 +1391,41 @@ const initialLabel =
     pointer-events: none;
     position: absolute;
     left: 0;
+    right: 0;
     top: 50%;
     height: 16px;
-    width: max(0px, calc(var(--cx) - 6px));
     transform: translateY(-50%);
     overflow: hidden;
+    clip-path: inset(0 calc(100% - max(0px, var(--cx) - 6px)) 0 0);
     color: var(--md-sys-color-primary);
+    will-change: clip-path;
   }
   .m3e-wavy-svg {
+    position: absolute;
+    left: -24px;
+    top: 0;
     display: block;
-    width: 360px;
+    width: 408px;
     max-width: none;
     height: 16px;
+    will-change: transform;
+  }
+  .m3e-wavy-handle-track {
+    pointer-events: none;
+    position: absolute;
+    inset: 0;
+    transform: translate3d(calc(var(--p) * (100% - 4px)), 0, 0);
+    will-change: transform;
   }
   .m3e-wavy-handle {
     pointer-events: none;
     position: absolute;
-    left: var(--cx);
+    left: 0;
     top: 50%;
-    width: 3.5px;
+    width: 4px;
     height: 18px;
     border-radius: 9999px;
-    transform: translate(-50%, -50%);
+    transform: translateY(-50%);
     background-color: var(--md-sys-color-primary);
     transition:
       width 150ms var(--md-sys-motion-shape),
@@ -1377,23 +1437,26 @@ const initialLabel =
   }
   .m3e-wavy-bar.is-dragging .m3e-wavy-handle,
   .m3e-wavy-bar:has(.m3e-wavy-range-input:active) .m3e-wavy-handle {
-    width: 2.5px;
+    left: 0.5px;
+    width: 3px;
     height: 22px;
   }
-  .m3e-wavy-range-input:focus-visible ~ .m3e-wavy-handle {
+  .m3e-wavy-range-input:focus-visible ~ .m3e-wavy-handle-track .m3e-wavy-handle {
     box-shadow: 0 0 0 4px color-mix(in srgb, var(--md-sys-color-primary) 28%, transparent);
   }
   .m3e-wavy-inactive {
     pointer-events: none;
     position: absolute;
+    left: 0;
     right: 0;
     top: 50%;
     height: 3px;
-    width: max(0px, calc(100% - var(--cx) - 6px));
     transform: translateY(-50%);
     border-radius: 9999px;
     background-color: color-mix(in srgb, var(--md-sys-color-on-surface) 24%, transparent);
+    clip-path: inset(0 0 0 calc(var(--cx) + 6px) round 9999px);
     opacity: clamp(0, calc((1 - var(--p)) * 30), 1);
+    will-change: clip-path;
   }
   .m3e-wavy-stop-dot {
     position: absolute;
