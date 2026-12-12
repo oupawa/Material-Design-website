@@ -27,7 +27,7 @@ export const announcementConfig: AnnouncementConfig = {
   enabled: true,
   dismissible: true,
   title: 'Sonetto_Library · Tranquil Repose',
-  content: 'May the peace be with us. 点击右上角调色板可实时切换 2025 版 Material 3 Expressive 主题色、明暗模式、壁纸与 Google Sans Flex 圆润度。',
+  content: 'Welcome to my website! I hope you enjoy it.',
   link: {
     text: '阅读 Hello World!',
     href: '/posts/hello-world',
