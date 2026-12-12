@@ -6,19 +6,21 @@ import { M3_SEED_PRESETS } from '../utils/m3Theme';
 
 <div
   id="settings-sheet-backdrop"
-  class="fixed inset-0 z-50 hidden justify-end bg-black/45 backdrop-blur-[3px] transition-opacity"
+  data-open="false"
+  aria-hidden="true"
+  class="settings-sheet-backdrop fixed inset-0 z-50 flex justify-end overflow-hidden bg-black/45 backdrop-blur-[3px]"
   role="dialog"
   aria-modal="true"
   aria-label="Material 3 Expressive 外观定制"
 >
   <aside
     id="settings-sheet-panel"
-    class="flex h-full w-full max-w-[404px] flex-col rounded-l-[32px] bg-surface-container-low text-on-surface shadow-2xl"
+    class="settings-sheet-panel flex h-full w-full max-w-[404px] flex-col rounded-l-[32px] bg-surface-container-low text-on-surface shadow-2xl"
   >
     <!-- Header -->
     <div class="flex items-center justify-between border-b border-outline-variant/50 px-6 py-4">
       <div class="flex items-center gap-3">
-        <span class="relative flex h-11 w-11 items-center justify-center">
+        <span class="settings-sheet-badge relative flex h-11 w-11 items-center justify-center">
           <ExpressiveShape variant="cookie-9" size={44} class="text-tertiary-container" />
           <Icon name="palette" size={20} class="absolute text-on-tertiary-container" />
         </span>
@@ -38,7 +40,7 @@ import { M3_SEED_PRESETS } from '../utils/m3Theme';
     </div>
 
     <!-- Scrollable Controls -->
-    <div class="flex-1 space-y-6 overflow-y-auto px-6 py-5">
+    <div class="settings-sheet-body flex-1 space-y-6 overflow-y-auto px-6 py-5">
       <!-- 1. Color Mode -->
       <section>
         <h3 class="mb-2.5 text-xs font-bold uppercase tracking-wider text-on-surface-variant" data-i18n="settings.colorMode">
@@ -246,6 +248,84 @@ import { M3_SEED_PRESETS } from '../utils/m3Theme';
 </div>
 
 <style>
+  /* Material Design 3 Expressive Side Sheet Open / Close Choreography */
+  .settings-sheet-backdrop {
+    will-change: opacity;
+  }
+  .settings-sheet-backdrop[data-open="false"] {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition:
+      opacity 220ms var(--md-sys-motion-emphasized),
+      visibility 0ms linear 280ms;
+  }
+  .settings-sheet-backdrop[data-open="true"] {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transition:
+      opacity 260ms var(--md-sys-motion-emphasized),
+      visibility 0ms linear 0ms;
+  }
+
+  .settings-sheet-panel {
+    will-change: transform, opacity;
+  }
+  .settings-sheet-backdrop[data-open="false"] .settings-sheet-panel {
+    transform: translate3d(100%, 0, 0);
+    opacity: 0.94;
+    transition:
+      transform 260ms var(--md-sys-motion-emphasized),
+      opacity 200ms var(--md-sys-motion-emphasized);
+  }
+  .settings-sheet-backdrop[data-open="true"] .settings-sheet-panel {
+    transform: translate3d(0, 0, 0);
+    opacity: 1;
+    transition:
+      transform 420ms var(--md-sys-motion-decelerate),
+      opacity 220ms var(--md-sys-motion-emphasized);
+  }
+
+  /* Subtle Layered Expressive Motion for Badge & Controls */
+  .settings-sheet-badge {
+    transition: transform 460ms var(--md-sys-motion-spring-default);
+  }
+  .settings-sheet-backdrop[data-open="false"] .settings-sheet-badge {
+    transform: rotate(-28deg) scale(0.84);
+  }
+  .settings-sheet-backdrop[data-open="true"] .settings-sheet-badge {
+    transform: rotate(0deg) scale(1);
+  }
+
+  .settings-sheet-body {
+    will-change: transform, opacity;
+  }
+  .settings-sheet-backdrop[data-open="false"] .settings-sheet-body {
+    opacity: 0;
+    transform: translate3d(16px, 0, 0);
+    transition:
+      opacity 160ms var(--md-sys-motion-emphasized),
+      transform 200ms var(--md-sys-motion-emphasized);
+  }
+  .settings-sheet-backdrop[data-open="true"] .settings-sheet-body {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+    transition:
+      opacity 280ms var(--md-sys-motion-emphasized) 55ms,
+      transform 380ms var(--md-sys-motion-decelerate) 40ms;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .settings-sheet-backdrop,
+    .settings-sheet-panel,
+    .settings-sheet-badge,
+    .settings-sheet-body {
+      transition-duration: 0.01ms !important;
+      transition-delay: 0ms !important;
+    }
+  }
+
   .wp-option {
     border-radius: 14px;
     transition: border-radius 220ms var(--md-sys-motion-shape),
@@ -272,6 +352,9 @@ import { M3_SEED_PRESETS } from '../utils/m3Theme';
 <script>
   function setupSettingsSheet() {
     const backdrop = document.getElementById('settings-sheet-backdrop');
+    if (!backdrop || backdrop.dataset.bound === 'true') return;
+    backdrop.dataset.bound = 'true';
+
     const closeBtn = document.getElementById('close-settings-btn');
     const resetBtn = document.getElementById('reset-settings-btn');
     const hueSlider = document.getElementById('m3-hue-slider') as HTMLInputElement | null;
@@ -279,6 +362,8 @@ import { M3_SEED_PRESETS } from '../utils/m3Theme';
     const rondSlider = document.getElementById('m3-rond-slider') as HTMLInputElement | null;
     const rondLabel = document.getElementById('rond-value-label');
     const seedBadge = document.getElementById('seed-color-badge');
+    const ac = new AbortController();
+    const { signal } = ac;
 
     const getApi = () => (window as unknown as Record<string, any>).__LUMINA__;
 
@@ -311,22 +396,34 @@ import { M3_SEED_PRESETS } from '../utils/m3Theme';
 
     const openSheet = () => {
       syncUI();
-      backdrop?.classList.remove('hidden');
-      backdrop?.classList.add('flex');
+      backdrop.dataset.open = 'true';
+      backdrop.setAttribute('aria-hidden', 'false');
     };
     const closeSheet = () => {
-      backdrop?.classList.add('hidden');
-      backdrop?.classList.remove('flex');
+      backdrop.dataset.open = 'false';
+      backdrop.setAttribute('aria-hidden', 'true');
     };
 
-    window.addEventListener('lumina:open-settings', openSheet);
-    window.addEventListener('lumina:close-overlays', closeSheet);
-    window.addEventListener('lumina:prefs-changed', syncUI);
+    window.addEventListener('lumina:open-settings', openSheet, { signal });
+    window.addEventListener('lumina:close-overlays', closeSheet, { signal });
+    window.addEventListener('lumina:prefs-changed', syncUI, { signal });
 
-    closeBtn?.addEventListener('click', closeSheet);
-    backdrop?.addEventListener('click', (e) => {
-      if (e.target === backdrop) closeSheet();
-    });
+    document.addEventListener(
+      'astro:before-swap',
+      () => {
+        ac.abort();
+      },
+      { once: true }
+    );
+
+    closeBtn?.addEventListener('click', closeSheet, { signal });
+    backdrop.addEventListener(
+      'click',
+      (e) => {
+        if (e.target === backdrop) closeSheet();
+      },
+      { signal }
+    );
 
     document.querySelectorAll<HTMLElement>('.m3-swatch').forEach((btn) => {
       btn.addEventListener('click', () => {
