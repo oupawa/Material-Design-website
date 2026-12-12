@@ -1,0 +1,24 @@
+[
+  {
+    "name": "Astro Official",
+    "url": "https://astro.build",
+    "avatar": "/images/cover-edge.jpg",
+    "description": "面向内容驱动型网站的现代全能 Web 框架，零 JS 默认输出。",
+    "category": "开源社区",
+    "tags": [
+      "Astro",
+      "SSG"
+    ]
+  },
+  {
+    "name": "雨幕档案",
+    "url": "https://rain-archive.pages.dev/",
+    "avatar": "/images/friend-rain-archive.png",
+    "description": "《重返未来：1999》中英双语剧情档案，支持中文、英文及双语对照在线阅读。",
+    "category": "同好站点",
+    "tags": [
+      "Reverse 1999",
+      "双语剧情"
+    ]
+  }
+]

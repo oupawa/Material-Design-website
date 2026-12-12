@@ -1100,7 +1100,357 @@ async function handleAdminRoute(request: Request, env: Env, url: URL): Promise<R
     });
   }
 
+  // 8. GET & POST /api/admin/collection (gallery | anime | projects | friends)
+  if (path === '/api/admin/collection') {
+    if (request.method === 'GET') {
+      const name = parseCollectionName(url.searchParams.get('name'));
+      if (!name) return jsonResponse({ error: '无效的数据模块名称' }, 400);
+      const meta = ADMIN_COLLECTION_META[name];
+      const loaded = await readGitHubJsonCollection(gh, meta.filePath);
+      if (!loaded.ok) return jsonResponse({ error: loaded.error }, loaded.status);
+      return jsonResponse({
+        ok: true,
+        name,
+        path: meta.filePath,
+        sitePath: meta.sitePath,
+        sha: loaded.sha,
+        items: loaded.items,
+      });
+    }
+
+    if (request.method === 'POST') {
+      let body: Record<string, unknown>;
+      try {
+        body = (await request.json()) as Record<string, unknown>;
+      } catch {
+        return jsonResponse({ error: '请求格式错误' }, 400);
+      }
+
+      const name = parseCollectionName(body.name);
+      if (!name) return jsonResponse({ error: '无效的数据模块名称' }, 400);
+      const action = typeof body.action === 'string' ? body.action.trim() : 'upsert';
+      const matchKey = typeof body.matchKey === 'string' ? body.matchKey.trim() : '';
+      const meta = ADMIN_COLLECTION_META[name];
+
+      const loaded = await readGitHubJsonCollection(gh, meta.filePath);
+      if (!loaded.ok) return jsonResponse({ error: loaded.error }, loaded.status);
+
+      const nextItems = [...loaded.items];
+      const { iso: nowIso, stamp } = formatNowPartsUtc8();
+      let commitMsg = '';
+
+      if (action === 'delete') {
+        if (!matchKey) return jsonResponse({ error: '缺少待删除条目 ID/标识' }, 400);
+        const idx = nextItems.findIndex((entry) => getCollectionMatchKey(name, entry) === matchKey);
+        if (idx === -1) return jsonResponse({ error: '未找到要删除的条目，可能已被移除' }, 404);
+        const removed = nextItems.splice(idx, 1)[0];
+        const removedLabel = String(removed.title || removed.name || matchKey);
+        commitMsg = `content(${name}): remove ${removedLabel}`;
+      } else if (action === 'bump-episode') {
+        if (name !== 'anime') return jsonResponse({ error: '仅追番模块支持快捷 +1 集' }, 400);
+        if (!matchKey) return jsonResponse({ error: '缺少番剧 ID' }, 400);
+        const idx = nextItems.findIndex((entry) => getCollectionMatchKey('anime', entry) === matchKey);
+        if (idx === -1) return jsonResponse({ error: '未找到该番剧条目' }, 404);
+        const cur = { ...nextItems[idx] };
+        const total = Number(cur.totalEpisodes) || 0;
+        const curWatched = Number(cur.watchedEpisodes) || 0;
+        const nextWatched = total > 0 ? Math.min(total, curWatched + 1) : curWatched + 1;
+        cur.watchedEpisodes = nextWatched;
+        if (total > 0 && nextWatched >= total) {
+          cur.status = 'completed';
+        } else if (cur.status === 'planned' || cur.status === 'onhold') {
+          cur.status = 'watching';
+        }
+        nextItems[idx] = cur;
+        commitMsg = `content(anime): ${String(cur.title || matchKey)} ep ${nextWatched}${total > 0 ? `/${total}` : ''}`;
+      } else if (action === 'upsert') {
+        const rawItem = body.item && typeof body.item === 'object' ? (body.item as Record<string, unknown>) : null;
+        if (!rawItem) return jsonResponse({ error: '缺少条目数据' }, 400);
+
+        const existingIdx = matchKey
+          ? nextItems.findIndex((entry) => getCollectionMatchKey(name, entry) === matchKey)
+          : -1;
+        const preserveId =
+          existingIdx >= 0 && name !== 'friends' ? getCollectionMatchKey(name, nextItems[existingIdx]) : undefined;
+
+        const sanitized = sanitizeCollectionItem(name, rawItem, nowIso, stamp, preserveId);
+        if (sanitized.error || !sanitized.item) {
+          return jsonResponse({ error: sanitized.error || '数据校验未通过' }, 400);
+        }
+
+        const newItem = sanitized.item;
+        const newKey = getCollectionMatchKey(name, newItem);
+
+        if (existingIdx >= 0) {
+          // Ensure friends URL edit doesn't duplicate another entry
+          if (
+            name === 'friends' &&
+            nextItems.some((entry, i) => i !== existingIdx && getCollectionMatchKey('friends', entry) === newKey)
+          ) {
+            return jsonResponse({ error: '该站点链接已存在于社交列表中' }, 409);
+          }
+          nextItems[existingIdx] = newItem;
+          commitMsg = `content(${name}): update ${sanitized.label || newKey}`;
+        } else {
+          if (name === 'friends') {
+            if (nextItems.some((entry) => getCollectionMatchKey('friends', entry) === newKey)) {
+              return jsonResponse({ error: '该站点链接已存在于社交列表中' }, 409);
+            }
+          } else if (nextItems.some((entry) => getCollectionMatchKey(name, entry) === newKey)) {
+            newItem.id = `${newKey}-${stamp.slice(-6)}`;
+          }
+          nextItems.unshift(newItem);
+          commitMsg = `content(${name}): add ${sanitized.label || newKey}`;
+        }
+      } else {
+        return jsonResponse({ error: '不支持的操作类型' }, 400);
+      }
+
+      const jsonText = `${JSON.stringify(nextItems, null, 2)}\n`;
+      const putBody: Record<string, string> = {
+        message: commitMsg,
+        content: utf8ToBase64(jsonText),
+        branch: gh.branch,
+      };
+      if (loaded.sha) putBody.sha = loaded.sha;
+
+      const putRes = await githubRequest(
+        gh.token,
+        `/repos/${gh.repo}/contents/${encodeGitHubPath(meta.filePath)}`,
+        {
+          method: 'PUT',
+          body: JSON.stringify(putBody),
+        }
+      );
+
+      if (!putRes.ok) {
+        const errText = await putRes.text();
+        return jsonResponse({ error: `保存到 GitHub 失败 (${putRes.status})`, detail: errText.slice(0, 240) }, 502);
+      }
+
+      const putData = (await putRes.json()) as {
+        content?: { sha?: string; path?: string };
+        commit?: { html_url?: string };
+      };
+      return jsonResponse({
+        ok: true,
+        name,
+        path: putData.content?.path || meta.filePath,
+        sitePath: meta.sitePath,
+        sha: putData.content?.sha || '',
+        commitUrl: putData.commit?.html_url || '',
+        items: nextItems,
+      });
+    }
+
+    return jsonResponse({ error: 'Method Not Allowed' }, 405);
+  }
+
   return jsonResponse({ error: 'Not Found' }, 404);
+}
+
+const ADMIN_COLLECTION_META = {
+  gallery: { filePath: 'src/data/gallery.json', sitePath: '/gallery', label: '图片展览室' },
+  anime: { filePath: 'src/data/anime.json', sitePath: '/anime', label: '追番与观影' },
+  projects: { filePath: 'src/data/projects.json', sitePath: '/projects', label: '开源项目' },
+  friends: { filePath: 'src/data/friends.json', sitePath: '/friends', label: '社交友链' },
+} as const;
+
+type AdminCollectionName = keyof typeof ADMIN_COLLECTION_META;
+
+const ALLOWED_PROJECT_ICONS = new Set([
+  'palette',
+  'code',
+  'auto_awesome',
+  'cloud',
+  'apps',
+  'bolt',
+  'globe',
+  'book',
+  'star',
+  'music_note',
+  'photo_library',
+  'movie',
+  'share',
+  'tune',
+]);
+
+function isSafeAssetOrHttpUrl(raw: string): boolean {
+  const s = raw.trim();
+  return /^https?:\/\/\S+$/i.test(s) || /^\/\S*$/.test(s);
+}
+
+function isSafeHttpOnlyUrl(raw: string): boolean {
+  return /^https?:\/\/\S+$/i.test(raw.trim());
+}
+
+function parseCollectionName(raw: unknown): AdminCollectionName | null {
+  if (raw === 'gallery' || raw === 'anime' || raw === 'projects' || raw === 'friends') {
+    return raw;
+  }
+  return null;
+}
+
+function sanitizeCollectionItem(
+  name: AdminCollectionName,
+  raw: Record<string, unknown>,
+  nowIso: string,
+  stamp: string,
+  existingId?: string
+): { item?: Record<string, unknown>; label?: string; error?: string } {
+  const str = (key: string) => (typeof raw[key] === 'string' ? (raw[key] as string).trim() : '');
+
+  if (name === 'gallery') {
+    const title = str('title');
+    const src = str('src');
+    if (!title) return { error: '请填写图片标题' };
+    if (!src || !isSafeAssetOrHttpUrl(src)) return { error: '请上传图片或输入有效的图片地址（https:// 或 /...）' };
+    const aspectRaw = str('aspect');
+    const aspect = aspectRaw === 'portrait' || aspectRaw === 'square' ? aspectRaw : 'landscape';
+    const item: Record<string, unknown> = {
+      id: existingId || sanitizeSlug(str('id') || title, `photo-${stamp}`),
+      title,
+      category: str('category') || '日常随拍',
+      date: /^\d{4}-\d{2}-\d{2}$/.test(str('date')) ? str('date') : nowIso.slice(0, 10),
+      location: str('location') || 'Changsha',
+      aspect,
+      src,
+      description: str('description'),
+    };
+    const camera = str('camera');
+    if (camera) item.camera = camera;
+    return { item, label: title };
+  }
+
+  if (name === 'anime') {
+    const title = str('title');
+    const cover = str('cover');
+    if (!title) return { error: '请填写番剧/作品名称' };
+    if (!cover || !isSafeAssetOrHttpUrl(cover)) return { error: '请上传封面图或输入有效的封面地址' };
+    const statusRaw = str('status');
+    const status =
+      statusRaw === 'watching' || statusRaw === 'completed' || statusRaw === 'planned' || statusRaw === 'onhold'
+        ? statusRaw
+        : 'watching';
+    const totalNum = Number(raw.totalEpisodes);
+    const totalEpisodes = Number.isFinite(totalNum) && totalNum >= 0 ? Math.floor(totalNum) : 12;
+    const watchedNum = Number(raw.watchedEpisodes);
+    let watchedEpisodes = Number.isFinite(watchedNum) && watchedNum >= 0 ? Math.floor(watchedNum) : 0;
+    if (totalEpisodes > 0 && watchedEpisodes > totalEpisodes) watchedEpisodes = totalEpisodes;
+    const ratingNum = Number(raw.rating);
+    const rating = Number.isFinite(ratingNum)
+      ? Math.round(Math.max(0, Math.min(5, ratingNum)) * 10) / 10
+      : 4.5;
+    const link = str('link');
+    if (link && !isSafeHttpOnlyUrl(link)) {
+      return { error: 'Bangumi / 详情链接须以 http:// 或 https:// 开头' };
+    }
+    const item: Record<string, unknown> = {
+      id: existingId || sanitizeSlug(str('id') || title, `anime-${stamp}`),
+      title,
+      originalTitle: str('originalTitle') || title,
+      cover,
+      status,
+      watchedEpisodes,
+      totalEpisodes,
+      rating,
+      year: str('year') || nowIso.slice(0, 4),
+      genres: normalizeStringArray(raw.genres),
+      review: str('review'),
+    };
+    if (link) item.link = link;
+    return { item, label: title };
+  }
+
+  if (name === 'projects') {
+    const projName = str('name');
+    const tagline = str('tagline');
+    if (!projName) return { error: '请填写项目名称' };
+    if (!tagline) return { error: '请填写项目一句话标语' };
+    const statusRaw = str('status');
+    const status =
+      statusRaw === 'Active' || statusRaw === 'Maintained' || statusRaw === 'Experimental' || statusRaw === 'Archived'
+        ? statusRaw
+        : 'Active';
+    const repoUrl = str('repoUrl');
+    const demoUrl = str('demoUrl');
+    if (repoUrl && !isSafeHttpOnlyUrl(repoUrl)) {
+      return { error: '源码地址须以 http:// 或 https:// 开头' };
+    }
+    if (demoUrl && !isSafeAssetOrHttpUrl(demoUrl)) {
+      return { error: '预览地址须以 http://、https:// 或 / 开头' };
+    }
+    const iconRaw = str('icon');
+    const icon = ALLOWED_PROJECT_ICONS.has(iconRaw) ? iconRaw : 'code';
+    const item: Record<string, unknown> = {
+      id: existingId || sanitizeSlug(str('id') || projName, `proj-${stamp}`),
+      name: projName,
+      tagline,
+      description: str('description') || tagline,
+      status,
+      featured: Boolean(raw.featured),
+      techStack: normalizeStringArray(raw.techStack),
+      icon,
+    };
+    if (repoUrl) item.repoUrl = repoUrl;
+    if (demoUrl) item.demoUrl = demoUrl;
+    const stats = str('stats');
+    if (stats) item.stats = stats;
+    return { item, label: projName };
+  }
+
+  // friends
+  const friendName = str('name');
+  const friendUrl = str('url');
+  const avatar = str('avatar');
+  const description = str('description');
+  if (!friendName) return { error: '请填写站点名称' };
+  if (!friendUrl || !isSafeHttpOnlyUrl(friendUrl)) return { error: '请填写有效的站点链接（以 http:// 或 https:// 开头）' };
+  if (!avatar || !isSafeAssetOrHttpUrl(avatar)) return { error: '请上传头像图标或输入有效的图标地址' };
+  if (!description) return { error: '请填写站点简介' };
+  const item: Record<string, unknown> = {
+    name: friendName,
+    url: friendUrl,
+    avatar,
+    description,
+    category: str('category') || '同好站点',
+    tags: normalizeStringArray(raw.tags),
+  };
+  return { item, label: friendName };
+}
+
+async function readGitHubJsonCollection(
+  gh: { token: string; repo: string; branch: string },
+  filePath: string
+): Promise<{ ok: true; items: Record<string, unknown>[]; sha: string } | { ok: false; status: number; error: string }> {
+  const res = await githubRequest(
+    gh.token,
+    `/repos/${gh.repo}/contents/${encodeGitHubPath(filePath)}?ref=${encodeURIComponent(gh.branch)}`
+  );
+  if (res.status === 404) {
+    return { ok: true, items: [], sha: '' };
+  }
+  if (!res.ok) {
+    return { ok: false, status: 502, error: `读取 ${filePath} 失败 (${res.status})` };
+  }
+  const data = (await res.json()) as { sha?: string; content?: string };
+  let parsed: unknown = [];
+  if (data.content) {
+    try {
+      parsed = JSON.parse(base64ToUtf8(data.content));
+    } catch {
+      return { ok: false, status: 500, error: `${filePath} JSON 格式损坏` };
+    }
+  }
+  const items = Array.isArray(parsed)
+    ? (parsed.filter((entry) => entry && typeof entry === 'object') as Record<string, unknown>[])
+    : [];
+  return { ok: true, items, sha: data.sha || '' };
+}
+
+function getCollectionMatchKey(name: AdminCollectionName, item: Record<string, unknown>): string {
+  if (name === 'friends') return typeof item.url === 'string' ? item.url.trim() : '';
+  return typeof item.id === 'string' ? item.id.trim() : '';
 }
 
 /* ============================================================================

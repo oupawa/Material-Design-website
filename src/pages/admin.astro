@@ -26,7 +26,7 @@ import ExpressiveShape from '../components/ExpressiveShape.astro';
           <Icon name="lock" size={26} class="absolute text-on-primary-container" />
         </div>
         <h1 class="text-2xl font-extrabold tracking-tight text-on-surface">Sonetto_Library 创作后台</h1>
-        <p class="mt-1 text-xs text-on-surface-variant">快速发布动态、文章与配图至 GitHub 并自动部署</p>
+        <p class="mt-1 text-xs text-on-surface-variant">发布文章与动态，快速管理图片展览室、追番、开源项目与社交友链</p>
       </div>
 
       <!-- Missing Secrets Notice (shown if Cloudflare Secrets not yet configured) -->
@@ -96,22 +96,41 @@ import ExpressiveShape from '../components/ExpressiveShape.astro';
         </button>
       </header>
 
-      <!-- M3 Segmented Mode Switcher -->
-      <div class="flex justify-center sm:justify-start">
-        <div class="md3-segmented" id="admin-tabs">
-          <button type="button" data-admin-tab="moment" class="active">
-            <Icon name="bolt" size={16} />
-            <span>发动态</span>
-          </button>
-          <button type="button" data-admin-tab="post">
-            <Icon name="article" size={16} />
-            <span>写文章</span>
-          </button>
-          <button type="button" data-admin-tab="manage">
-            <Icon name="inventory" size={16} />
-            <span>内容管理</span>
-          </button>
-        </div>
+      <!-- M3 Expressive Multi-Module Tab Bar (wraps smoothly on mobile) -->
+      <div
+        id="admin-tabs"
+        class="flex flex-wrap items-center gap-1.5 rounded-[24px] border border-outline-variant/60 bg-surface-container p-1.5"
+        role="tablist"
+        aria-label="创作后台功能模块"
+      >
+        <button type="button" role="tab" data-admin-tab="moment" class="admin-tab-btn active">
+          <Icon name="bolt" size={15} />
+          <span>发动态</span>
+        </button>
+        <button type="button" role="tab" data-admin-tab="post" class="admin-tab-btn">
+          <Icon name="article" size={15} />
+          <span>写文章</span>
+        </button>
+        <button type="button" role="tab" data-admin-tab="gallery" class="admin-tab-btn">
+          <Icon name="photo_library" size={15} />
+          <span>图片展览室</span>
+        </button>
+        <button type="button" role="tab" data-admin-tab="anime" class="admin-tab-btn">
+          <Icon name="movie" size={15} />
+          <span>追番</span>
+        </button>
+        <button type="button" role="tab" data-admin-tab="projects" class="admin-tab-btn">
+          <Icon name="code" size={15} />
+          <span>开源项目</span>
+        </button>
+        <button type="button" role="tab" data-admin-tab="friends" class="admin-tab-btn">
+          <Icon name="group" size={15} />
+          <span>社交</span>
+        </button>
+        <button type="button" role="tab" data-admin-tab="manage" class="admin-tab-btn">
+          <Icon name="inventory" size={15} />
+          <span>文章/动态</span>
+        </button>
       </div>
 
       <!-- Status / Result Banner -->
@@ -407,6 +426,545 @@ import ExpressiveShape from '../components/ExpressiveShape.astro';
           <p class="py-8 text-center text-xs text-on-surface-variant">点击切换即可加载仓库中的内容列表</p>
         </div>
       </div>
+
+      <!-- =================================================================
+           PANEL 4: Gallery Manager (图片展览室快速添加与管理)
+           ================================================================= -->
+      <div id="panel-gallery" data-admin-panel="gallery" class="hidden space-y-5">
+        <div class="md3-card-elevated p-5 sm:p-7">
+          <div
+            id="gallery-edit-bar"
+            class="mb-4 hidden items-center justify-between gap-2 rounded-2xl bg-secondary-container px-4 py-2.5 text-xs font-bold text-on-secondary-container"
+          >
+            <span id="gallery-edit-label">正在编辑展览室图片</span>
+            <button id="gallery-cancel-edit" type="button" class="cursor-pointer underline hover:opacity-80">
+              取消编辑，改为新增
+            </button>
+          </div>
+
+          <form id="gallery-form" class="space-y-4">
+            <div class="flex flex-col gap-4 sm:flex-row">
+              <div class="flex-1 space-y-3">
+                <div>
+                  <label for="gallery-src" class="mb-1 block text-xs font-bold text-on-surface-variant">
+                    图片地址 *（支持本地上传或外链）
+                  </label>
+                  <div class="flex gap-2">
+                    <input
+                      id="gallery-src"
+                      type="text"
+                      required
+                      placeholder="/images/uploads/... 或 https://..."
+                      class="admin-input min-w-0 flex-1 font-mono text-xs"
+                    />
+                    <label class="md3-btn md3-btn-tonal md3-ripple shrink-0 cursor-pointer px-3.5 text-xs">
+                      <Icon name="upload" size={15} />
+                      <span>上传图片</span>
+                      <input
+                        id="gallery-image-upload"
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp,image/gif,image/avif"
+                        class="hidden"
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                <div class="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label for="gallery-title" class="mb-1 block text-xs font-bold text-on-surface-variant">图片标题 *</label>
+                    <input id="gallery-title" type="text" required placeholder="如：Sonetto_Library · 午后光影" class="admin-input w-full" />
+                  </div>
+                  <div>
+                    <label for="gallery-category" class="mb-1 block text-xs font-bold text-on-surface-variant">分类</label>
+                    <input id="gallery-category" type="text" value="日常随拍" placeholder="日常随拍" class="admin-input w-full" />
+                  </div>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span class="mr-1 text-[11px] font-bold text-on-surface-variant">快捷分类：</span>
+                  {['桌面装备', '插画收藏', '设计美学', '光影风景', '日常随拍'].map((cat) => (
+                    <button type="button" data-quick-gallery-cat={cat} class="md3-chip h-7 px-2.5 text-[11px]">
+                      {cat}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div
+                id="gallery-preview-box"
+                class="flex h-36 w-full shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-outline-variant/60 bg-surface-container sm:h-40 sm:w-40"
+              >
+                <img
+                  id="gallery-preview-img"
+                  src=""
+                  alt="图片预览"
+                  referrerpolicy="no-referrer"
+                  class="hidden h-full w-full object-cover"
+                />
+                <span id="gallery-preview-empty" class="px-3 text-center text-[11px] text-on-surface-variant">
+                  上传或输入地址后实时预览
+                </span>
+              </div>
+            </div>
+
+            <div class="grid gap-3 sm:grid-cols-4">
+              <div>
+                <label for="gallery-aspect" class="mb-1 block text-xs font-bold text-on-surface-variant">画面比例</label>
+                <select id="gallery-aspect" class="admin-input w-full">
+                  <option value="landscape">横图 (Landscape)</option>
+                  <option value="portrait">竖图 (Portrait)</option>
+                  <option value="square">方形 (Square)</option>
+                </select>
+              </div>
+              <div>
+                <label for="gallery-date" class="mb-1 block text-xs font-bold text-on-surface-variant">日期（留空默认今天）</label>
+                <input id="gallery-date" type="date" class="admin-input w-full font-mono text-xs" />
+              </div>
+              <div>
+                <label for="gallery-location" class="mb-1 block text-xs font-bold text-on-surface-variant">地点</label>
+                <input id="gallery-location" type="text" placeholder="Changsha" class="admin-input w-full" />
+              </div>
+              <div>
+                <label for="gallery-camera" class="mb-1 block text-xs font-bold text-on-surface-variant">设备 / 备注</label>
+                <input id="gallery-camera" type="text" placeholder="Digital / 相机型号" class="admin-input w-full" />
+              </div>
+            </div>
+
+            <div>
+              <label for="gallery-desc" class="mb-1 block text-xs font-bold text-on-surface-variant">图片简介（可选）</label>
+              <textarea
+                id="gallery-desc"
+                rows="2"
+                placeholder="记录这张图片背后的故事或灵感..."
+                class="admin-input w-full resize-y"
+              ></textarea>
+            </div>
+
+            <div class="flex justify-end pt-1">
+              <button
+                id="gallery-submit-btn"
+                type="submit"
+                class="md3-btn md3-btn-filled md3-ripple px-6 py-2.5 text-sm"
+              >
+                <Icon name="photo_library" size={17} />
+                <span id="gallery-submit-text">添加到图片展览室</span>
+              </button>
+            </div>
+          </form>
+        </div>
+
+        <div class="md3-card-elevated p-5 sm:p-6">
+          <div class="mb-4 flex items-center justify-between gap-3">
+            <h2 class="text-sm font-extrabold text-on-surface">
+              已有展览室图片 <span id="gallery-count-badge" class="ml-1 font-mono text-xs text-primary"></span>
+            </h2>
+            <button id="gallery-refresh-btn" type="button" class="md3-btn md3-btn-tonal px-3 py-1.5 text-xs">
+              <Icon name="restart_alt" size={15} />
+              <span>刷新</span>
+            </button>
+          </div>
+          <div id="gallery-admin-list" class="space-y-2.5">
+            <p class="py-6 text-center text-xs text-on-surface-variant">切换到此页自动加载数据...</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- =================================================================
+           PANEL 5: Anime Manager (追番与观影快速添加、+1 集与管理)
+           ================================================================= -->
+      <div id="panel-anime" data-admin-panel="anime" class="hidden space-y-5">
+        <div class="md3-card-elevated p-5 sm:p-7">
+          <div
+            id="anime-edit-bar"
+            class="mb-4 hidden items-center justify-between gap-2 rounded-2xl bg-secondary-container px-4 py-2.5 text-xs font-bold text-on-secondary-container"
+          >
+            <span id="anime-edit-label">正在编辑追番记录</span>
+            <button id="anime-cancel-edit" type="button" class="cursor-pointer underline hover:opacity-80">
+              取消编辑，改为新增
+            </button>
+          </div>
+
+          <form id="anime-form" class="space-y-4">
+            <div class="flex flex-col gap-4 sm:flex-row">
+              <div class="flex-1 space-y-3">
+                <div class="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label for="anime-title" class="mb-1 block text-xs font-bold text-on-surface-variant">作品名称 *</label>
+                    <input id="anime-title" type="text" required placeholder="如：葬送的芙莉莲" class="admin-input w-full" />
+                  </div>
+                  <div>
+                    <label for="anime-original" class="mb-1 block text-xs font-bold text-on-surface-variant">原名（可选）</label>
+                    <input id="anime-original" type="text" placeholder="如：葬送のフリーレン" class="admin-input w-full" />
+                  </div>
+                </div>
+
+                <div>
+                  <label for="anime-cover" class="mb-1 block text-xs font-bold text-on-surface-variant">封面图 *</label>
+                  <div class="flex gap-2">
+                    <input
+                      id="anime-cover"
+                      type="text"
+                      required
+                      placeholder="/images/uploads/... 或 https://..."
+                      class="admin-input min-w-0 flex-1 font-mono text-xs"
+                    />
+                    <label class="md3-btn md3-btn-tonal md3-ripple shrink-0 cursor-pointer px-3.5 text-xs">
+                      <Icon name="upload" size={15} />
+                      <span>上传封面</span>
+                      <input
+                        id="anime-cover-upload"
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp,image/gif,image/avif"
+                        class="hidden"
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-3 sm:grid-cols-5">
+                  <div class="col-span-2 sm:col-span-1">
+                    <label for="anime-status" class="mb-1 block text-xs font-bold text-on-surface-variant">状态</label>
+                    <select id="anime-status" class="admin-input w-full">
+                      <option value="watching">在看</option>
+                      <option value="completed">已看完</option>
+                      <option value="planned">想看</option>
+                      <option value="onhold">搁置</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label for="anime-watched" class="mb-1 block text-xs font-bold text-on-surface-variant">已看集数</label>
+                    <input id="anime-watched" type="number" min="0" value="0" class="admin-input w-full font-mono" />
+                  </div>
+                  <div>
+                    <label for="anime-total" class="mb-1 block text-xs font-bold text-on-surface-variant">总集数</label>
+                    <input id="anime-total" type="number" min="0" value="12" class="admin-input w-full font-mono" />
+                  </div>
+                  <div>
+                    <label for="anime-rating" class="mb-1 block text-xs font-bold text-on-surface-variant">评分 (0~5)</label>
+                    <input id="anime-rating" type="number" min="0" max="5" step="0.1" value="4.5" class="admin-input w-full font-mono" />
+                  </div>
+                  <div>
+                    <label for="anime-year" class="mb-1 block text-xs font-bold text-on-surface-variant">年份</label>
+                    <input id="anime-year" type="text" placeholder="2026" class="admin-input w-full font-mono" />
+                  </div>
+                </div>
+              </div>
+
+              <div
+                class="flex h-44 w-32 shrink-0 items-center justify-center self-center overflow-hidden rounded-2xl border border-outline-variant/60 bg-surface-container sm:self-start"
+              >
+                <img
+                  id="anime-preview-img"
+                  src=""
+                  alt="封面预览"
+                  referrerpolicy="no-referrer"
+                  class="hidden h-full w-full object-cover object-top"
+                />
+                <span id="anime-preview-empty" class="px-2 text-center text-[11px] text-on-surface-variant">
+                  封面预览
+                </span>
+              </div>
+            </div>
+
+            <div class="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label for="anime-genres" class="mb-1 block text-xs font-bold text-on-surface-variant">题材标签（逗号分隔）</label>
+                <input id="anime-genres" type="text" placeholder="如：音乐, 奇幻, 治愈" class="admin-input w-full" />
+              </div>
+              <div>
+                <label for="anime-link" class="mb-1 block text-xs font-bold text-on-surface-variant">Bangumi / 详情链接（可选）</label>
+                <input id="anime-link" type="url" placeholder="https://bgm.tv/subject/..." class="admin-input w-full font-mono text-xs" />
+              </div>
+            </div>
+
+            <div>
+              <label for="anime-review" class="mb-1 block text-xs font-bold text-on-surface-variant">简评 / 观后感</label>
+              <textarea
+                id="anime-review"
+                rows="2"
+                placeholder="写下你的简评或看点记录..."
+                class="admin-input w-full resize-y"
+              ></textarea>
+            </div>
+
+            <div class="flex justify-end pt-1">
+              <button
+                id="anime-submit-btn"
+                type="submit"
+                class="md3-btn md3-btn-filled md3-ripple px-6 py-2.5 text-sm"
+              >
+                <Icon name="movie" size={17} />
+                <span id="anime-submit-text">添加到追番清单</span>
+              </button>
+            </div>
+          </form>
+        </div>
+
+        <div class="md3-card-elevated p-5 sm:p-6">
+          <div class="mb-4 flex items-center justify-between gap-3">
+            <h2 class="text-sm font-extrabold text-on-surface">
+              已有追番与观影 <span id="anime-count-badge" class="ml-1 font-mono text-xs text-primary"></span>
+            </h2>
+            <button id="anime-refresh-btn" type="button" class="md3-btn md3-btn-tonal px-3 py-1.5 text-xs">
+              <Icon name="restart_alt" size={15} />
+              <span>刷新</span>
+            </button>
+          </div>
+          <div id="anime-admin-list" class="space-y-2.5">
+            <p class="py-6 text-center text-xs text-on-surface-variant">切换到此页自动加载数据...</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- =================================================================
+           PANEL 6: Projects Manager (开源项目快速添加与管理)
+           ================================================================= -->
+      <div id="panel-projects" data-admin-panel="projects" class="hidden space-y-5">
+        <div class="md3-card-elevated p-5 sm:p-7">
+          <div
+            id="project-edit-bar"
+            class="mb-4 hidden items-center justify-between gap-2 rounded-2xl bg-secondary-container px-4 py-2.5 text-xs font-bold text-on-secondary-container"
+          >
+            <span id="project-edit-label">正在编辑开源项目</span>
+            <button id="project-cancel-edit" type="button" class="cursor-pointer underline hover:opacity-80">
+              取消编辑，改为新增
+            </button>
+          </div>
+
+          <form id="project-form" class="space-y-4">
+            <div class="grid gap-3 sm:grid-cols-3">
+              <div>
+                <label for="project-name" class="mb-1 block text-xs font-bold text-on-surface-variant">项目名称 *</label>
+                <input id="project-name" type="text" required placeholder="如：Sonetto_Library" class="admin-input w-full" />
+              </div>
+              <div>
+                <label for="project-status" class="mb-1 block text-xs font-bold text-on-surface-variant">项目状态</label>
+                <select id="project-status" class="admin-input w-full">
+                  <option value="Active">Active（活跃）</option>
+                  <option value="Maintained">Maintained（维护中）</option>
+                  <option value="Experimental">Experimental（实验中）</option>
+                  <option value="Archived">Archived（已归档）</option>
+                </select>
+              </div>
+              <div>
+                <label for="project-icon" class="mb-1 block text-xs font-bold text-on-surface-variant">卡片图标</label>
+                <select id="project-icon" class="admin-input w-full">
+                  <option value="code">code（代码）</option>
+                  <option value="palette">palette（调色板）</option>
+                  <option value="auto_awesome">auto_awesome（星辉）</option>
+                  <option value="cloud">cloud（云端）</option>
+                  <option value="apps">apps（应用）</option>
+                  <option value="bolt">bolt（闪电）</option>
+                  <option value="globe">globe（Web）</option>
+                  <option value="book">book（文档）</option>
+                  <option value="star">star（精选）</option>
+                  <option value="music_note">music_note（音乐）</option>
+                  <option value="photo_library">photo_library（图像）</option>
+                  <option value="tune">tune（工具）</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label for="project-tagline" class="mb-1 block text-xs font-bold text-on-surface-variant">一句话标语 *</label>
+              <input id="project-tagline" type="text" required placeholder="用一句话概括项目特色" class="admin-input w-full" />
+            </div>
+
+            <div>
+              <label for="project-desc" class="mb-1 block text-xs font-bold text-on-surface-variant">详细介绍</label>
+              <textarea
+                id="project-desc"
+                rows="3"
+                placeholder="补充项目功能亮点、技术架构或使用场景..."
+                class="admin-input w-full resize-y"
+              ></textarea>
+            </div>
+
+            <div class="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label for="project-tech" class="mb-1 block text-xs font-bold text-on-surface-variant">技术栈标签（逗号分隔）</label>
+                <input id="project-tech" type="text" placeholder="如：Astro 5, TypeScript, Cloudflare" class="admin-input w-full" />
+              </div>
+              <div>
+                <label for="project-stats" class="mb-1 block text-xs font-bold text-on-surface-variant">左下角徽标（可选）</label>
+                <input id="project-stats" type="text" placeholder="如：Open Source / Lighthouse 100" class="admin-input w-full font-mono text-xs" />
+              </div>
+            </div>
+
+            <div class="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label for="project-repo" class="mb-1 block text-xs font-bold text-on-surface-variant">GitHub 源码地址（可选）</label>
+                <input id="project-repo" type="url" placeholder="https://github.com/..." class="admin-input w-full font-mono text-xs" />
+              </div>
+              <div>
+                <label for="project-demo" class="mb-1 block text-xs font-bold text-on-surface-variant">在线预览地址（可选）</label>
+                <input id="project-demo" type="text" placeholder="https://... 或 /" class="admin-input w-full font-mono text-xs" />
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
+              <label class="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-on-surface">
+                <input id="project-featured" type="checkbox" checked class="h-4 w-4 accent-primary" />
+                <span>精选项目卡片（高亮阴影样式）</span>
+              </label>
+
+              <button
+                id="project-submit-btn"
+                type="submit"
+                class="md3-btn md3-btn-filled md3-ripple px-6 py-2.5 text-sm"
+              >
+                <Icon name="code" size={17} />
+                <span id="project-submit-text">添加到开源项目</span>
+              </button>
+            </div>
+          </form>
+        </div>
+
+        <div class="md3-card-elevated p-5 sm:p-6">
+          <div class="mb-4 flex items-center justify-between gap-3">
+            <h2 class="text-sm font-extrabold text-on-surface">
+              已有开源项目 <span id="projects-count-badge" class="ml-1 font-mono text-xs text-primary"></span>
+            </h2>
+            <button id="projects-refresh-btn" type="button" class="md3-btn md3-btn-tonal px-3 py-1.5 text-xs">
+              <Icon name="restart_alt" size={15} />
+              <span>刷新</span>
+            </button>
+          </div>
+          <div id="projects-admin-list" class="space-y-2.5">
+            <p class="py-6 text-center text-xs text-on-surface-variant">切换到此页自动加载数据...</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- =================================================================
+           PANEL 7: Friends / Social Manager (社交友链快速添加与管理)
+           ================================================================= -->
+      <div id="panel-friends" data-admin-panel="friends" class="hidden space-y-5">
+        <div class="md3-card-elevated p-5 sm:p-7">
+          <div
+            id="friend-edit-bar"
+            class="mb-4 hidden items-center justify-between gap-2 rounded-2xl bg-secondary-container px-4 py-2.5 text-xs font-bold text-on-secondary-container"
+          >
+            <span id="friend-edit-label">正在编辑社交友链</span>
+            <button id="friend-cancel-edit" type="button" class="cursor-pointer underline hover:opacity-80">
+              取消编辑，改为新增
+            </button>
+          </div>
+
+          <form id="friend-form" class="space-y-4">
+            <div class="flex flex-col gap-4 sm:flex-row">
+              <div class="flex-1 space-y-3">
+                <div class="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label for="friend-name" class="mb-1 block text-xs font-bold text-on-surface-variant">站点名称 *</label>
+                    <input id="friend-name" type="text" required placeholder="如：雨幕档案" class="admin-input w-full" />
+                  </div>
+                  <div>
+                    <label for="friend-url" class="mb-1 block text-xs font-bold text-on-surface-variant">站点网址 *</label>
+                    <input id="friend-url" type="url" required placeholder="https://..." class="admin-input w-full font-mono text-xs" />
+                  </div>
+                </div>
+
+                <div>
+                  <label for="friend-avatar" class="mb-1 block text-xs font-bold text-on-surface-variant">站点头像 / 图标 *</label>
+                  <div class="flex gap-2">
+                    <input
+                      id="friend-avatar"
+                      type="text"
+                      required
+                      placeholder="/images/uploads/... 或 https://..."
+                      class="admin-input min-w-0 flex-1 font-mono text-xs"
+                    />
+                    <label class="md3-btn md3-btn-tonal md3-ripple shrink-0 cursor-pointer px-3.5 text-xs">
+                      <Icon name="upload" size={15} />
+                      <span>上传图标</span>
+                      <input
+                        id="friend-avatar-upload"
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp,image/gif,image/avif"
+                        class="hidden"
+                      />
+                    </label>
+                  </div>
+                </div>
+              </div>
+
+              <div
+                class="flex h-24 w-24 shrink-0 items-center justify-center self-center overflow-hidden rounded-2xl border border-outline-variant/60 bg-surface-container-high sm:self-end"
+              >
+                <img
+                  id="friend-preview-img"
+                  src=""
+                  alt="头像预览"
+                  referrerpolicy="no-referrer"
+                  class="hidden h-full w-full object-cover"
+                />
+                <span id="friend-preview-empty" class="px-2 text-center text-[10px] text-on-surface-variant">
+                  图标预览
+                </span>
+              </div>
+            </div>
+
+            <div class="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label for="friend-category" class="mb-1 block text-xs font-bold text-on-surface-variant">分类</label>
+                <input id="friend-category" type="text" value="同好站点" placeholder="同好站点" class="admin-input w-full" />
+              </div>
+              <div>
+                <label for="friend-tags" class="mb-1 block text-xs font-bold text-on-surface-variant">标签（逗号分隔）</label>
+                <input id="friend-tags" type="text" placeholder="如：Reverse 1999, 独立博客" class="admin-input w-full" />
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="mr-1 text-[11px] font-bold text-on-surface-variant">快捷分类：</span>
+              {['同好站点', '开源社区', '技术开发', '设计灵感', '生活随笔'].map((cat) => (
+                <button type="button" data-quick-friend-cat={cat} class="md3-chip h-7 px-2.5 text-[11px]">
+                  {cat}
+                </button>
+              ))}
+            </div>
+
+            <div>
+              <label for="friend-desc" class="mb-1 block text-xs font-bold text-on-surface-variant">站点简介 *</label>
+              <textarea
+                id="friend-desc"
+                rows="2"
+                required
+                placeholder="简明介绍对方站点的特点或内容..."
+                class="admin-input w-full resize-y"
+              ></textarea>
+            </div>
+
+            <div class="flex justify-end pt-1">
+              <button
+                id="friend-submit-btn"
+                type="submit"
+                class="md3-btn md3-btn-filled md3-ripple px-6 py-2.5 text-sm"
+              >
+                <Icon name="group" size={17} />
+                <span id="friend-submit-text">添加到社交列表</span>
+              </button>
+            </div>
+          </form>
+        </div>
+
+        <div class="md3-card-elevated p-5 sm:p-6">
+          <div class="mb-4 flex items-center justify-between gap-3">
+            <h2 class="text-sm font-extrabold text-on-surface">
+              已有社交链接 <span id="friends-count-badge" class="ml-1 font-mono text-xs text-primary"></span>
+            </h2>
+            <button id="friends-refresh-btn" type="button" class="md3-btn md3-btn-tonal px-3 py-1.5 text-xs">
+              <Icon name="restart_alt" size={15} />
+              <span>刷新</span>
+            </button>
+          </div>
+          <div id="friends-admin-list" class="space-y-2.5">
+            <p class="py-6 text-center text-xs text-on-surface-variant">切换到此页自动加载数据...</p>
+          </div>
+        </div>
+      </div>
     </section>
   </div>
 </BaseLayout>
@@ -445,6 +1003,30 @@ import ExpressiveShape from '../components/ExpressiveShape.astro';
   .admin-tool-btn:hover {
     background-color: var(--md-sys-color-surface-container-highest);
     color: var(--md-sys-color-on-surface);
+  }
+  .admin-tab-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    border-radius: 9999px;
+    padding: 0.48rem 0.9rem;
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: var(--md-sys-color-on-surface-variant);
+    cursor: pointer;
+    transition:
+      background-color 180ms var(--md-sys-motion-emphasized),
+      color 180ms var(--md-sys-motion-emphasized),
+      transform 160ms var(--md-sys-motion-shape);
+  }
+  .admin-tab-btn:hover {
+    background-color: var(--md-sys-color-surface-container-high);
+    color: var(--md-sys-color-on-surface);
+  }
+  .admin-tab-btn.active {
+    background-color: var(--md-sys-color-secondary-container);
+    color: var(--md-sys-color-on-secondary-container);
+    box-shadow: var(--md-sys-elevation-1);
   }
 </style>
 
@@ -661,21 +1243,28 @@ import ExpressiveShape from '../components/ExpressiveShape.astro';
     };
     bannerClose?.addEventListener('click', hideBanner);
 
-    const switchMainTab = (tabName: 'moment' | 'post' | 'manage') => {
+    type AdminTabName = 'moment' | 'post' | 'gallery' | 'anime' | 'projects' | 'friends' | 'manage';
+    type CollectionName = 'gallery' | 'anime' | 'projects' | 'friends';
+
+    const switchMainTab = (tabName: AdminTabName) => {
       document.querySelectorAll<HTMLButtonElement>('#admin-tabs [data-admin-tab]').forEach((btn) => {
-        btn.classList.toggle('active', btn.dataset.adminTab === tabName);
+        const active = btn.dataset.adminTab === tabName;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-selected', active ? 'true' : 'false');
       });
       document.querySelectorAll<HTMLElement>('[data-admin-panel]').forEach((panel) => {
         panel.classList.toggle('hidden', panel.dataset.adminPanel !== tabName);
       });
       if (tabName === 'manage') {
         loadManageList(activeManageType);
+      } else if (tabName === 'gallery' || tabName === 'anime' || tabName === 'projects' || tabName === 'friends') {
+        void loadCollection(tabName);
       }
     };
 
     document.querySelectorAll<HTMLButtonElement>('#admin-tabs [data-admin-tab]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const target = (btn.dataset.adminTab || 'moment') as 'moment' | 'post' | 'manage';
+        const target = (btn.dataset.adminTab || 'moment') as AdminTabName;
         switchMainTab(target);
       });
     });
@@ -1213,6 +1802,737 @@ import ExpressiveShape from '../components/ExpressiveShape.astro';
           loadManageList(activeManageType);
         } catch (err) {
           showBanner('error', escapeHtml(err instanceof Error ? err.message : '删除失败'));
+        }
+      }
+    });
+
+    /* ---------- Collection Managers (Gallery / Anime / Projects / Friends) ---------- */
+    interface GalleryAdminItem {
+      id: string;
+      title: string;
+      category: string;
+      date: string;
+      location: string;
+      camera?: string;
+      aspect: 'landscape' | 'portrait' | 'square';
+      src: string;
+      description: string;
+    }
+    interface AnimeAdminItem {
+      id: string;
+      title: string;
+      originalTitle: string;
+      cover: string;
+      status: 'watching' | 'completed' | 'planned' | 'onhold';
+      watchedEpisodes: number;
+      totalEpisodes: number;
+      rating: number;
+      year: string;
+      genres: string[];
+      review: string;
+      link?: string;
+    }
+    interface ProjectAdminItem {
+      id: string;
+      name: string;
+      tagline: string;
+      description: string;
+      status: 'Active' | 'Maintained' | 'Experimental' | 'Archived';
+      featured?: boolean;
+      techStack: string[];
+      repoUrl?: string;
+      demoUrl?: string;
+      icon: string;
+      stats?: string;
+    }
+    interface FriendAdminItem {
+      name: string;
+      url: string;
+      avatar: string;
+      description: string;
+      category: string;
+      tags?: string[];
+    }
+
+    const collectionCache: {
+      gallery: GalleryAdminItem[];
+      anime: AnimeAdminItem[];
+      projects: ProjectAdminItem[];
+      friends: FriendAdminItem[];
+    } = {
+      gallery: [],
+      anime: [],
+      projects: [],
+      friends: [],
+    };
+
+    const editingKeys: Record<CollectionName, string | null> = {
+      gallery: null,
+      anime: null,
+      projects: null,
+      friends: null,
+    };
+
+    const syncImagePreview = (
+      src: string,
+      imgEl: HTMLImageElement | null,
+      emptyEl: HTMLElement | null
+    ) => {
+      const clean = src.trim();
+      const valid = /^(https?:\/\/|\/|blob:)/i.test(clean);
+      if (imgEl && emptyEl) {
+        if (valid) {
+          imgEl.src = clean;
+          imgEl.classList.remove('hidden');
+          emptyEl.classList.add('hidden');
+        } else {
+          imgEl.removeAttribute('src');
+          imgEl.classList.add('hidden');
+          emptyEl.classList.remove('hidden');
+        }
+      }
+    };
+
+    const bindSingleImageUpload = (
+      fileInput: HTMLInputElement | null,
+      targetInput: HTMLInputElement | null,
+      previewImg: HTMLImageElement | null,
+      previewEmpty: HTMLElement | null,
+      label: string
+    ) => {
+      targetInput?.addEventListener('input', () => {
+        syncImagePreview(targetInput.value, previewImg, previewEmpty);
+      });
+      fileInput?.addEventListener('change', async () => {
+        const file = fileInput.files?.[0];
+        if (!file) return;
+        showBanner('info', `正在上传${label}到仓库...`);
+        try {
+          const uploaded = await uploadImageFile(file);
+          if (targetInput) targetInput.value = uploaded.url;
+          syncImagePreview(uploaded.previewUrl, previewImg, previewEmpty);
+          showBanner('success', `${label}上传成功：<code class="font-mono">${escapeHtml(uploaded.url)}</code>`);
+        } catch (err) {
+          showBanner('error', escapeHtml(err instanceof Error ? err.message : `${label}上传失败`));
+        } finally {
+          fileInput.value = '';
+        }
+      });
+    };
+
+    // Gallery DOM
+    const galleryForm = document.getElementById('gallery-form') as HTMLFormElement | null;
+    const gallerySrc = document.getElementById('gallery-src') as HTMLInputElement | null;
+    const galleryUpload = document.getElementById('gallery-image-upload') as HTMLInputElement | null;
+    const galleryPreviewImg = document.getElementById('gallery-preview-img') as HTMLImageElement | null;
+    const galleryPreviewEmpty = document.getElementById('gallery-preview-empty');
+    const galleryTitle = document.getElementById('gallery-title') as HTMLInputElement | null;
+    const galleryCategory = document.getElementById('gallery-category') as HTMLInputElement | null;
+    const galleryAspect = document.getElementById('gallery-aspect') as HTMLSelectElement | null;
+    const galleryDate = document.getElementById('gallery-date') as HTMLInputElement | null;
+    const galleryLocation = document.getElementById('gallery-location') as HTMLInputElement | null;
+    const galleryCamera = document.getElementById('gallery-camera') as HTMLInputElement | null;
+    const galleryDesc = document.getElementById('gallery-desc') as HTMLTextAreaElement | null;
+    const gallerySubmitBtn = document.getElementById('gallery-submit-btn') as HTMLButtonElement | null;
+    const gallerySubmitText = document.getElementById('gallery-submit-text');
+    const galleryEditBar = document.getElementById('gallery-edit-bar');
+    const galleryEditLabel = document.getElementById('gallery-edit-label');
+    const galleryCancelEdit = document.getElementById('gallery-cancel-edit');
+    const galleryListEl = document.getElementById('gallery-admin-list');
+    const galleryCountBadge = document.getElementById('gallery-count-badge');
+    const galleryRefreshBtn = document.getElementById('gallery-refresh-btn');
+
+    // Anime DOM
+    const animeForm = document.getElementById('anime-form') as HTMLFormElement | null;
+    const animeTitle = document.getElementById('anime-title') as HTMLInputElement | null;
+    const animeOriginal = document.getElementById('anime-original') as HTMLInputElement | null;
+    const animeCover = document.getElementById('anime-cover') as HTMLInputElement | null;
+    const animeCoverUpload = document.getElementById('anime-cover-upload') as HTMLInputElement | null;
+    const animePreviewImg = document.getElementById('anime-preview-img') as HTMLImageElement | null;
+    const animePreviewEmpty = document.getElementById('anime-preview-empty');
+    const animeStatus = document.getElementById('anime-status') as HTMLSelectElement | null;
+    const animeWatched = document.getElementById('anime-watched') as HTMLInputElement | null;
+    const animeTotal = document.getElementById('anime-total') as HTMLInputElement | null;
+    const animeRating = document.getElementById('anime-rating') as HTMLInputElement | null;
+    const animeYear = document.getElementById('anime-year') as HTMLInputElement | null;
+    const animeGenres = document.getElementById('anime-genres') as HTMLInputElement | null;
+    const animeLink = document.getElementById('anime-link') as HTMLInputElement | null;
+    const animeReview = document.getElementById('anime-review') as HTMLTextAreaElement | null;
+    const animeSubmitBtn = document.getElementById('anime-submit-btn') as HTMLButtonElement | null;
+    const animeSubmitText = document.getElementById('anime-submit-text');
+    const animeEditBar = document.getElementById('anime-edit-bar');
+    const animeEditLabel = document.getElementById('anime-edit-label');
+    const animeCancelEdit = document.getElementById('anime-cancel-edit');
+    const animeListEl = document.getElementById('anime-admin-list');
+    const animeCountBadge = document.getElementById('anime-count-badge');
+    const animeRefreshBtn = document.getElementById('anime-refresh-btn');
+
+    // Projects DOM
+    const projectForm = document.getElementById('project-form') as HTMLFormElement | null;
+    const projectName = document.getElementById('project-name') as HTMLInputElement | null;
+    const projectStatus = document.getElementById('project-status') as HTMLSelectElement | null;
+    const projectIcon = document.getElementById('project-icon') as HTMLSelectElement | null;
+    const projectTagline = document.getElementById('project-tagline') as HTMLInputElement | null;
+    const projectDesc = document.getElementById('project-desc') as HTMLTextAreaElement | null;
+    const projectTech = document.getElementById('project-tech') as HTMLInputElement | null;
+    const projectStats = document.getElementById('project-stats') as HTMLInputElement | null;
+    const projectRepo = document.getElementById('project-repo') as HTMLInputElement | null;
+    const projectDemo = document.getElementById('project-demo') as HTMLInputElement | null;
+    const projectFeatured = document.getElementById('project-featured') as HTMLInputElement | null;
+    const projectSubmitBtn = document.getElementById('project-submit-btn') as HTMLButtonElement | null;
+    const projectSubmitText = document.getElementById('project-submit-text');
+    const projectEditBar = document.getElementById('project-edit-bar');
+    const projectEditLabel = document.getElementById('project-edit-label');
+    const projectCancelEdit = document.getElementById('project-cancel-edit');
+    const projectsListEl = document.getElementById('projects-admin-list');
+    const projectsCountBadge = document.getElementById('projects-count-badge');
+    const projectsRefreshBtn = document.getElementById('projects-refresh-btn');
+
+    // Friends DOM
+    const friendForm = document.getElementById('friend-form') as HTMLFormElement | null;
+    const friendName = document.getElementById('friend-name') as HTMLInputElement | null;
+    const friendUrl = document.getElementById('friend-url') as HTMLInputElement | null;
+    const friendAvatar = document.getElementById('friend-avatar') as HTMLInputElement | null;
+    const friendAvatarUpload = document.getElementById('friend-avatar-upload') as HTMLInputElement | null;
+    const friendPreviewImg = document.getElementById('friend-preview-img') as HTMLImageElement | null;
+    const friendPreviewEmpty = document.getElementById('friend-preview-empty');
+    const friendCategory = document.getElementById('friend-category') as HTMLInputElement | null;
+    const friendTags = document.getElementById('friend-tags') as HTMLInputElement | null;
+    const friendDesc = document.getElementById('friend-desc') as HTMLTextAreaElement | null;
+    const friendSubmitBtn = document.getElementById('friend-submit-btn') as HTMLButtonElement | null;
+    const friendSubmitText = document.getElementById('friend-submit-text');
+    const friendEditBar = document.getElementById('friend-edit-bar');
+    const friendEditLabel = document.getElementById('friend-edit-label');
+    const friendCancelEdit = document.getElementById('friend-cancel-edit');
+    const friendsListEl = document.getElementById('friends-admin-list');
+    const friendsCountBadge = document.getElementById('friends-count-badge');
+    const friendsRefreshBtn = document.getElementById('friends-refresh-btn');
+
+    bindSingleImageUpload(galleryUpload, gallerySrc, galleryPreviewImg, galleryPreviewEmpty, '展览室图片');
+    bindSingleImageUpload(animeCoverUpload, animeCover, animePreviewImg, animePreviewEmpty, '番剧封面');
+    bindSingleImageUpload(friendAvatarUpload, friendAvatar, friendPreviewImg, friendPreviewEmpty, '友链图标');
+
+    document.querySelectorAll<HTMLButtonElement>('[data-quick-gallery-cat]').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        if (galleryCategory) galleryCategory.value = chip.dataset.quickGalleryCat || '';
+      });
+    });
+    document.querySelectorAll<HTMLButtonElement>('[data-quick-friend-cat]').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        if (friendCategory) friendCategory.value = chip.dataset.quickFriendCat || '';
+      });
+    });
+
+    const animeStatusLabels: Record<string, string> = {
+      watching: '在看',
+      completed: '已看完',
+      planned: '想看',
+      onhold: '搁置',
+    };
+
+    const renderCollectionList = (name: CollectionName) => {
+      if (name === 'gallery') {
+        const items = collectionCache.gallery;
+        if (galleryCountBadge) galleryCountBadge.textContent = `(${items.length})`;
+        if (!galleryListEl) return;
+        if (items.length === 0) {
+          galleryListEl.innerHTML = '<p class="py-6 text-center text-xs text-on-surface-variant">展览室暂无图片，请在上方添加</p>';
+          return;
+        }
+        galleryListEl.innerHTML = items
+          .map(
+            (item) => `
+            <div class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-outline-variant/55 bg-surface-container p-3">
+              <div class="flex min-w-0 flex-1 items-center gap-3">
+                <img src="${escapeHtml(item.src)}" alt="${escapeHtml(item.title)}" referrerpolicy="no-referrer" class="h-14 w-14 shrink-0 rounded-xl bg-surface-container-highest object-cover" />
+                <div class="min-w-0 flex-1">
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <span class="truncate text-sm font-bold text-on-surface">${escapeHtml(item.title)}</span>
+                    <span class="rounded-full bg-secondary-container px-2 py-0.5 text-[10px] font-bold text-on-secondary-container">${escapeHtml(item.category)}</span>
+                  </div>
+                  <div class="mt-0.5 truncate text-[11px] text-on-surface-variant">${escapeHtml(item.date)} · ${escapeHtml(item.location)}${item.description ? ` · ${escapeHtml(item.description)}` : ''}</div>
+                </div>
+              </div>
+              <div class="flex shrink-0 items-center gap-1.5">
+                <button type="button" data-col-edit="gallery" data-col-key="${escapeHtml(item.id)}" class="md3-btn md3-btn-tonal px-3 py-1.5 text-xs">编辑</button>
+                <button type="button" data-col-delete="gallery" data-col-key="${escapeHtml(item.id)}" data-col-label="${escapeHtml(item.title)}" class="cursor-pointer rounded-full border border-error/40 px-3 py-1.5 text-xs font-bold text-error hover:bg-error-container">删除</button>
+              </div>
+            </div>
+          `
+          )
+          .join('');
+        return;
+      }
+
+      if (name === 'anime') {
+        const items = collectionCache.anime;
+        if (animeCountBadge) animeCountBadge.textContent = `(${items.length})`;
+        if (!animeListEl) return;
+        if (items.length === 0) {
+          animeListEl.innerHTML = '<p class="py-6 text-center text-xs text-on-surface-variant">追番清单暂无记录，请在上方添加</p>';
+          return;
+        }
+        animeListEl.innerHTML = items
+          .map((item) => {
+            const canBump = item.totalEpisodes === 0 || item.watchedEpisodes < item.totalEpisodes;
+            const epText = item.totalEpisodes > 0 ? `${item.watchedEpisodes} / ${item.totalEpisodes} 话` : `已看 ${item.watchedEpisodes} 话`;
+            return `
+            <div class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-outline-variant/55 bg-surface-container p-3">
+              <div class="flex min-w-0 flex-1 items-center gap-3">
+                <img src="${escapeHtml(item.cover)}" alt="${escapeHtml(item.title)}" referrerpolicy="no-referrer" class="h-16 w-12 shrink-0 rounded-xl bg-surface-container-highest object-cover object-top" />
+                <div class="min-w-0 flex-1">
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <span class="truncate text-sm font-bold text-on-surface">${escapeHtml(item.title)}</span>
+                    <span class="rounded-full bg-primary-container px-2 py-0.5 text-[10px] font-bold text-on-primary-container">${escapeHtml(animeStatusLabels[item.status] || item.status)}</span>
+                    <span class="font-mono text-[11px] font-bold text-primary">★ ${escapeHtml(String(item.rating))}</span>
+                  </div>
+                  <div class="mt-0.5 font-mono text-[11px] text-on-surface-variant">${escapeHtml(epText)}${item.year ? ` · ${escapeHtml(item.year)}` : ''}${item.genres?.length ? ` · ${escapeHtml(item.genres.join(' / '))}` : ''}</div>
+                </div>
+              </div>
+              <div class="flex shrink-0 items-center gap-1.5">
+                ${
+                  canBump
+                    ? `<button type="button" data-anime-bump="${escapeHtml(item.id)}" class="md3-btn md3-btn-filled px-3 py-1.5 text-xs font-extrabold">+1 集</button>`
+                    : ''
+                }
+                <button type="button" data-col-edit="anime" data-col-key="${escapeHtml(item.id)}" class="md3-btn md3-btn-tonal px-3 py-1.5 text-xs">编辑</button>
+                <button type="button" data-col-delete="anime" data-col-key="${escapeHtml(item.id)}" data-col-label="${escapeHtml(item.title)}" class="cursor-pointer rounded-full border border-error/40 px-3 py-1.5 text-xs font-bold text-error hover:bg-error-container">删除</button>
+              </div>
+            </div>
+          `;
+          })
+          .join('');
+        return;
+      }
+
+      if (name === 'projects') {
+        const items = collectionCache.projects;
+        if (projectsCountBadge) projectsCountBadge.textContent = `(${items.length})`;
+        if (!projectsListEl) return;
+        if (items.length === 0) {
+          projectsListEl.innerHTML = '<p class="py-6 text-center text-xs text-on-surface-variant">开源项目列表为空，请在上方添加</p>';
+          return;
+        }
+        projectsListEl.innerHTML = items
+          .map(
+            (item) => `
+            <div class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-outline-variant/55 bg-surface-container px-4 py-3">
+              <div class="min-w-0 flex-1">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span class="truncate text-sm font-bold text-on-surface">${escapeHtml(item.name)}</span>
+                  <span class="rounded-full bg-primary-container px-2 py-0.5 text-[10px] font-bold text-on-primary-container">${escapeHtml(item.status)}</span>
+                  ${item.featured ? '<span class="rounded-full bg-tertiary-container px-2 py-0.5 text-[10px] font-bold text-on-tertiary-container">精选</span>' : ''}
+                </div>
+                <div class="mt-0.5 truncate text-xs text-on-surface-variant">${escapeHtml(item.tagline)}</div>
+                ${item.techStack?.length ? `<div class="mt-1 font-mono text-[10px] text-primary">${escapeHtml(item.techStack.join(' · '))}</div>` : ''}
+              </div>
+              <div class="flex shrink-0 items-center gap-1.5">
+                <button type="button" data-col-edit="projects" data-col-key="${escapeHtml(item.id)}" class="md3-btn md3-btn-tonal px-3 py-1.5 text-xs">编辑</button>
+                <button type="button" data-col-delete="projects" data-col-key="${escapeHtml(item.id)}" data-col-label="${escapeHtml(item.name)}" class="cursor-pointer rounded-full border border-error/40 px-3 py-1.5 text-xs font-bold text-error hover:bg-error-container">删除</button>
+              </div>
+            </div>
+          `
+          )
+          .join('');
+        return;
+      }
+
+      // friends
+      const items = collectionCache.friends;
+      if (friendsCountBadge) friendsCountBadge.textContent = `(${items.length})`;
+      if (!friendsListEl) return;
+      if (items.length === 0) {
+        friendsListEl.innerHTML = '<p class="py-6 text-center text-xs text-on-surface-variant">社交列表为空，请在上方添加</p>';
+        return;
+      }
+      friendsListEl.innerHTML = items
+        .map(
+          (item) => `
+          <div class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-outline-variant/55 bg-surface-container p-3">
+            <div class="flex min-w-0 flex-1 items-center gap-3">
+              <img src="${escapeHtml(item.avatar)}" alt="${escapeHtml(item.name)}" referrerpolicy="no-referrer" class="h-12 w-12 shrink-0 rounded-xl bg-surface-container-high object-cover" />
+              <div class="min-w-0 flex-1">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span class="truncate text-sm font-bold text-on-surface">${escapeHtml(item.name)}</span>
+                  <span class="rounded-full bg-secondary-container px-2 py-0.5 text-[10px] font-bold text-on-secondary-container">${escapeHtml(item.category)}</span>
+                </div>
+                <div class="mt-0.5 truncate font-mono text-[11px] text-primary">${escapeHtml(item.url)}</div>
+                <div class="mt-0.5 truncate text-[11px] text-on-surface-variant">${escapeHtml(item.description)}</div>
+              </div>
+            </div>
+            <div class="flex shrink-0 items-center gap-1.5">
+              <button type="button" data-col-edit="friends" data-col-key="${escapeHtml(item.url)}" class="md3-btn md3-btn-tonal px-3 py-1.5 text-xs">编辑</button>
+              <button type="button" data-col-delete="friends" data-col-key="${escapeHtml(item.url)}" data-col-label="${escapeHtml(item.name)}" class="cursor-pointer rounded-full border border-error/40 px-3 py-1.5 text-xs font-bold text-error hover:bg-error-container">删除</button>
+            </div>
+          </div>
+        `
+        )
+        .join('');
+    };
+
+    async function loadCollection(name: CollectionName) {
+      const targetList =
+        name === 'gallery'
+          ? galleryListEl
+          : name === 'anime'
+            ? animeListEl
+            : name === 'projects'
+              ? projectsListEl
+              : friendsListEl;
+      if (targetList) {
+        targetList.innerHTML = '<p class="py-6 text-center text-xs text-on-surface-variant">正在从 GitHub 加载列表...</p>';
+      }
+      try {
+        const res = await fetch(`/api/admin/collection?name=${encodeURIComponent(name)}`);
+        const data = (await res.json()) as { ok?: boolean; items?: unknown[]; error?: string };
+        if (!res.ok || !data.ok) throw new Error(data.error || `读取失败 (${res.status})`);
+        (collectionCache as Record<CollectionName, unknown[]>)[name] = Array.isArray(data.items) ? data.items : [];
+        renderCollectionList(name);
+      } catch (err) {
+        if (targetList) {
+          targetList.innerHTML = `<p class="py-6 text-center text-xs font-semibold text-error">${escapeHtml(err instanceof Error ? err.message : '加载失败')}</p>`;
+        }
+      }
+    }
+
+    async function mutateCollection(
+      name: CollectionName,
+      payload: { action: 'upsert' | 'delete' | 'bump-episode'; matchKey?: string; item?: Record<string, unknown> },
+      successTitle: string
+    ): Promise<boolean> {
+      hideBanner();
+      try {
+        const res = await fetch('/api/admin/collection', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name, ...payload }),
+        });
+        const data = (await res.json()) as {
+          ok?: boolean;
+          items?: unknown[];
+          path?: string;
+          sitePath?: string;
+          commitUrl?: string;
+          error?: string;
+        };
+        if (!res.ok || !data.ok) throw new Error(data.error || `保存失败 (${res.status})`);
+        if (Array.isArray(data.items)) {
+          (collectionCache as Record<CollectionName, unknown[]>)[name] = data.items;
+          renderCollectionList(name);
+        }
+        const commitLink = data.commitUrl
+          ? ` <a href="${escapeHtml(data.commitUrl)}" target="_blank" rel="noopener noreferrer" class="font-bold underline">查看 GitHub 提交 ↗</a>`
+          : '';
+        const sitePath = data.sitePath || '/';
+        showBanner(
+          'success',
+          `<strong>${escapeHtml(successTitle)}</strong> 文件：<code class="font-mono">${escapeHtml(data.path || '')}</code>${commitLink}<br/>Cloudflare 正在自动构建，约 30~60 秒后将在 <a href="${escapeHtml(sitePath)}" class="font-bold underline">${escapeHtml(sitePath)}</a> 生效。`
+        );
+        return true;
+      } catch (err) {
+        showBanner('error', escapeHtml(err instanceof Error ? err.message : '提交失败'));
+        return false;
+      }
+    }
+
+    // Reset helpers for all 4 collection forms
+    const resetGalleryForm = () => {
+      editingKeys.gallery = null;
+      galleryEditBar?.classList.add('hidden');
+      galleryEditBar?.classList.remove('flex');
+      if (gallerySubmitText) gallerySubmitText.textContent = '添加到图片展览室';
+      galleryForm?.reset();
+      if (galleryCategory) galleryCategory.value = '日常随拍';
+      syncImagePreview('', galleryPreviewImg, galleryPreviewEmpty);
+    };
+    const resetAnimeForm = () => {
+      editingKeys.anime = null;
+      animeEditBar?.classList.add('hidden');
+      animeEditBar?.classList.remove('flex');
+      if (animeSubmitText) animeSubmitText.textContent = '添加到追番清单';
+      animeForm?.reset();
+      if (animeStatus) animeStatus.value = 'watching';
+      if (animeWatched) animeWatched.value = '0';
+      if (animeTotal) animeTotal.value = '12';
+      if (animeRating) animeRating.value = '4.5';
+      syncImagePreview('', animePreviewImg, animePreviewEmpty);
+    };
+    const resetProjectForm = () => {
+      editingKeys.projects = null;
+      projectEditBar?.classList.add('hidden');
+      projectEditBar?.classList.remove('flex');
+      if (projectSubmitText) projectSubmitText.textContent = '添加到开源项目';
+      projectForm?.reset();
+      if (projectStatus) projectStatus.value = 'Active';
+      if (projectIcon) projectIcon.value = 'code';
+      if (projectFeatured) projectFeatured.checked = true;
+    };
+    const resetFriendForm = () => {
+      editingKeys.friends = null;
+      friendEditBar?.classList.add('hidden');
+      friendEditBar?.classList.remove('flex');
+      if (friendSubmitText) friendSubmitText.textContent = '添加到社交列表';
+      friendForm?.reset();
+      if (friendCategory) friendCategory.value = '同好站点';
+      syncImagePreview('', friendPreviewImg, friendPreviewEmpty);
+    };
+
+    galleryCancelEdit?.addEventListener('click', resetGalleryForm);
+    animeCancelEdit?.addEventListener('click', resetAnimeForm);
+    projectCancelEdit?.addEventListener('click', resetProjectForm);
+    friendCancelEdit?.addEventListener('click', resetFriendForm);
+
+    galleryRefreshBtn?.addEventListener('click', () => void loadCollection('gallery'));
+    animeRefreshBtn?.addEventListener('click', () => void loadCollection('anime'));
+    projectsRefreshBtn?.addEventListener('click', () => void loadCollection('projects'));
+    friendsRefreshBtn?.addEventListener('click', () => void loadCollection('friends'));
+
+    // Submit: Gallery
+    galleryForm?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!galleryTitle?.value.trim() || !gallerySrc?.value.trim()) return;
+      const wasEdit = Boolean(editingKeys.gallery);
+      if (gallerySubmitBtn) gallerySubmitBtn.disabled = true;
+      if (gallerySubmitText) gallerySubmitText.textContent = wasEdit ? '正在保存...' : '正在添加...';
+      try {
+        const ok = await mutateCollection(
+          'gallery',
+          {
+            action: 'upsert',
+            matchKey: editingKeys.gallery || undefined,
+            item: {
+              title: galleryTitle.value.trim(),
+              src: gallerySrc.value.trim(),
+              category: galleryCategory?.value.trim() || '日常随拍',
+              aspect: galleryAspect?.value || 'landscape',
+              date: galleryDate?.value.trim() || '',
+              location: galleryLocation?.value.trim() || 'Changsha',
+              camera: galleryCamera?.value.trim() || '',
+              description: galleryDesc?.value.trim() || '',
+            },
+          },
+          wasEdit ? '图片展览室条目已更新！' : '已添加到图片展览室！'
+        );
+        if (ok) resetGalleryForm();
+      } finally {
+        if (gallerySubmitBtn) gallerySubmitBtn.disabled = false;
+        if (gallerySubmitText) gallerySubmitText.textContent = editingKeys.gallery ? '保存图片修改' : '添加到图片展览室';
+      }
+    });
+
+    // Submit: Anime
+    animeForm?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!animeTitle?.value.trim() || !animeCover?.value.trim()) return;
+      const wasEdit = Boolean(editingKeys.anime);
+      if (animeSubmitBtn) animeSubmitBtn.disabled = true;
+      if (animeSubmitText) animeSubmitText.textContent = wasEdit ? '正在保存...' : '正在添加...';
+      try {
+        const ok = await mutateCollection(
+          'anime',
+          {
+            action: 'upsert',
+            matchKey: editingKeys.anime || undefined,
+            item: {
+              title: animeTitle.value.trim(),
+              originalTitle: animeOriginal?.value.trim() || animeTitle.value.trim(),
+              cover: animeCover.value.trim(),
+              status: animeStatus?.value || 'watching',
+              watchedEpisodes: Number(animeWatched?.value || 0),
+              totalEpisodes: Number(animeTotal?.value || 12),
+              rating: Number(animeRating?.value || 4.5),
+              year: animeYear?.value.trim() || '',
+              genres: animeGenres?.value || '',
+              link: animeLink?.value.trim() || '',
+              review: animeReview?.value.trim() || '',
+            },
+          },
+          wasEdit ? '追番记录已更新！' : '已添加到追番清单！'
+        );
+        if (ok) resetAnimeForm();
+      } finally {
+        if (animeSubmitBtn) animeSubmitBtn.disabled = false;
+        if (animeSubmitText) animeSubmitText.textContent = editingKeys.anime ? '保存追番修改' : '添加到追番清单';
+      }
+    });
+
+    // Submit: Projects
+    projectForm?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!projectName?.value.trim() || !projectTagline?.value.trim()) return;
+      const wasEdit = Boolean(editingKeys.projects);
+      if (projectSubmitBtn) projectSubmitBtn.disabled = true;
+      if (projectSubmitText) projectSubmitText.textContent = wasEdit ? '正在保存...' : '正在添加...';
+      try {
+        const ok = await mutateCollection(
+          'projects',
+          {
+            action: 'upsert',
+            matchKey: editingKeys.projects || undefined,
+            item: {
+              name: projectName.value.trim(),
+              status: projectStatus?.value || 'Active',
+              icon: projectIcon?.value || 'code',
+              tagline: projectTagline.value.trim(),
+              description: projectDesc?.value.trim() || projectTagline.value.trim(),
+              techStack: projectTech?.value || '',
+              stats: projectStats?.value.trim() || '',
+              repoUrl: projectRepo?.value.trim() || '',
+              demoUrl: projectDemo?.value.trim() || '',
+              featured: Boolean(projectFeatured?.checked),
+            },
+          },
+          wasEdit ? '开源项目已更新！' : '已添加到开源项目！'
+        );
+        if (ok) resetProjectForm();
+      } finally {
+        if (projectSubmitBtn) projectSubmitBtn.disabled = false;
+        if (projectSubmitText) projectSubmitText.textContent = editingKeys.projects ? '保存项目修改' : '添加到开源项目';
+      }
+    });
+
+    // Submit: Friends
+    friendForm?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!friendName?.value.trim() || !friendUrl?.value.trim() || !friendAvatar?.value.trim() || !friendDesc?.value.trim()) return;
+      const wasEdit = Boolean(editingKeys.friends);
+      if (friendSubmitBtn) friendSubmitBtn.disabled = true;
+      if (friendSubmitText) friendSubmitText.textContent = wasEdit ? '正在保存...' : '正在添加...';
+      try {
+        const ok = await mutateCollection(
+          'friends',
+          {
+            action: 'upsert',
+            matchKey: editingKeys.friends || undefined,
+            item: {
+              name: friendName.value.trim(),
+              url: friendUrl.value.trim(),
+              avatar: friendAvatar.value.trim(),
+              category: friendCategory?.value.trim() || '同好站点',
+              tags: friendTags?.value || '',
+              description: friendDesc.value.trim(),
+            },
+          },
+          wasEdit ? '社交友链已更新！' : '已添加到社交列表！'
+        );
+        if (ok) resetFriendForm();
+      } finally {
+        if (friendSubmitBtn) friendSubmitBtn.disabled = false;
+        if (friendSubmitText) friendSubmitText.textContent = editingKeys.friends ? '保存友链修改' : '添加到社交列表';
+      }
+    });
+
+    // Delegated Edit / Delete / Anime +1 Episode handlers across all 4 collection lists
+    studioView.addEventListener('click', async (e) => {
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+
+      const bumpBtn = target.closest<HTMLButtonElement>('[data-anime-bump]');
+      if (bumpBtn) {
+        const id = bumpBtn.dataset.animeBump || '';
+        if (!id) return;
+        bumpBtn.disabled = true;
+        bumpBtn.textContent = '...';
+        await mutateCollection('anime', { action: 'bump-episode', matchKey: id }, '追番进度已 +1 集！');
+        return;
+      }
+
+      const editBtn = target.closest<HTMLButtonElement>('[data-col-edit]');
+      if (editBtn) {
+        const col = editBtn.dataset.colEdit as CollectionName;
+        const key = editBtn.dataset.colKey || '';
+        if (col === 'gallery') {
+          const item = collectionCache.gallery.find((x) => x.id === key);
+          if (!item) return;
+          editingKeys.gallery = item.id;
+          if (gallerySrc) gallerySrc.value = item.src;
+          if (galleryTitle) galleryTitle.value = item.title;
+          if (galleryCategory) galleryCategory.value = item.category;
+          if (galleryAspect) galleryAspect.value = item.aspect;
+          if (galleryDate) galleryDate.value = item.date;
+          if (galleryLocation) galleryLocation.value = item.location;
+          if (galleryCamera) galleryCamera.value = item.camera || '';
+          if (galleryDesc) galleryDesc.value = item.description || '';
+          syncImagePreview(item.src, galleryPreviewImg, galleryPreviewEmpty);
+          if (galleryEditLabel) galleryEditLabel.textContent = `正在编辑图片：${item.title}`;
+          galleryEditBar?.classList.remove('hidden');
+          galleryEditBar?.classList.add('flex');
+          if (gallerySubmitText) gallerySubmitText.textContent = '保存图片修改';
+          galleryForm?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        } else if (col === 'anime') {
+          const item = collectionCache.anime.find((x) => x.id === key);
+          if (!item) return;
+          editingKeys.anime = item.id;
+          if (animeTitle) animeTitle.value = item.title;
+          if (animeOriginal) animeOriginal.value = item.originalTitle || '';
+          if (animeCover) animeCover.value = item.cover;
+          if (animeStatus) animeStatus.value = item.status;
+          if (animeWatched) animeWatched.value = String(item.watchedEpisodes);
+          if (animeTotal) animeTotal.value = String(item.totalEpisodes);
+          if (animeRating) animeRating.value = String(item.rating);
+          if (animeYear) animeYear.value = item.year || '';
+          if (animeGenres) animeGenres.value = (item.genres || []).join(', ');
+          if (animeLink) animeLink.value = item.link || '';
+          if (animeReview) animeReview.value = item.review || '';
+          syncImagePreview(item.cover, animePreviewImg, animePreviewEmpty);
+          if (animeEditLabel) animeEditLabel.textContent = `正在编辑追番：${item.title}`;
+          animeEditBar?.classList.remove('hidden');
+          animeEditBar?.classList.add('flex');
+          if (animeSubmitText) animeSubmitText.textContent = '保存追番修改';
+          animeForm?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        } else if (col === 'projects') {
+          const item = collectionCache.projects.find((x) => x.id === key);
+          if (!item) return;
+          editingKeys.projects = item.id;
+          if (projectName) projectName.value = item.name;
+          if (projectStatus) projectStatus.value = item.status;
+          if (projectIcon) projectIcon.value = item.icon || 'code';
+          if (projectTagline) projectTagline.value = item.tagline;
+          if (projectDesc) projectDesc.value = item.description || '';
+          if (projectTech) projectTech.value = (item.techStack || []).join(', ');
+          if (projectStats) projectStats.value = item.stats || '';
+          if (projectRepo) projectRepo.value = item.repoUrl || '';
+          if (projectDemo) projectDemo.value = item.demoUrl || '';
+          if (projectFeatured) projectFeatured.checked = Boolean(item.featured);
+          if (projectEditLabel) projectEditLabel.textContent = `正在编辑项目：${item.name}`;
+          projectEditBar?.classList.remove('hidden');
+          projectEditBar?.classList.add('flex');
+          if (projectSubmitText) projectSubmitText.textContent = '保存项目修改';
+          projectForm?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        } else if (col === 'friends') {
+          const item = collectionCache.friends.find((x) => x.url === key);
+          if (!item) return;
+          editingKeys.friends = item.url;
+          if (friendName) friendName.value = item.name;
+          if (friendUrl) friendUrl.value = item.url;
+          if (friendAvatar) friendAvatar.value = item.avatar;
+          if (friendCategory) friendCategory.value = item.category;
+          if (friendTags) friendTags.value = (item.tags || []).join(', ');
+          if (friendDesc) friendDesc.value = item.description;
+          syncImagePreview(item.avatar, friendPreviewImg, friendPreviewEmpty);
+          if (friendEditLabel) friendEditLabel.textContent = `正在编辑友链：${item.name}`;
+          friendEditBar?.classList.remove('hidden');
+          friendEditBar?.classList.add('flex');
+          if (friendSubmitText) friendSubmitText.textContent = '保存友链修改';
+          friendForm?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+        return;
+      }
+
+      const delBtn = target.closest<HTMLButtonElement>('[data-col-delete]');
+      if (delBtn) {
+        const col = delBtn.dataset.colDelete as CollectionName;
+        const key = delBtn.dataset.colKey || '';
+        const label = delBtn.dataset.colLabel || key;
+        if (!key) return;
+        if (!window.confirm(`确定要删除「${label}」并同步提交到 GitHub 吗？`)) return;
+        delBtn.disabled = true;
+        const ok = await mutateCollection(col, { action: 'delete', matchKey: key }, `已删除「${label}」！`);
+        if (ok && editingKeys[col] === key) {
+          if (col === 'gallery') resetGalleryForm();
+          else if (col === 'anime') resetAnimeForm();
+          else if (col === 'projects') resetProjectForm();
+          else if (col === 'friends') resetFriendForm();
         }
       }
     });

@@ -1,7 +1,9 @@
+import galleryPhotosData from '../data/gallery.json';
+
 export interface GalleryPhoto {
   id: string;
   title: string;
-  category: '设计美学' | '架构灵感' | '光影风景' | '桌面装备';
+  category: string;
   date: string;
   location: string;
   camera?: string;
@@ -32,19 +34,7 @@ export const galleryConfig: {
 } = {
   title: '图片展览室',
   subtitle: 'Louvre Museum.',
-  photos: [
-    {
-      id: 'creator-portrait',
-      title: 'Sonetto_Library · Avatar',
-      category: '桌面装备',
-      date: '2026-12-12',
-      location: 'Changsha',
-      camera: 'Digital Illustration',
-      aspect: 'square',
-      src: '/images/avatar.png',
-      description: 'May the peace be with us.',
-    },
-  ],
+  photos: galleryPhotosData as GalleryPhoto[],
   reverse1999: {
     title: 'Reverse 1999',
     subtitle: '同步自《重返未来：1999》官网壁纸库（re.bluepoch.com），支持横屏/竖屏筛选、大图鉴赏与一键设为本站背景。',
