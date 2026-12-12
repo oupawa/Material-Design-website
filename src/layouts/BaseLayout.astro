@@ -7,7 +7,16 @@ import DisplaySettingsSheet from '../components/DisplaySettingsSheet.astro';
 import SearchModal from '../components/SearchModal.astro';
 import MusicPlayer from '../components/MusicPlayer.astro';
 import FloatingActions from '../components/FloatingActions.astro';
-import { siteConfig, wallpaperConfig } from '../config';
+import { galleryConfig, siteConfig, wallpaperConfig } from '../config';
+
+const r1999SeedPool = {
+  landscape: galleryConfig.reverse1999.fallbackWallpapers
+    .filter((w) => w.orientation === 'landscape')
+    .map((w) => w.url),
+  portrait: galleryConfig.reverse1999.fallbackWallpapers
+    .filter((w) => w.orientation === 'portrait')
+    .map((w) => w.url),
+};
 
 interface Props {
   title?: string;
@@ -182,24 +191,49 @@ const ogImage = new URL(image, siteConfig.url);
       />
     </div>
     <div id="global-wallpaper-scrim" aria-hidden="true" />
-    <script is:inline>
+    <script is:inline define:vars={{ r1999SeedPool }}>
       (function restoreCustomWallpaperImmediate() {
         try {
+          var isMob = window.matchMedia('(max-width: 768px)').matches;
+          var dev = isMob ? 'mobile' : 'pc';
+          var pool = isMob && r1999SeedPool.portrait.length ? r1999SeedPool.portrait : r1999SeedPool.landscape;
+          var pickR1999 = function () {
+            if (typeof window.__SONETTO_R1999_BG__ === 'string' && window.__SONETTO_R1999_DEVICE__ === dev) {
+              return window.__SONETTO_R1999_BG__;
+            }
+            var prev = '';
+            try { prev = sessionStorage.getItem('sonetto_last_r1999_bg') || ''; } catch (e) {}
+            var candidates = pool.length > 1 ? pool.filter(function (u) { return u !== prev; }) : pool;
+            var chosen = candidates[Math.floor(Math.random() * candidates.length)] || pool[0] || '';
+            window.__SONETTO_R1999_BG__ = chosen;
+            window.__SONETTO_R1999_DEVICE__ = dev;
+            try { if (chosen) sessionStorage.setItem('sonetto_last_r1999_bg', chosen); } catch (e) {}
+            return chosen;
+          };
+
           var prefsRaw = localStorage.getItem('lumina_m3e_prefs_v3');
-          if (!prefsRaw) return;
-          var prefs = JSON.parse(prefsRaw);
-          var img = prefs && typeof prefs.wallpaperImage === 'string' ? prefs.wallpaperImage.trim() : '';
-          if (!img) return;
+          var prefs = prefsRaw ? JSON.parse(prefsRaw) : null;
+          var img = prefs && typeof prefs.wallpaperImage === 'string' ? prefs.wallpaperImage.trim() : '__reverse1999__';
+          var locked = Boolean(prefs && prefs.wallpaperLocked);
+
+          // On every fresh page open (when not locked), external random APIs stay disabled by default
+          // and Reverse: 1999 official wallpapers are used instead.
+          if (!locked && (!img || img === '__random__' || img === '/images/hero-banner.jpg')) {
+            img = '__reverse1999__';
+          }
+
           var resolved = '';
-          if (img === '__custom__') {
-            resolved = localStorage.getItem('lumina_m3e_custom_bg_v1') || '';
+          if (img === '__reverse1999__') {
+            resolved = pickR1999();
+          } else if (img === '__custom__') {
+            resolved = localStorage.getItem('lumina_m3e_custom_bg_v1') || pickR1999();
           } else if (img === '__random__') {
-            // Reuse already-resolved session random image across View Transitions without double-fetching
-            resolved = typeof window.__SONETTO_RANDOM_BG__ === 'string' ? window.__SONETTO_RANDOM_BG__ : '';
+            resolved = typeof window.__SONETTO_RANDOM_BG__ === 'string' ? window.__SONETTO_RANDOM_BG__ : pickR1999();
           } else {
             resolved = img;
           }
           if (!resolved || !/^(https?:\/\/|\/|data:image\/)/i.test(resolved)) return;
+          window.__SONETTO_ACTIVE_BG__ = resolved;
           var bgImg = document.getElementById('global-wallpaper-img');
           if (bgImg) bgImg.setAttribute('src', resolved);
         } catch (e) {}

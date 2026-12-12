@@ -25,6 +25,17 @@ const categories = getCategoriesMap(posts);
           class="h-full w-full object-cover"
           loading="eager"
         />
+        <script is:inline>
+          (function syncHeroBannerImmediate() {
+            try {
+              var active = typeof window.__SONETTO_ACTIVE_BG__ === 'string' ? window.__SONETTO_ACTIVE_BG__ : '';
+              var el = document.getElementById('hero-banner-img');
+              if (el && active && /^(https?:\/\/|\/|data:image\/)/i.test(active)) {
+                el.setAttribute('src', active);
+              }
+            } catch (e) {}
+          })();
+        </script>
         <div class="absolute inset-0 bg-gradient-to-t from-black/68 via-black/25 to-transparent" />
         <div class="absolute inset-x-0 bottom-0 p-6 text-white sm:p-10">
           <div class="mb-2.5 inline-flex items-center gap-2 rounded-full bg-white/18 px-3.5 py-1 text-xs font-bold backdrop-blur-md">

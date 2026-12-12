@@ -1,3 +1,5 @@
+import { galleryConfig } from './galleryConfig';
+
 export interface AnnouncementConfig {
   enabled: boolean;
   dismissible: boolean;
@@ -55,8 +57,12 @@ export const announcementConfig: AnnouncementConfig = {
   },
 };
 
+const defaultR1999Landscape =
+  galleryConfig.reverse1999.fallbackWallpapers.find((w) => w.orientation === 'landscape')?.url ||
+  '/images/hero-banner.jpg';
+
 export const wallpaperConfig: WallpaperConfig = {
-  bannerImage: '/images/hero-banner.jpg',
+  bannerImage: defaultR1999Landscape,
   bannerTitle: 'Sonetto_Library',
   bannerSubtitle: 'Each moment, now night.',
   typewriterLines: [
@@ -64,7 +70,7 @@ export const wallpaperConfig: WallpaperConfig = {
     'Tranquil Repose · May the peace be with us.',
     'Greetings! Today your shirt matches the color of your eyes very well.',
   ],
-  fullscreenImage: '/images/hero-banner.jpg',
+  fullscreenImage: defaultR1999Landscape,
   overlayOpacity: 0.45,
   presets: [
     { id: 'default', name: '默认流体', url: '/images/hero-banner.jpg' },

@@ -16,6 +16,7 @@ import {
   type WallpaperMode,
 } from '../config/siteConfig';
 import { wallpaperConfig, type RandomWallpaperApiSource } from '../config/layoutConfig';
+import { galleryConfig } from '../config/galleryConfig';
 import { profileConfig } from '../config/profileConfig';
 import { translations } from '../i18n/translations';
 
@@ -27,7 +28,7 @@ export interface UserPrefs {
   contrast: M3ContrastLevel;
   roundness: number; // Google Sans Flex ROND axis 0..100
   wallpaper: WallpaperMode;
-  wallpaperImage: string; // preset URL, custom https/local URL, '__custom__', or '__random__'
+  wallpaperImage: string; // '__reverse1999__' (default), preset URL, custom URL, '__custom__', or '__random__' (external API)
   wallpaperRandomSource: string; // builtin API id ('alcy' | 'loliapi' | 'likefirefly') or custom API id
   wallpaperDim: number; // 0..90 scrim opacity %
   wallpaperBlur: number; // 0..24 backdrop blur px
@@ -58,7 +59,7 @@ export function getDefaultPrefs(): UserPrefs {
     contrast: siteConfig.theme.defaultContrast,
     roundness: siteConfig.theme.defaultRoundness,
     wallpaper: siteConfig.layout.defaultWallpaperMode,
-    wallpaperImage: wallpaperConfig.fullscreenImage,
+    wallpaperImage: '__reverse1999__',
     wallpaperRandomSource: wallpaperConfig.randomApis[0]?.id || 'alcy',
     wallpaperDim: 50,
     wallpaperBlur: 0,
@@ -118,6 +119,98 @@ interface RandomBgWindow {
   __SONETTO_RANDOM_BG__?: string;
   __SONETTO_RANDOM_DEVICE__?: 'pc' | 'mobile';
   __SONETTO_RANDOM_SOURCE__?: string;
+  __SONETTO_R1999_BG__?: string;
+  __SONETTO_R1999_DEVICE__?: 'pc' | 'mobile';
+  __SONETTO_ACTIVE_BG__?: string;
+}
+
+interface R1999WallpaperEntry {
+  url: string;
+  orientation: 'landscape' | 'portrait';
+}
+
+let liveR1999Pool: R1999WallpaperEntry[] | null = null;
+let liveR1999FetchInFlight: Promise<R1999WallpaperEntry[]> | null = null;
+
+function getSeedR1999Pool(): R1999WallpaperEntry[] {
+  return galleryConfig.reverse1999.fallbackWallpapers.map((item) => ({
+    url: item.url,
+    orientation: item.orientation,
+  }));
+}
+
+async function loadLiveR1999Pool(): Promise<R1999WallpaperEntry[]> {
+  if (liveR1999Pool && liveR1999Pool.length > 0) return liveR1999Pool;
+  if (liveR1999FetchInFlight) return liveR1999FetchInFlight;
+
+  liveR1999FetchInFlight = (async () => {
+    try {
+      const res = await fetch('/api/reverse1999-wallpapers?page=1&pageSize=30', {
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(7000),
+      });
+      if (res.ok && (res.headers.get('content-type') || '').includes('application/json')) {
+        const data = (await res.json()) as {
+          ok?: boolean;
+          items?: Array<{ url?: string; orientation?: 'landscape' | 'portrait' }>;
+        };
+        const valid = (data.items || [])
+          .filter((item): item is R1999WallpaperEntry =>
+            Boolean(item && typeof item.url === 'string' && /^https?:\/\//i.test(item.url))
+          )
+          .map((item) => ({
+            url: item.url,
+            orientation: item.orientation === 'portrait' ? ('portrait' as const) : ('landscape' as const),
+          }));
+        if (valid.length > 0) {
+          liveR1999Pool = valid;
+          return valid;
+        }
+      }
+    } catch {
+      // Fall back to curated SSR verified official Reverse: 1999 pool
+    }
+    return getSeedR1999Pool();
+  })();
+
+  try {
+    return await liveR1999FetchInFlight;
+  } finally {
+    liveR1999FetchInFlight = null;
+  }
+}
+
+function pickFromR1999Entries(entries: R1999WallpaperEntry[], device: 'pc' | 'mobile', excludeUrl?: string): string {
+  const targetOrient = device === 'mobile' ? 'portrait' : 'landscape';
+  const oriented = entries.filter((item) => item.orientation === targetOrient);
+  const pool = oriented.length > 0 ? oriented : entries;
+  if (pool.length === 0) return wallpaperConfig.fullscreenImage;
+  const filtered = excludeUrl && pool.length > 1 ? pool.filter((item) => item.url !== excludeUrl) : pool;
+  const chosen = filtered[Math.floor(Math.random() * filtered.length)]?.url || pool[0].url;
+  return chosen;
+}
+
+export function getOrPickReverse1999Wallpaper(forceNew = false): string {
+  const win = getRandomBgWindow();
+  const device: 'pc' | 'mobile' = isMobileViewport() ? 'mobile' : 'pc';
+  if (!forceNew && win.__SONETTO_R1999_BG__ && win.__SONETTO_R1999_DEVICE__ === device) {
+    return win.__SONETTO_R1999_BG__;
+  }
+  let prev = win.__SONETTO_R1999_BG__ || '';
+  if (!prev) {
+    try {
+      prev = sessionStorage.getItem('sonetto_last_r1999_bg') || '';
+    } catch {}
+  }
+  const pool = liveR1999Pool && liveR1999Pool.length > 0 ? liveR1999Pool : getSeedR1999Pool();
+  const chosen = pickFromR1999Entries(pool, device, prev);
+  win.__SONETTO_R1999_BG__ = chosen;
+  win.__SONETTO_R1999_DEVICE__ = device;
+  win.__SONETTO_ACTIVE_BG__ = chosen;
+  try {
+    sessionStorage.setItem('sonetto_last_r1999_bg', chosen);
+  } catch {}
+  return chosen;
 }
 
 export function loadCustomWallpaperApis(): RandomWallpaperApiSource[] {
@@ -206,6 +299,7 @@ function getOrCreateRandomBgSeed(forceNew = false): number {
 }
 
 function setRenderedWallpaperElements(url: string): void {
+  getRandomBgWindow().__SONETTO_ACTIVE_BG__ = url;
   const backdropImgEl = document.getElementById('global-wallpaper-img') as HTMLImageElement | null;
   if (backdropImgEl) {
     if (!backdropImgEl.dataset.errBound) {
@@ -296,7 +390,9 @@ async function fetchConcreteRandomWallpaper(forceNew = false, sourceIdOverride?:
 export function resolveWallpaperUrl(wallpaperImage?: string): string {
   const fallback = wallpaperConfig.fullscreenImage;
   const raw = (wallpaperImage || '').trim();
-  if (!raw) return fallback;
+  if (!raw || raw === '__reverse1999__') {
+    return getOrPickReverse1999Wallpaper(false);
+  }
   if (raw === '__random__') {
     const win = getRandomBgWindow();
     const device: 'pc' | 'mobile' = isMobileViewport() ? 'mobile' : 'pc';
@@ -376,6 +472,9 @@ function setRenderedProfileBgElements(url: string, posY: number): void {
 
 export function getCurrentWallpaperUrl(): string {
   const prefs = loadPrefs();
+  if (prefs.wallpaperImage === '__reverse1999__' || !prefs.wallpaperImage) {
+    return getOrPickReverse1999Wallpaper(false);
+  }
   if (prefs.wallpaperImage === '__random__') {
     const win = getRandomBgWindow();
     if (win.__SONETTO_RANDOM_BG__) return win.__SONETTO_RANDOM_BG__;
@@ -500,7 +599,11 @@ export function applyPrefs(prefs: UserPrefs, persist = true, options?: { silent?
   root.style.setProperty('--md-wallpaper-pos-x', `${posX}%`);
   root.style.setProperty('--md-wallpaper-pos-y', `${posY}%`);
 
-  if (prefs.wallpaperImage === '__random__') {
+  if (prefs.wallpaperImage === '__reverse1999__' || !prefs.wallpaperImage) {
+    setRenderedWallpaperElements(getOrPickReverse1999Wallpaper(false));
+    // Warm up full live Reverse: 1999 catalog in the background for rerolls without flashing current image
+    void loadLiveR1999Pool();
+  } else if (prefs.wallpaperImage === '__random__') {
     const win = getRandomBgWindow();
     const device: 'pc' | 'mobile' = isMobileViewport() ? 'mobile' : 'pc';
     const activeSourceId = getActiveRandomWallpaperApi(prefs.wallpaperRandomSource).id;
@@ -634,6 +737,40 @@ export function setCustomWallpaperDataUrl(dataUrl: string): UserPrefs {
   return updatePrefs({ wallpaperImage: '__custom__', wallpaperLocked: false, wallpaper: nextWallpaper });
 }
 
+export async function enableReverse1999Wallpaper(forceReroll = false): Promise<UserPrefs> {
+  const current = loadPrefs();
+  const device: 'pc' | 'mobile' = isMobileViewport() ? 'mobile' : 'pc';
+  const win = getRandomBgWindow();
+  const prevUrl = win.__SONETTO_R1999_BG__ || getCurrentWallpaperUrl();
+
+  let chosenUrl: string;
+  if (forceReroll) {
+    const pool = await loadLiveR1999Pool();
+    chosenUrl = pickFromR1999Entries(pool, device, prevUrl);
+    win.__SONETTO_R1999_BG__ = chosenUrl;
+    win.__SONETTO_R1999_DEVICE__ = device;
+    win.__SONETTO_ACTIVE_BG__ = chosenUrl;
+    try {
+      sessionStorage.setItem('sonetto_last_r1999_bg', chosenUrl);
+    } catch {}
+  } else {
+    chosenUrl = getOrPickReverse1999Wallpaper(false);
+  }
+
+  const nextWallpaper: WallpaperMode = current.wallpaper === 'solid' ? 'translucent' : current.wallpaper;
+  const updated = updatePrefs({
+    wallpaperImage: '__reverse1999__',
+    wallpaperLocked: false,
+    wallpaper: nextWallpaper,
+  });
+  setRenderedWallpaperElements(chosenUrl);
+  if (loadPrefs().profileBgImage === '__wallpaper__') {
+    setRenderedProfileBgElements(chosenUrl, loadPrefs().profileBgPosY ?? 50);
+  }
+  window.dispatchEvent(new CustomEvent('lumina:wallpaper-resolved', { detail: { url: chosenUrl } }));
+  return updated;
+}
+
 export async function enableRandomWallpaper(forceReroll = false, sourceId?: string): Promise<UserPrefs> {
   const current = loadPrefs();
   const targetSource = getActiveRandomWallpaperApi(sourceId || current.wallpaperRandomSource).id;
@@ -660,13 +797,15 @@ export async function selectRandomWallpaperApi(sourceId: string): Promise<UserPr
 export async function toggleLockCurrentWallpaper(): Promise<UserPrefs> {
   const current = loadPrefs();
   if (current.wallpaperLocked) {
-    // Unlock -> return to random mode (keeping current image until refresh or reroll)
-    return updatePrefs({ wallpaperImage: '__random__', wallpaperLocked: false });
+    // Unlock -> return to default Reverse: 1999 wallpaper mode (external API stays off by default)
+    return updatePrefs({ wallpaperImage: '__reverse1999__', wallpaperLocked: false });
   }
   // Lock current image to its exact resolved URL
   let concreteUrl = getCurrentWallpaperUrl();
   if (current.wallpaperImage === '__random__') {
     concreteUrl = await fetchConcreteRandomWallpaper(false);
+  } else if (current.wallpaperImage === '__reverse1999__' || !current.wallpaperImage) {
+    concreteUrl = getOrPickReverse1999Wallpaper(false);
   }
   const nextWallpaper: WallpaperMode = current.wallpaper === 'solid' ? 'translucent' : current.wallpaper;
   return updatePrefs({
@@ -681,7 +820,7 @@ export function clearCustomWallpaper(): UserPrefs {
     localStorage.removeItem(CUSTOM_BG_KEY);
   } catch {}
   return updatePrefs({
-    wallpaperImage: wallpaperConfig.fullscreenImage,
+    wallpaperImage: '__reverse1999__',
     wallpaperDim: 50,
     wallpaperBlur: 0,
     wallpaperPosX: 50,
@@ -718,7 +857,22 @@ export function attachMaterialRipples(): void {
 let initialized = false;
 
 export function initLuminaRuntime(): void {
-  const prefs = loadPrefs();
+  let prefs = loadPrefs();
+  // On every fresh page load (when not locked), keep external random APIs disabled by default
+  // and always launch with Reverse: 1999 official wallpapers.
+  if (
+    !initialized &&
+    !prefs.wallpaperLocked &&
+    (!prefs.wallpaperImage ||
+      prefs.wallpaperImage === '__random__' ||
+      prefs.wallpaperImage === '/images/hero-banner.jpg')
+  ) {
+    prefs = { ...prefs, wallpaperImage: '__reverse1999__' };
+    try {
+      localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+    } catch {}
+  }
+
   lastColorKey = '';
   lastLangApplied = '';
   applyPrefs(prefs, false);
@@ -736,7 +890,7 @@ export function initLuminaRuntime(): void {
 
     window.matchMedia('(max-width: 768px)').addEventListener('change', () => {
       const latest = loadPrefs();
-      if (latest.wallpaperImage === '__random__') {
+      if (latest.wallpaperImage === '__random__' || latest.wallpaperImage === '__reverse1999__') {
         applyPrefs(latest, false);
       }
     });
@@ -772,6 +926,7 @@ export function initLuminaRuntime(): void {
       resolveProfileBgUrl,
       setCustomProfileBgDataUrl,
       clearCustomProfileBg,
+      enableReverse1999Wallpaper,
       enableRandomWallpaper,
       selectRandomWallpaperApi,
       toggleLockCurrentWallpaper,

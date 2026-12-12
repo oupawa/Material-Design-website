@@ -214,25 +214,37 @@ import { wallpaperConfig } from '../config';
             ))}
           </div>
 
-          <!-- Random Wallpaper API Manager (Alcy · LoliAPI · LikeFirefly · Custom) + Lock -->
+          <!-- Default Reverse: 1999 Official Wallpaper Rotation + Optional External Random API Manager -->
           <div class="space-y-2">
+            <div class="flex items-center gap-1.5">
+              <button
+                id="use-r1999-bg-btn"
+                type="button"
+                class="random-bg-btn md3-ripple flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-2xl border border-outline-variant/80 bg-surface-container-lowest px-2.5 py-2 text-xs font-bold text-on-surface cursor-pointer"
+              >
+                <Icon name="photo_library" size={14} class="shrink-0 text-primary" />
+                <span class="truncate">Reverse 1999 官方壁纸（默认）</span>
+              </button>
+              <button
+                id="reroll-r1999-bg-btn"
+                type="button"
+                class="md3-btn md3-btn-tonal md3-ripple shrink-0 px-2.5 py-2 text-xs"
+                title="随机换一张新的 Reverse 1999 官方壁纸"
+              >
+                <Icon name="restart_alt" size={14} />
+                <span>换一张</span>
+              </button>
+            </div>
+
             <div class="flex items-center gap-1.5">
               <button
                 id="use-random-bg-btn"
                 type="button"
-                class="random-bg-btn md3-ripple flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-2xl border border-outline-variant/80 bg-surface-container-lowest px-2.5 py-2 text-xs font-bold text-on-surface cursor-pointer"
+                class="random-bg-btn md3-ripple flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-2xl border border-outline-variant/80 bg-surface-container-lowest px-2.5 py-2 text-xs font-bold text-on-surface-variant cursor-pointer"
+                title="外部随机图 API 默认不启用，点击可临时开启"
               >
                 <Icon name="auto_awesome" size={14} class="shrink-0 text-primary" />
-                <span id="random-bg-btn-label" class="truncate">随机壁纸</span>
-              </button>
-              <button
-                id="reroll-random-bg-btn"
-                type="button"
-                class="md3-btn md3-btn-tonal md3-ripple shrink-0 px-2.5 py-2 text-xs"
-                title="立即刷新一张新的随机壁纸"
-              >
-                <Icon name="restart_alt" size={14} />
-                <span>换一张</span>
+                <span id="random-bg-btn-label" class="truncate">外部随机 API（默认关闭）</span>
               </button>
               <button
                 id="toggle-api-mgr-btn"
@@ -765,9 +777,10 @@ import { wallpaperConfig } from '../config';
     const bgUrlInput = document.getElementById('custom-bg-url-input') as HTMLInputElement | null;
     const applyBgUrlBtn = document.getElementById('apply-bg-url-btn');
     const bgFileInput = document.getElementById('custom-bg-file-input') as HTMLInputElement | null;
+    const useR1999BgBtn = document.getElementById('use-r1999-bg-btn');
+    const rerollR1999BgBtn = document.getElementById('reroll-r1999-bg-btn');
     const useRandomBgBtn = document.getElementById('use-random-bg-btn');
     const randomBgBtnLabel = document.getElementById('random-bg-btn-label');
-    const rerollRandomBgBtn = document.getElementById('reroll-random-bg-btn');
     const toggleApiMgrBtn = document.getElementById('toggle-api-mgr-btn');
     const apiMgrPanel = document.getElementById('bg-api-manager-panel');
     const apiListEl = document.getElementById('bg-api-list');
@@ -833,7 +846,9 @@ import { wallpaperConfig } from '../config';
 
       if (apiCountBadge) apiCountBadge.textContent = `${sources.length} 个源`;
       if (randomBgBtnLabel && activeSource) {
-        randomBgBtnLabel.textContent = `随机 · ${activeSource.name}`;
+        randomBgBtnLabel.textContent = isRandomActive
+          ? `外部 API · ${activeSource.name}`
+          : `外部 API（未启用 · ${activeSource.name}）`;
       }
 
       apiListEl.innerHTML = sources
@@ -1048,7 +1063,8 @@ import { wallpaperConfig } from '../config';
         }
       }
 
-      const currentBg = String(prefs.wallpaperImage || '');
+      const currentBg = String(prefs.wallpaperImage || '__reverse1999__');
+      const isR1999 = currentBg === '__reverse1999__' || !currentBg;
       const isRandom = currentBg === '__random__';
       const isLocked = Boolean(prefs.wallpaperLocked);
       let matchedPreset = false;
@@ -1057,6 +1073,8 @@ import { wallpaperConfig } from '../config';
         if (isMatch) matchedPreset = true;
         btn.classList.toggle('active', isMatch);
       });
+      useR1999BgBtn?.classList.toggle('active', isR1999 && !isLocked);
+      useR1999BgBtn?.setAttribute('aria-pressed', isR1999 && !isLocked ? 'true' : 'false');
       useRandomBgBtn?.classList.toggle('active', isRandom);
       useRandomBgBtn?.setAttribute('aria-pressed', isRandom ? 'true' : 'false');
       if (lockBgBtn) {
@@ -1067,19 +1085,22 @@ import { wallpaperConfig } from '../config';
       }
       if (lockBgLabel) {
         lockBgLabel.textContent = isLocked
-          ? '已锁定当前图 · 点此解锁恢复随机'
+          ? '已锁定当前图 · 点此解锁恢复 Reverse 1999 随机'
           : '锁定当前这张图（刷新不更换）';
       }
       if (bgUrlInput && document.activeElement !== bgUrlInput) {
-        bgUrlInput.value = isRandom || isLocked || currentBg === '__custom__' || matchedPreset ? '' : currentBg;
+        bgUrlInput.value =
+          isR1999 || isRandom || isLocked || currentBg === '__custom__' || matchedPreset ? '' : currentBg;
       }
       if (bgStatusHint) {
+        const isMob = api.isMobileViewport?.() ?? window.matchMedia('(max-width: 768px)').matches;
         if (isLocked) {
           bgStatusHint.textContent = '已锁定当前背景图，刷新页面不会更换';
+        } else if (isR1999) {
+          bgStatusHint.textContent = `当前：Reverse 1999 官方壁纸（${isMob ? '移动端竖屏' : 'PC 横屏'} · 每次打开随机）`;
         } else if (isRandom) {
-          const isMob = api.isMobileViewport?.() ?? window.matchMedia('(max-width: 768px)').matches;
           const activeSource = api.getActiveRandomWallpaperApi?.(prefs.wallpaperRandomSource);
-          bgStatusHint.textContent = `当前：${activeSource?.name || '随机壁纸'}（${isMob ? '移动端' : 'PC 端'}）`;
+          bgStatusHint.textContent = `当前：外部 API · ${activeSource?.name || '随机壁纸'}（${isMob ? '移动端' : 'PC 端'}）`;
         } else if (currentBg === '__custom__') {
           bgStatusHint.textContent = '当前：本地自定义背景图';
         } else if (!matchedPreset && currentBg) {
@@ -1305,12 +1326,19 @@ import { wallpaperConfig } from '../config';
       getApi()?.clearCustomWallpaper();
     });
 
-    useRandomBgBtn?.addEventListener('click', () => {
-      getApi()?.enableRandomWallpaper(false);
+    useR1999BgBtn?.addEventListener('click', () => {
+      getApi()?.enableReverse1999Wallpaper(false);
     });
 
-    rerollRandomBgBtn?.addEventListener('click', () => {
-      getApi()?.enableRandomWallpaper(true);
+    rerollR1999BgBtn?.addEventListener('click', () => {
+      getApi()?.enableReverse1999Wallpaper(true);
+    });
+
+    useRandomBgBtn?.addEventListener('click', () => {
+      const api = getApi();
+      const cur = api?.loadPrefs();
+      // If already in external API mode, clicking rerolls; otherwise turns external API on
+      api?.enableRandomWallpaper(cur?.wallpaperImage === '__random__');
     });
 
     toggleApiMgrBtn?.addEventListener('click', () => {
@@ -1329,40 +1357,6 @@ import { wallpaperConfig } from '../config';
         if (id) {
           getApi()?.removeCustomWallpaperApi(id);
           renderApiManagerList();
-
-      // Sync Profile Card Header Background UI
-      const currentProfileBg = String(prefs.profileBgImage || '');
-      const profilePosY = Number.isFinite(prefs.profileBgPosY) ? Math.round(prefs.profileBgPosY) : 50;
-      let matchedProfilePreset = false;
-      document.querySelectorAll<HTMLElement>('.profile-bg-preset-btn').forEach((btn) => {
-        const isMatch = (btn.dataset.profileBgUrl ?? '') === currentProfileBg;
-        if (isMatch) matchedProfilePreset = true;
-        btn.classList.toggle('active', isMatch);
-      });
-      if (profileBgUrlInput && document.activeElement !== profileBgUrlInput) {
-        profileBgUrlInput.value =
-          !currentProfileBg || currentProfileBg === '__custom__' || currentProfileBg === '__wallpaper__' || matchedProfilePreset
-            ? ''
-            : currentProfileBg;
-      }
-      if (profileBgStatus) {
-        if (!currentProfileBg) {
-          profileBgStatus.textContent = '当前：默认莫奈渐变';
-        } else if (currentProfileBg === '__wallpaper__') {
-          profileBgStatus.textContent = '当前：同步站点背景图';
-        } else if (currentProfileBg === '__custom__') {
-          profileBgStatus.textContent = '当前：本地自定义图片';
-        } else if (matchedProfilePreset) {
-          profileBgStatus.textContent = '当前：内置预设图';
-        } else {
-          profileBgStatus.textContent = '当前：自定义外链图片';
-        }
-      }
-      if (profileBgPosYSlider) {
-        profileBgPosYSlider.value = String(profilePosY);
-        syncM3Slider(profileBgPosYSlider);
-      }
-      if (profileBgPosYLabel) profileBgPosYLabel.textContent = `${profilePosY}%`;
         }
         return;
       }
