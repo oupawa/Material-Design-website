@@ -1490,11 +1490,12 @@ function pickCleanBangumiGenres(rawTags: unknown, rawMetaTags: unknown): string[
   return result;
 }
 
-function summarizeBangumiText(raw: string, maxLen = 110): string {
-  const clean = raw.replace(/\r?\n+/g, ' ').replace(/\s+/g, ' ').trim();
-  if (!clean) return '';
-  if (clean.length <= maxLen) return clean;
-  return `${clean.slice(0, maxLen).trimEnd()}…`;
+function cleanBangumiSummary(raw: string): string {
+  return raw
+    .replace(/\r\n?/g, '\n')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
 }
 
 async function handleBangumiSearch(q: string, kind: string): Promise<Response> {
@@ -1565,7 +1566,7 @@ async function handleBangumiSearch(q: string, kind: string): Promise<Response> {
             bgmScore: Math.round(bgmScore * 10) / 10,
             rating5,
             genres: pickCleanBangumiGenres(s.tags, s.meta_tags),
-            summary: summarizeBangumiText(s.summary || ''),
+            summary: cleanBangumiSummary(s.summary || ''),
             link: `https://bgm.tv/subject/${id}`,
           };
         });
@@ -1622,7 +1623,7 @@ async function handleBangumiSearch(q: string, kind: string): Promise<Response> {
           bgmScore: Math.round(bgmScore * 10) / 10,
           rating5: bgmScore > 0 ? Math.round((bgmScore / 2) * 10) / 10 : 4.5,
           genres: [],
-          summary: summarizeBangumiText(s.summary || ''),
+          summary: cleanBangumiSummary(s.summary || ''),
           link: `https://bgm.tv/subject/${id}`,
         };
       });
