@@ -28,8 +28,9 @@ const enabled = siteConfig.features.comments && commentConfig.enabled;
         <div>
           <h2 class="text-lg font-extrabold text-on-surface" data-i18n="post.comments">评论与交流</h2>
           <p class="text-xs text-on-surface-variant">
-            支持 Giscus / Twikoo / Waline / Artalk · 当前模式：
-            <span class="font-mono font-semibold text-primary">{commentConfig.provider}</span>
+            {commentConfig.provider === 'giscus'
+              ? '由 Giscus（GitHub Discussions）驱动 · 使用 GitHub 账号登录留言'
+              : `当前评论模式：${commentConfig.provider}`}
           </p>
         </div>
       </div>
@@ -74,8 +75,8 @@ const enabled = siteConfig.features.comments && commentConfig.enabled;
         <div id="local-comment-list" class="mt-5 space-y-3" />
       </div>
     ) : (
-      <div id="external-comment-mount" class="min-h-[160px] rounded-2xl bg-surface-container p-4 text-sm text-on-surface-variant">
-        正在加载 {commentConfig.provider} 评论系统...
+      <div id="external-comment-mount" class="giscus min-h-[160px] rounded-2xl bg-surface-container p-4 text-sm text-on-surface-variant">
+        正在加载 {commentConfig.provider === 'giscus' ? 'Giscus' : commentConfig.provider} 评论区...
       </div>
     )}
   </section>
@@ -109,22 +110,16 @@ const enabled = siteConfig.features.comments && commentConfig.enabled;
       const siteEl = document.getElementById('comment-site') as HTMLInputElement | null;
       const bodyEl = document.getElementById('comment-body') as HTMLTextAreaElement | null;
 
-      const defaultComments: LocalComment[] = [
-        {
-          id: 'welcome-1',
-          author: 'Lumina Bot',
-          site: 'https://m3.material.io',
-          body: '欢迎在评论区留下你的足迹！当前为开箱即用的本地预览评论区，上线 Cloudflare 时推荐在 commentConfig.ts 中启用 Giscus（基于 GitHub Discussions，零服务器费用）或 Twikoo。',
-          createdAt: '2026-12-10 10:00',
-        },
-      ];
-
       const loadComments = (): LocalComment[] => {
         try {
           const saved = localStorage.getItem(storageKey);
-          return saved ? JSON.parse(saved) : defaultComments;
+          if (!saved) return [];
+          const parsed = JSON.parse(saved) as LocalComment[];
+          return Array.isArray(parsed)
+            ? parsed.filter((c) => c.id !== 'welcome-1' && c.author !== 'Lumina Bot')
+            : [];
         } catch {
-          return defaultComments;
+          return [];
         }
       };
 
@@ -179,12 +174,19 @@ const enabled = siteConfig.features.comments && commentConfig.enabled;
 
     if (provider === 'giscus') {
       const mount = document.getElementById('external-comment-mount');
-      if (!mount) return;
+      if (!mount || mount.dataset.giscusMounted === 'true') return;
+      mount.dataset.giscusMounted = 'true';
+
       const cfg = JSON.parse(root.dataset.giscus || '{}');
       if (!cfg.repoId || !cfg.categoryId) {
-        mount.innerHTML = '请在 <code>src/config/commentConfig.ts</code> 中补全 Giscus 的 <code>repoId</code> 与 <code>categoryId</code>。';
+        mount.innerHTML =
+          '请前往 <a href="https://giscus.app/zh-CN" target="_blank" rel="noopener noreferrer" class="font-bold text-primary underline">giscus.app</a> 获取仓库的 <code>repoId</code> 与 <code>categoryId</code>，填入 <code>src/config/commentConfig.ts</code> 后即可启用实时评论。';
         return;
       }
+
+      const getGiscusTheme = () =>
+        document.documentElement.classList.contains('dark') ? 'transparent_dark' : 'light';
+
       mount.innerHTML = '';
       const script = document.createElement('script');
       script.src = 'https://giscus.app/client.js';
@@ -192,12 +194,36 @@ const enabled = siteConfig.features.comments && commentConfig.enabled;
       script.crossOrigin = 'anonymous';
       script.setAttribute('data-repo', cfg.repo);
       script.setAttribute('data-repo-id', cfg.repoId);
-      script.setAttribute('data-category', cfg.category);
+      script.setAttribute('data-category', cfg.category || 'Announcements');
       script.setAttribute('data-category-id', cfg.categoryId);
       script.setAttribute('data-mapping', cfg.mapping || 'pathname');
-      script.setAttribute('data-theme', document.documentElement.classList.contains('dark') ? 'dark' : 'light');
+      script.setAttribute('data-strict', '0');
+      script.setAttribute('data-reactions-enabled', '1');
+      script.setAttribute('data-emit-metadata', '0');
+      script.setAttribute('data-input-position', 'top');
+      script.setAttribute('data-theme', getGiscusTheme());
       script.setAttribute('data-lang', cfg.lang || 'zh-CN');
+      script.setAttribute('data-loading', 'lazy');
       mount.appendChild(script);
+
+      const syncTheme = () => {
+        const iframe = mount.querySelector<HTMLIFrameElement>('iframe.giscus-frame');
+        if (!iframe || !iframe.contentWindow) return;
+        iframe.contentWindow.postMessage(
+          { giscus: { setConfig: { theme: getGiscusTheme() } } },
+          'https://giscus.app'
+        );
+      };
+
+      const observer = new MutationObserver(syncTheme);
+      observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+      document.addEventListener(
+        'astro:before-swap',
+        () => {
+          observer.disconnect();
+        },
+        { once: true }
+      );
     }
   }
 

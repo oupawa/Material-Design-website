@@ -28,14 +28,13 @@ export interface CommentConfig {
 
 export const commentConfig: CommentConfig = {
   enabled: true,
-  // 切换为 'giscus' / 'twikoo' / 'waline' / 'artalk' 并填入下方凭证即可无缝对接生产评论后端；
-  // 默认 'local' 提供开箱即用的 Material Design 3 交互式本地预览评论体验。
-  provider: 'local',
+  // 已切换为 Giscus（基于 GitHub Discussions，零服务器费用）
+  provider: 'giscus',
   giscus: {
     repo: 'oupawa/Material-Design-website',
-    repoId: '',
+    repoId: '', // 在 https://giscus.app/zh-CN 生成后填入 data-repo-id
     category: 'Announcements',
-    categoryId: '',
+    categoryId: '', // 在 https://giscus.app/zh-CN 生成后填入 data-category-id
     mapping: 'pathname',
     lang: 'zh-CN',
   },
