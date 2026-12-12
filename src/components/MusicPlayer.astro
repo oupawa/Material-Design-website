@@ -72,7 +72,7 @@ const initialLabel =
       </div>
 
       <!-- Controls -->
-      <div class="flex items-center justify-between px-4 pb-3.5 pt-0.5">
+      <div class="flex items-center justify-between px-4 pb-2.5 pt-0.5">
         <button id="music-mute-btn" type="button" class="md3-icon-btn h-9 w-9" aria-label="静音切换" title="静音切换">
           <span class="vol-on"><Icon name="volume_up" size={18} /></span>
           <span class="vol-off hidden"><Icon name="volume_off" size={18} /></span>
@@ -104,6 +104,23 @@ const initialLabel =
         >
           顺序
         </button>
+      </div>
+
+      <!-- M3 Expressive Volume Slider Row -->
+      <div class="flex items-center gap-2.5 px-4 pb-3">
+        <span class="text-[11px] font-semibold text-on-surface-variant">音量</span>
+        <input
+          id="music-volume-slider"
+          type="range"
+          min="0"
+          max="100"
+          value={Math.round(musicConfig.defaultVolume * 100)}
+          aria-label="音量调节"
+          class="music-vol-slider h-1.5 flex-1 cursor-pointer appearance-none rounded-full bg-surface-container-highest accent-primary"
+        />
+        <span id="music-volume-label" class="m3e-tabular w-8 text-right font-mono text-[11px] font-semibold text-on-surface-variant">
+          {Math.round(musicConfig.defaultVolume * 100)}%
+        </span>
       </div>
 
       <!-- Playlist Search & Count Header -->
@@ -274,6 +291,8 @@ const initialLabel =
     const prevBtn = document.getElementById('music-prev-btn');
     const nextBtn = document.getElementById('music-next-btn');
     const muteBtn = document.getElementById('music-mute-btn');
+    const volumeSlider = document.getElementById('music-volume-slider') as HTMLInputElement | null;
+    const volumeLabel = document.getElementById('music-volume-label');
     const modeBtn = document.getElementById('music-mode-btn');
     const coverEl = document.getElementById('music-cover') as HTMLImageElement | null;
     const titleEl = document.getElementById('music-title');
@@ -291,14 +310,24 @@ const initialLabel =
     const countBadge = document.getElementById('music-count-badge');
     const rowsContainer = document.getElementById('music-playlist-rows');
 
+    const VOL_KEY = 'sonetto_music_volume_v1';
     const audio = new Audio();
     audio.preload = 'none';
-    audio.volume = cfg.defaultVolume ?? 0.65;
+    let savedVolume = cfg.defaultVolume ?? 0.65;
+    try {
+      const storedVol = localStorage.getItem(VOL_KEY);
+      if (storedVol !== null) {
+        const parsed = Number(storedVol);
+        if (Number.isFinite(parsed) && parsed >= 0 && parsed <= 1) savedVolume = parsed;
+      }
+    } catch {}
+    audio.volume = savedVolume;
 
     let tracks: Track[] = cfg.fallbackTracks || [];
     let currentIdx = 0;
     let isPlaying = false;
-    let isMuted = false;
+    let isMuted = savedVolume === 0;
+    let lastNonZeroVolume = savedVolume > 0 ? savedVolume : 0.65;
     let isShuffle = false;
     let consecutiveErrors = 0;
     let activeLyrics: LrcLine[] = [];
@@ -379,8 +408,15 @@ const initialLabel =
       playingDot?.classList.toggle('hidden', !isPlaying);
       fabShape?.classList.toggle('m3e-spin-expressive', isPlaying);
 
-      muteBtn?.querySelector('.vol-on')?.classList.toggle('hidden', isMuted);
-      muteBtn?.querySelector('.vol-off')?.classList.toggle('hidden', !isMuted);
+      muteBtn?.querySelector('.vol-on')?.classList.toggle('hidden', isMuted || audio.volume === 0);
+      muteBtn?.querySelector('.vol-off')?.classList.toggle('hidden', !(isMuted || audio.volume === 0));
+
+      const volPct = Math.round((isMuted ? 0 : audio.volume) * 100);
+      if (volumeSlider) {
+        volumeSlider.value = String(volPct);
+        volumeSlider.style.background = `linear-gradient(to right, var(--md-sys-color-primary) 0%, var(--md-sys-color-primary) ${volPct}%, var(--md-sys-color-surface-container-highest) ${volPct}%, var(--md-sys-color-surface-container-highest) 100%)`;
+      }
+      if (volumeLabel) volumeLabel.textContent = `${volPct}%`;
 
       if (modeBtn) modeBtn.textContent = isShuffle ? '随机' : '顺序';
 
@@ -513,8 +549,32 @@ const initialLabel =
     prevBtn?.addEventListener('click', () => selectTrack(getNextIndex(-1), true));
     nextBtn?.addEventListener('click', () => selectTrack(getNextIndex(1), true));
     muteBtn?.addEventListener('click', () => {
-      isMuted = !isMuted;
-      audio.muted = isMuted;
+      if (isMuted || audio.volume === 0) {
+        isMuted = false;
+        audio.muted = false;
+        audio.volume = lastNonZeroVolume > 0 ? lastNonZeroVolume : 0.65;
+      } else {
+        lastNonZeroVolume = audio.volume;
+        isMuted = true;
+        audio.muted = true;
+      }
+      updateUI();
+    });
+
+    volumeSlider?.addEventListener('input', () => {
+      const vol = Math.max(0, Math.min(1, Number(volumeSlider.value) / 100));
+      audio.volume = vol;
+      if (vol > 0) {
+        lastNonZeroVolume = vol;
+        isMuted = false;
+        audio.muted = false;
+      } else {
+        isMuted = true;
+        audio.muted = true;
+      }
+      try {
+        localStorage.setItem(VOL_KEY, String(vol));
+      } catch {}
       updateUI();
     });
     modeBtn?.addEventListener('click', () => {
@@ -565,3 +625,30 @@ const initialLabel =
 
   document.addEventListener('astro:page-load', initMusicPlayer);
 </script>
+
+<style>
+  .music-vol-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 14px;
+    height: 14px;
+    border-radius: 7px;
+    background: var(--md-sys-color-primary);
+    border: 2px solid var(--md-sys-color-surface-container-lowest);
+    box-shadow: var(--md-sys-elevation-1);
+    cursor: pointer;
+    transition: transform 180ms var(--md-sys-motion-shape);
+  }
+  .music-vol-slider::-webkit-slider-thumb:hover {
+    transform: scale(1.18);
+  }
+  .music-vol-slider::-moz-range-thumb {
+    width: 14px;
+    height: 14px;
+    border-radius: 7px;
+    background: var(--md-sys-color-primary);
+    border: 2px solid var(--md-sys-color-surface-container-lowest);
+    box-shadow: var(--md-sys-elevation-1);
+    cursor: pointer;
+  }
+</style>
