@@ -132,9 +132,11 @@ const allTags = Array.from(new Set(moments.flatMap((m) => m.data.tags)));
                 type="button"
                 class="moment-like-btn md3-chip h-8"
                 data-moment-id={entry.id}
+                aria-pressed="false"
+                aria-label="点赞该动态"
               >
                 <Icon name="favorite" size={15} />
-                <span class="like-count">12</span>
+                <span class="like-count m3e-tabular">0</span>
               </button>
             </div>
           </article>
@@ -161,25 +163,97 @@ const allTags = Array.from(new Set(moments.flatMap((m) => m.data.tags)));
       });
     });
 
-    document.querySelectorAll<HTMLButtonElement>('.moment-like-btn').forEach((btn) => {
-      const id = btn.dataset.momentId || '';
-      const key = `lumina_moment_like_${id}`;
-      const countEl = btn.querySelector('.like-count');
-      const base = 8 + (id.length % 15);
-      let liked = localStorage.getItem(key) === '1';
+    const likeBtns = Array.from(document.querySelectorAll<HTMLButtonElement>('.moment-like-btn'));
+    if (likeBtns.length === 0) return;
 
-      const sync = () => {
-        btn.classList.toggle('active', liked);
-        if (countEl) countEl.textContent = String(base + (liked ? 1 : 0));
+    const btnState = new Map<
+      string,
+      { btn: HTMLButtonElement; countEl: HTMLElement | null; count: number; liked: boolean; pending: boolean }
+    >();
+
+    const renderBtn = (state: { btn: HTMLButtonElement; countEl: HTMLElement | null; count: number; liked: boolean }) => {
+      state.btn.classList.toggle('active', state.liked);
+      state.btn.setAttribute('aria-pressed', state.liked ? 'true' : 'false');
+      if (state.countEl) state.countEl.textContent = String(Math.max(0, state.count));
+    };
+
+    likeBtns.forEach((btn) => {
+      const id = (btn.dataset.momentId || '').trim();
+      if (!id || btn.dataset.likeBound === 'true') return;
+      btn.dataset.likeBound = 'true';
+
+      const key = `sonetto_moment_liked_v1_${id}`;
+      let liked = false;
+      try {
+        liked = localStorage.getItem(key) === '1';
+      } catch {}
+
+      const state = {
+        btn,
+        countEl: btn.querySelector<HTMLElement>('.like-count'),
+        count: liked ? 1 : 0,
+        liked,
+        pending: false,
       };
-      sync();
+      btnState.set(id, state);
+      renderBtn(state);
 
-      btn.addEventListener('click', () => {
-        liked = !liked;
-        localStorage.setItem(key, liked ? '1' : '0');
-        sync();
+      btn.addEventListener('click', async () => {
+        if (state.pending) return;
+        state.pending = true;
+
+        const prevLiked = state.liked;
+        const prevCount = state.count;
+        const nextLiked = !prevLiked;
+        state.liked = nextLiked;
+        state.count = Math.max(0, prevCount + (nextLiked ? 1 : -1));
+        renderBtn(state);
+        try {
+          localStorage.setItem(key, nextLiked ? '1' : '0');
+        } catch {}
+
+        try {
+          const res = await fetch('/api/likes', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id, action: nextLiked ? 'like' : 'unlike' }),
+          });
+          if (res.ok) {
+            const data = (await res.json()) as { persisted?: boolean; count?: number | null };
+            if (data.persisted && typeof data.count === 'number') {
+              state.count = data.count;
+              renderBtn(state);
+            }
+          }
+        } catch {
+          // Keep optimistic local state if offline / local preview
+        } finally {
+          state.pending = false;
+        }
       });
     });
+
+    // Hydrate real global counts from Cloudflare KV in one batch request
+    const allIds = Array.from(btnState.keys());
+    if (allIds.length > 0) {
+      fetch(`/api/likes?ids=${encodeURIComponent(allIds.join(','))}`, {
+        headers: { Accept: 'application/json' },
+      })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data: { persisted?: boolean; counts?: Record<string, number> } | null) => {
+          if (!data || !data.persisted || !data.counts) return;
+          for (const [id, state] of btnState.entries()) {
+            const serverCount = data.counts[id];
+            if (typeof serverCount === 'number') {
+              state.count = serverCount;
+              renderBtn(state);
+            }
+          }
+        })
+        .catch(() => {
+          // Silently ignore during local static preview without Worker
+        });
+    }
   }
 
   document.addEventListener('astro:page-load', setupMomentsPage);

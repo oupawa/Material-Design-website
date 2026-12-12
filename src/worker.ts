@@ -43,6 +43,7 @@ interface ExecutionContextLike {
 
 interface Env {
   ASSETS: FetcherLike;
+  SITE_KV?: KVNamespaceLike;
   SPONSORS_KV?: KVNamespaceLike;
   AFDIAN_USER_ID?: string;
   AFDIAN_TOKEN?: string;
@@ -75,6 +76,8 @@ const AFDIAN_QUERY_SPONSOR_URL = 'https://afdian.com/api/open/query-sponsor';
 const CACHE_TTL_SECONDS = 300;
 const KV_CACHE_KEY = 'afdian_sponsors_v1';
 const EDGE_CACHE_URL = 'https://sponsors-cache.sonetto.internal/v1/afdian';
+const LIKE_KEY_PREFIX = 'moment_like_v1:';
+const MAX_LIKE_IDS_PER_QUERY = 60;
 
 const DEFAULT_GITHUB_REPO = 'oupawa/Material-Design-website';
 const DEFAULT_GITHUB_BRANCH = 'main';
@@ -291,15 +294,20 @@ async function fetchAfdianSponsors(userId: string, token: string): Promise<Publi
 /* ============================================================================
    Dual-tier Cache (Cloudflare KV if bound, fallback to Edge Cache API)
    ============================================================================ */
+function getSiteKv(env: Env): KVNamespaceLike | null {
+  return env.SITE_KV ?? env.SPONSORS_KV ?? null;
+}
+
 function getEdgeCache(): Cache | null {
   const globalCaches = (globalThis as unknown as { caches?: { default?: Cache } }).caches;
   return globalCaches?.default ?? null;
 }
 
 async function readCachedPayload(env: Env): Promise<SponsorsPayload | null> {
-  if (env.SPONSORS_KV) {
+  const kv = getSiteKv(env);
+  if (kv) {
     try {
-      const raw = await env.SPONSORS_KV.get(KV_CACHE_KEY);
+      const raw = await kv.get(KV_CACHE_KEY);
       if (raw) return JSON.parse(raw) as SponsorsPayload;
     } catch {
       // Fall through to Edge cache / origin fetch
@@ -320,10 +328,11 @@ async function readCachedPayload(env: Env): Promise<SponsorsPayload | null> {
 
 async function writeCachedPayload(env: Env, payload: SponsorsPayload): Promise<void> {
   const serialized = JSON.stringify(payload);
+  const kv = getSiteKv(env);
 
-  if (env.SPONSORS_KV) {
+  if (kv) {
     try {
-      await env.SPONSORS_KV.put(KV_CACHE_KEY, serialized, { expirationTtl: CACHE_TTL_SECONDS });
+      await kv.put(KV_CACHE_KEY, serialized, { expirationTtl: CACHE_TTL_SECONDS });
     } catch {
       // Ignore KV write failure
     }
@@ -348,9 +357,10 @@ async function writeCachedPayload(env: Env, payload: SponsorsPayload): Promise<v
 }
 
 async function clearCachedPayload(env: Env): Promise<void> {
-  if (env.SPONSORS_KV) {
+  const kv = getSiteKv(env);
+  if (kv) {
     try {
-      await env.SPONSORS_KV.delete(KV_CACHE_KEY);
+      await kv.delete(KV_CACHE_KEY);
     } catch {
       // Ignore KV delete failure
     }
@@ -1078,6 +1088,93 @@ async function handleAdminRoute(request: Request, env: Env, url: URL): Promise<R
 }
 
 /* ============================================================================
+   Real-Time Moment Likes API (Cloudflare KV persistent counter)
+   ============================================================================ */
+export function isValidLikeId(id: string): boolean {
+  return /^[a-zA-Z0-9._-]{1,120}$/.test(id) && !id.includes('..');
+}
+
+async function readLikeCount(kv: KVNamespaceLike, id: string): Promise<number> {
+  try {
+    const raw = await kv.get(`${LIKE_KEY_PREFIX}${id}`);
+    const parsed = raw !== null ? Number(raw) : 0;
+    return Number.isFinite(parsed) && parsed >= 0 ? Math.floor(parsed) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+async function handleLikesRoute(request: Request, env: Env, url: URL): Promise<Response> {
+  const kv = getSiteKv(env);
+
+  // GET /api/likes?ids=id1,id2,...
+  if (request.method === 'GET' || request.method === 'HEAD') {
+    const idsParam = (url.searchParams.get('ids') || '').trim();
+    const ids = Array.from(
+      new Set(
+        idsParam
+          .split(',')
+          .map((s) => s.trim())
+          .filter(isValidLikeId)
+      )
+    ).slice(0, MAX_LIKE_IDS_PER_QUERY);
+
+    const counts: Record<string, number> = {};
+    if (!kv || ids.length === 0) {
+      for (const id of ids) counts[id] = 0;
+      return jsonResponse({ persisted: Boolean(kv), counts }, 200, 'no-store');
+    }
+
+    const values = await Promise.all(ids.map((id) => readLikeCount(kv, id)));
+    ids.forEach((id, i) => {
+      counts[id] = values[i];
+    });
+    return jsonResponse({ persisted: true, counts }, 200, 'no-store');
+  }
+
+  // POST /api/likes  { id: string, action: 'like' | 'unlike' }
+  if (request.method === 'POST') {
+    const origin = request.headers.get('Origin');
+    if (origin && origin !== url.origin) {
+      return jsonResponse({ error: 'Cross-origin request rejected' }, 403);
+    }
+
+    let body: { id?: string; action?: string };
+    try {
+      body = (await request.json()) as { id?: string; action?: string };
+    } catch {
+      return jsonResponse({ error: 'Invalid JSON body' }, 400);
+    }
+
+    const id = typeof body.id === 'string' ? body.id.trim() : '';
+    const action = body.action === 'unlike' ? 'unlike' : 'like';
+    if (!isValidLikeId(id)) {
+      return jsonResponse({ error: 'Invalid moment id' }, 400);
+    }
+
+    if (!kv) {
+      return jsonResponse(
+        {
+          persisted: false,
+          id,
+          count: null,
+          error: 'SITE_KV binding not configured yet',
+        },
+        200,
+        'no-store'
+      );
+    }
+
+    const current = await readLikeCount(kv, id);
+    const next = action === 'unlike' ? Math.max(0, current - 1) : current + 1;
+    await kv.put(`${LIKE_KEY_PREFIX}${id}`, String(next));
+    return jsonResponse({ persisted: true, id, count: next }, 200, 'no-store');
+  }
+
+  return jsonResponse({ error: 'Method Not Allowed' }, 405);
+}
+
+/* ============================================================================
    Cloudflare Worker Fetch Handler
    ============================================================================ */
 export default {
@@ -1089,7 +1186,12 @@ export default {
       return handleAdminRoute(request, env, url);
     }
 
-    // 2. Live Sponsors Endpoint
+    // 2. Real-Time Moment Likes API
+    if (url.pathname === '/api/likes' || url.pathname === '/api/likes/') {
+      return handleLikesRoute(request, env, url);
+    }
+
+    // 3. Live Sponsors Endpoint
     if (url.pathname === '/api/sponsors' || url.pathname === '/api/sponsors/') {
       if (request.method !== 'GET' && request.method !== 'HEAD') {
         return jsonResponse({ error: 'Method Not Allowed' }, 405);

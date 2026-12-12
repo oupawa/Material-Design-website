@@ -3,6 +3,7 @@
   "name": "material-design-website",
   "main": "src/worker.ts",
   "compatibility_date": "2026-01-01",
+  "keep_vars": true,
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
@@ -10,11 +11,10 @@
     "html_handling": "auto-trailing-slash",
     "run_worker_first": ["/api/*"]
   },
-  // Optional: bind a Cloudflare KV namespace named `SPONSORS_KV` in the Cloudflare Dashboard
-  // (or uncomment below with your real KV Namespace ID) for cross-region persistent sponsor caching.
-  // Without KV, src/worker.ts automatically uses Cloudflare's built-in Edge Cache API.
+  // Create one Cloudflare Workers KV namespace (Dashboard -> Storage & Databases -> Workers KV),
+  // then uncomment below with its 32-char ID so real-time moment likes & sponsor caching persist across deploys:
   // "kv_namespaces": [
-  //   { "binding": "SPONSORS_KV", "id": "YOUR_KV_NAMESPACE_ID" }
+  //   { "binding": "SITE_KV", "id": "YOUR_KV_NAMESPACE_ID" }
   // ],
   "observability": {
     "enabled": true
