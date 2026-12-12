@@ -73,31 +73,120 @@ import { sponsorConfig } from '../config';
       ))}
     </section>
 
-    <!-- Supporters Hall of Fame (hidden when empty) -->
-    {sponsorConfig.supporters.length > 0 && (
-      <section class="mt-8">
-        <h2 class="mb-4 text-lg font-extrabold text-on-surface">感谢支持者们</h2>
-        <div class="grid gap-4 sm:grid-cols-3">
-          {sponsorConfig.supporters.map((s) => (
-            <div class="md3-card-outlined p-5">
-              <div class="flex items-center justify-between gap-2">
-                <span class="text-sm font-bold text-on-surface">{s.name}</span>
-                <span class="rounded-full bg-primary-container px-2.5 py-0.5 font-mono text-xs font-bold text-on-primary-container">
-                  {s.amount}
-                </span>
-              </div>
-              <p class="mt-2 text-xs leading-relaxed text-on-surface-variant">{s.message}</p>
-              <div class="mt-3 font-mono text-[11px] text-on-surface-variant opacity-75">{s.date}</div>
+    <!-- Supporters Hall of Fame (static manual entries + live Afdian Worker sync; hidden when empty) -->
+    <section
+      id="live-supporters-section"
+      data-static-count={String(sponsorConfig.supporters.length)}
+      class:list={['mt-8', sponsorConfig.supporters.length === 0 && 'hidden']}
+    >
+      <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <h2 class="text-lg font-extrabold text-on-surface">感谢支持者们</h2>
+        <span
+          id="live-supporters-badge"
+          class="hidden rounded-full bg-secondary-container px-2.5 py-0.5 text-[11px] font-bold text-on-secondary-container"
+        />
+      </div>
+      <div id="live-supporters-grid" class="grid gap-4 sm:grid-cols-3">
+        {sponsorConfig.supporters.map((s) => (
+          <div class="md3-card-outlined p-5" data-static-supporter="true">
+            <div class="flex items-center justify-between gap-2">
+              <span class="truncate text-sm font-bold text-on-surface">{s.name}</span>
+              <span class="shrink-0 rounded-full bg-primary-container px-2.5 py-0.5 font-mono text-xs font-bold text-on-primary-container">
+                {s.amount}
+              </span>
             </div>
-          ))}
-        </div>
-      </section>
-    )}
+            <p class="mt-2 text-xs leading-relaxed text-on-surface-variant">{s.message}</p>
+            <div class="mt-3 font-mono text-[11px] text-on-surface-variant opacity-75">{s.date}</div>
+          </div>
+        ))}
+      </div>
+    </section>
   </div>
 </BaseLayout>
 
 <script>
-  function setupSponsorTabs() {
+  interface LiveSponsor {
+    name: string;
+    avatar?: string;
+    amount: string;
+    plan?: string;
+    date?: string;
+    source?: string;
+  }
+
+  function escapeHtml(str: string): string {
+    return str
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function buildSponsorCardHtml(s: LiveSponsor): string {
+    const safeName = escapeHtml(s.name || '匿名支持者');
+    const initial = escapeHtml((s.name || 'S').trim().slice(0, 1).toUpperCase());
+    const safeAmount = escapeHtml(s.amount || '¥0');
+    const safePlan = escapeHtml(s.plan || '爱发电支持');
+    const safeDate = escapeHtml(s.date || '');
+    const safeAvatar = s.avatar && /^https:\/\//i.test(s.avatar) ? escapeHtml(s.avatar) : '';
+
+    const avatarHtml = safeAvatar
+      ? `<img src="${safeAvatar}" alt="${safeName}" loading="lazy" referrerpolicy="no-referrer" class="h-9 w-9 shrink-0 rounded-full object-cover bg-primary-container" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'" /><span style="display:none" class="h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary-container text-xs font-extrabold text-on-primary-container">${initial}</span>`
+      : `<span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary-container text-xs font-extrabold text-on-primary-container">${initial}</span>`;
+
+    return `
+      <div class="md3-card-outlined p-5" data-live-supporter="true">
+        <div class="flex items-center justify-between gap-2.5">
+          <div class="flex min-w-0 items-center gap-2.5">
+            ${avatarHtml}
+            <span class="truncate text-sm font-bold text-on-surface">${safeName}</span>
+          </div>
+          <span class="shrink-0 rounded-full bg-primary-container px-2.5 py-0.5 font-mono text-xs font-bold text-on-primary-container">
+            ${safeAmount}
+          </span>
+        </div>
+        <p class="mt-2.5 truncate text-xs leading-relaxed text-on-surface-variant">${safePlan}</p>
+        ${safeDate ? `<div class="mt-2 font-mono text-[11px] text-on-surface-variant opacity-75">${safeDate}</div>` : ''}
+      </div>
+    `;
+  }
+
+  async function loadLiveSponsors() {
+    const section = document.getElementById('live-supporters-section');
+    const grid = document.getElementById('live-supporters-grid');
+    const badge = document.getElementById('live-supporters-badge');
+    if (!section || !grid || section.dataset.loaded === 'true') return;
+    section.dataset.loaded = 'true';
+
+    try {
+      const res = await fetch('/api/sponsors', {
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(6000),
+      });
+      if (!res.ok) return;
+      const contentType = res.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) return;
+
+      const data = (await res.json()) as { enabled?: boolean; sponsors?: LiveSponsor[] };
+      const liveList = Array.isArray(data.sponsors) ? data.sponsors : [];
+      if (liveList.length === 0) return;
+
+      // Remove any previously injected live cards before inserting fresh ones
+      grid.querySelectorAll('[data-live-supporter="true"]').forEach((el) => el.remove());
+      grid.insertAdjacentHTML('afterbegin', liveList.map(buildSponsorCardHtml).join(''));
+      section.classList.remove('hidden');
+
+      if (badge) {
+        const staticCount = Number(section.dataset.staticCount || '0');
+        badge.textContent = `爱发电自动同步 · 共 ${liveList.length + staticCount} 位`;
+        badge.classList.remove('hidden');
+      }
+    } catch {
+      // Silently stay hidden when Worker endpoint is not active (e.g. local static preview)
+    }
+  }
+
+  function setupSponsorPage() {
     const tabs = Array.from(document.querySelectorAll<HTMLButtonElement>('#sponsor-method-tabs [data-method-idx]'));
     const panels = Array.from(document.querySelectorAll<HTMLElement>('.sponsor-panel'));
     tabs.forEach((tab) => {
@@ -107,6 +196,9 @@ import { sponsorConfig } from '../config';
         panels.forEach((p) => p.classList.toggle('hidden', p.dataset.panelIdx !== idx));
       });
     });
+
+    loadLiveSponsors();
   }
-  document.addEventListener('astro:page-load', setupSponsorTabs);
+
+  document.addEventListener('astro:page-load', setupSponsorPage);
 </script>

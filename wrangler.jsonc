@@ -1,12 +1,21 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "material-design-website",
+  "main": "src/worker.ts",
   "compatibility_date": "2026-01-01",
   "assets": {
     "directory": "./dist",
+    "binding": "ASSETS",
     "not_found_handling": "404-page",
-    "html_handling": "auto-trailing-slash"
+    "html_handling": "auto-trailing-slash",
+    "run_worker_first": ["/api/*"]
   },
+  // Optional: bind a Cloudflare KV namespace named `SPONSORS_KV` in the Cloudflare Dashboard
+  // (or uncomment below with your real KV Namespace ID) for cross-region persistent sponsor caching.
+  // Without KV, src/worker.ts automatically uses Cloudflare's built-in Edge Cache API.
+  // "kv_namespaces": [
+  //   { "binding": "SPONSORS_KV", "id": "YOUR_KV_NAMESPACE_ID" }
+  // ],
   "observability": {
     "enabled": true
   }
