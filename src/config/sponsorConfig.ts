@@ -6,6 +6,7 @@ export interface SponsorMethod {
   accent: string;
   url?: string;
   qrLabel: string;
+  qrImage?: string;
 }
 
 export interface SponsorSupporter {
@@ -52,9 +53,5 @@ export const sponsorConfig: {
       qrLabel: 'AFDIAN / KO-FI',
     },
   ],
-  supporters: [
-    { name: 'Alex Wang', amount: '¥30', date: '2026-11-20', message: 'MD3 的动态配色太舒服了，感谢分享！' },
-    { name: 'Mina', amount: '¥18', date: '2026-10-14', message: 'Cloudflare 部署教程帮我省了好多时间 ☕' },
-    { name: 'Kenji', amount: '$5', date: '2026-09-02', message: 'Cleanest Astro blog theme I have seen!' },
-  ],
+  supporters: [],
 };
