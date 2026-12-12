@@ -428,6 +428,128 @@ import { wallpaperConfig } from '../config';
         </div>
       </section>
 
+      <!-- 4.5 Profile Card Header Background (Personal Info Banner) -->
+      <section id="profile-bg-section">
+        <div class="mb-2.5 flex items-center justify-between gap-2">
+          <h3 class="text-xs font-bold uppercase tracking-wider text-on-surface-variant">
+            个人信息栏背景
+          </h3>
+          <span id="profile-bg-status" class="truncate text-[11px] font-medium text-primary">
+            当前：默认莫奈渐变
+          </span>
+        </div>
+
+        <div class="space-y-3 rounded-[24px] bg-surface-container p-3.5">
+          <!-- Mode / Preset Strip: Default Gradient + Sync Site BG + Built-in Presets -->
+          <div class="grid grid-cols-5 gap-1.5">
+            <button
+              type="button"
+              data-profile-bg-url=""
+              class="profile-bg-preset-btn group relative aspect-[16/10] overflow-hidden rounded-xl border-2 border-transparent bg-gradient-to-br from-primary-container via-secondary-container to-tertiary-container text-left cursor-pointer"
+              title="恢复默认莫奈渐变"
+            >
+              <span class="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent px-1 py-0.5 text-center text-[9px] font-bold text-white">
+                渐变
+              </span>
+              <span class="profile-bg-check absolute right-1 top-1 hidden h-3.5 w-3.5 items-center justify-center rounded-full bg-primary text-on-primary">
+                <Icon name="check" size={9} />
+              </span>
+            </button>
+
+            <button
+              type="button"
+              data-profile-bg-url="__wallpaper__"
+              class="profile-bg-preset-btn group relative aspect-[16/10] overflow-hidden rounded-xl border-2 border-transparent bg-surface-container-highest text-left cursor-pointer"
+              title="同步当前站点背景图"
+            >
+              <span class="flex h-full w-full items-center justify-center pb-2 text-primary">
+                <Icon name="wallpaper" size={14} />
+              </span>
+              <span class="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent px-1 py-0.5 text-center text-[9px] font-bold text-white">
+                同壁纸
+              </span>
+              <span class="profile-bg-check absolute right-1 top-1 hidden h-3.5 w-3.5 items-center justify-center rounded-full bg-primary text-on-primary">
+                <Icon name="check" size={9} />
+              </span>
+            </button>
+
+            {wallpaperConfig.presets.map((preset) => (
+              <button
+                type="button"
+                data-profile-bg-url={preset.url}
+                class="profile-bg-preset-btn group relative aspect-[16/10] overflow-hidden rounded-xl border-2 border-transparent bg-surface-container-highest text-left cursor-pointer"
+                title={preset.name}
+              >
+                <img
+                  src={preset.url}
+                  alt={preset.name}
+                  loading="lazy"
+                  class="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                />
+                <span class="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent px-1 py-0.5 text-center text-[9px] font-bold text-white truncate">
+                  {preset.name}
+                </span>
+                <span class="profile-bg-check absolute right-1 top-1 hidden h-3.5 w-3.5 items-center justify-center rounded-full bg-primary text-on-primary">
+                  <Icon name="check" size={9} />
+                </span>
+              </button>
+            ))}
+          </div>
+
+          <!-- Custom Profile Banner URL -->
+          <div class="flex items-center gap-1.5">
+            <input
+              id="profile-bg-url-input"
+              type="url"
+              placeholder="输入个人信息栏背景图 URL (https://...)"
+              class="h-9 min-w-0 flex-1 rounded-xl border border-outline-variant/80 bg-surface-container-lowest px-3 text-xs text-on-surface placeholder:text-on-surface-variant/70 focus:border-primary focus:outline-none"
+            />
+            <button
+              id="apply-profile-bg-url-btn"
+              type="button"
+              class="md3-btn md3-btn-tonal h-9 shrink-0 rounded-xl px-3 text-xs font-bold"
+            >
+              应用
+            </button>
+          </div>
+
+          <!-- Local Upload & Reset -->
+          <div class="flex items-center gap-2">
+            <label
+              for="profile-bg-file-input"
+              class="md3-btn md3-btn-outlined h-9 flex-1 cursor-pointer rounded-xl px-3 text-xs font-bold"
+            >
+              <Icon name="photo_library" size={15} />
+              <span>上传本地图片</span>
+            </label>
+            <input
+              id="profile-bg-file-input"
+              type="file"
+              accept="image/*"
+              class="hidden"
+            />
+            <button
+              id="reset-profile-bg-btn"
+              type="button"
+              class="md3-btn md3-btn-text h-9 shrink-0 rounded-xl px-2.5 text-xs font-bold"
+              title="恢复默认莫奈渐变背景"
+            >
+              <Icon name="restart_alt" size={15} />
+              <span>恢复渐变</span>
+            </button>
+          </div>
+
+          <!-- Vertical Framing Position Slider -->
+          <div>
+            <div class="mb-1 flex items-center justify-between text-xs text-on-surface-variant">
+              <span class="font-semibold">背景纵向裁切位置</span>
+              <span id="profile-bg-pos-y-label" class="m3e-tabular font-mono font-bold text-primary">50%</span>
+            </div>
+            <M3Slider id="profile-bg-pos-y-slider" min={0} max={100} value={50} ariaLabel="个人信息栏背景纵向位置" />
+          </div>
+        </div>
+      </section>
+
       <!-- 5. Post Layout -->
       <section>
         <h3 class="mb-2.5 text-xs font-bold uppercase tracking-wider text-on-surface-variant" data-i18n="settings.postLayout">
@@ -595,6 +717,16 @@ import { wallpaperConfig } from '../config';
   .bg-preset-btn.active .bg-preset-check {
     display: inline-flex;
   }
+  .profile-bg-preset-btn {
+    transition: border-color 180ms var(--md-sys-motion-emphasized),
+                transform 200ms var(--md-sys-motion-shape);
+  }
+  .profile-bg-preset-btn.active {
+    border-color: var(--md-sys-color-primary);
+  }
+  .profile-bg-preset-btn.active .profile-bg-check {
+    display: inline-flex;
+  }
   .random-bg-btn {
     transition: border-color 180ms var(--md-sys-motion-emphasized),
                 background-color 180ms var(--md-sys-motion-emphasized),
@@ -662,6 +794,14 @@ import { wallpaperConfig } from '../config';
     const bgPosYSlider = document.getElementById('bg-pos-y-slider') as HTMLInputElement | null;
     const bgPosYLabel = document.getElementById('bg-pos-y-label');
     const resetBgPosBtn = document.getElementById('reset-bg-pos-btn');
+    const profileBgSection = document.getElementById('profile-bg-section');
+    const profileBgStatus = document.getElementById('profile-bg-status');
+    const profileBgUrlInput = document.getElementById('profile-bg-url-input') as HTMLInputElement | null;
+    const applyProfileBgUrlBtn = document.getElementById('apply-profile-bg-url-btn');
+    const profileBgFileInput = document.getElementById('profile-bg-file-input') as HTMLInputElement | null;
+    const resetProfileBgBtn = document.getElementById('reset-profile-bg-btn');
+    const profileBgPosYSlider = document.getElementById('profile-bg-pos-y-slider') as HTMLInputElement | null;
+    const profileBgPosYLabel = document.getElementById('profile-bg-pos-y-label');
     const ac = new AbortController();
     const { signal } = ac;
 
@@ -951,6 +1091,40 @@ import { wallpaperConfig } from '../config';
 
       renderApiManagerList();
 
+      // Sync Profile Card Header Background UI
+      const currentProfileBg = String(prefs.profileBgImage || '');
+      const profilePosY = Number.isFinite(prefs.profileBgPosY) ? Math.round(prefs.profileBgPosY) : 50;
+      let matchedProfilePreset = false;
+      document.querySelectorAll<HTMLElement>('.profile-bg-preset-btn').forEach((btn) => {
+        const isMatch = (btn.dataset.profileBgUrl ?? '') === currentProfileBg;
+        if (isMatch) matchedProfilePreset = true;
+        btn.classList.toggle('active', isMatch);
+      });
+      if (profileBgUrlInput && document.activeElement !== profileBgUrlInput) {
+        profileBgUrlInput.value =
+          !currentProfileBg || currentProfileBg === '__custom__' || currentProfileBg === '__wallpaper__' || matchedProfilePreset
+            ? ''
+            : currentProfileBg;
+      }
+      if (profileBgStatus) {
+        if (!currentProfileBg) {
+          profileBgStatus.textContent = '当前：默认莫奈渐变';
+        } else if (currentProfileBg === '__wallpaper__') {
+          profileBgStatus.textContent = '当前：同步站点背景图';
+        } else if (currentProfileBg === '__custom__') {
+          profileBgStatus.textContent = '当前：本地自定义图片';
+        } else if (matchedProfilePreset) {
+          profileBgStatus.textContent = '当前：内置预设图';
+        } else {
+          profileBgStatus.textContent = '当前：自定义外链图片';
+        }
+      }
+      if (profileBgPosYSlider) {
+        profileBgPosYSlider.value = String(profilePosY);
+        syncM3Slider(profileBgPosYSlider);
+      }
+      if (profileBgPosYLabel) profileBgPosYLabel.textContent = `${profilePosY}%`;
+
       document.querySelectorAll<HTMLElement>('.m3-swatch').forEach((btn) => {
         const isMatch = btn.dataset.seedHex?.toLowerCase() === prefs.seedHex.toLowerCase();
         btn.classList.toggle('active', isMatch);
@@ -967,10 +1141,16 @@ import { wallpaperConfig } from '../config';
       }
     };
 
-    const openSheet = () => {
+    const openSheet = (e?: Event) => {
       syncUI();
       backdrop.dataset.open = 'true';
       backdrop.setAttribute('aria-hidden', 'false');
+      const detail = (e as CustomEvent<{ section?: string }> | undefined)?.detail;
+      if (detail?.section === 'profile-bg' && profileBgSection) {
+        window.setTimeout(() => {
+          profileBgSection.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }, 120);
+      }
     };
     const closeSheet = () => {
       backdrop.dataset.open = 'false';
@@ -1033,7 +1213,7 @@ import { wallpaperConfig } from '../config';
     );
 
     // Background image presets, URL, local upload, dim & blur controls
-    const compressImageToDataUrl = (file: File): Promise<string> =>
+    const compressImageToDataUrl = (file: File, maxDim = 1920): Promise<string> =>
       new Promise((resolve, reject) => {
         const reader = new FileReader();
         reader.onerror = () => reject(new Error('读取图片失败'));
@@ -1041,7 +1221,6 @@ import { wallpaperConfig } from '../config';
           const img = new Image();
           img.onerror = () => reject(new Error('无效的图片文件'));
           img.onload = () => {
-            const maxDim = 1920;
             let w = img.naturalWidth || img.width;
             let h = img.naturalHeight || img.height;
             if (w > maxDim || h > maxDim) {
@@ -1150,6 +1329,40 @@ import { wallpaperConfig } from '../config';
         if (id) {
           getApi()?.removeCustomWallpaperApi(id);
           renderApiManagerList();
+
+      // Sync Profile Card Header Background UI
+      const currentProfileBg = String(prefs.profileBgImage || '');
+      const profilePosY = Number.isFinite(prefs.profileBgPosY) ? Math.round(prefs.profileBgPosY) : 50;
+      let matchedProfilePreset = false;
+      document.querySelectorAll<HTMLElement>('.profile-bg-preset-btn').forEach((btn) => {
+        const isMatch = (btn.dataset.profileBgUrl ?? '') === currentProfileBg;
+        if (isMatch) matchedProfilePreset = true;
+        btn.classList.toggle('active', isMatch);
+      });
+      if (profileBgUrlInput && document.activeElement !== profileBgUrlInput) {
+        profileBgUrlInput.value =
+          !currentProfileBg || currentProfileBg === '__custom__' || currentProfileBg === '__wallpaper__' || matchedProfilePreset
+            ? ''
+            : currentProfileBg;
+      }
+      if (profileBgStatus) {
+        if (!currentProfileBg) {
+          profileBgStatus.textContent = '当前：默认莫奈渐变';
+        } else if (currentProfileBg === '__wallpaper__') {
+          profileBgStatus.textContent = '当前：同步站点背景图';
+        } else if (currentProfileBg === '__custom__') {
+          profileBgStatus.textContent = '当前：本地自定义图片';
+        } else if (matchedProfilePreset) {
+          profileBgStatus.textContent = '当前：内置预设图';
+        } else {
+          profileBgStatus.textContent = '当前：自定义外链图片';
+        }
+      }
+      if (profileBgPosYSlider) {
+        profileBgPosYSlider.value = String(profilePosY);
+        syncM3Slider(profileBgPosYSlider);
+      }
+      if (profileBgPosYLabel) profileBgPosYLabel.textContent = `${profilePosY}%`;
         }
         return;
       }
@@ -1308,6 +1521,70 @@ import { wallpaperConfig } from '../config';
     resetBtn?.addEventListener('click', () => {
       getApi()?.resetPrefs();
     });
+
+    // Profile Card Header Background Controls
+    document.querySelectorAll<HTMLElement>('.profile-bg-preset-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const url = btn.dataset.profileBgUrl ?? '';
+        getApi()?.updatePrefs({ profileBgImage: url });
+      });
+    });
+
+    const applyProfileBgUrl = () => {
+      const raw = (profileBgUrlInput?.value || '').trim();
+      const api = getApi();
+      if (!api) return;
+      if (!raw) {
+        api.clearCustomProfileBg();
+        return;
+      }
+      if (!/^(https?:\/\/|\/)/i.test(raw)) {
+        if (profileBgStatus) profileBgStatus.textContent = '请输入 http(s):// 或 / 开头的图片地址';
+        return;
+      }
+      api.updatePrefs({ profileBgImage: raw });
+    };
+
+    applyProfileBgUrlBtn?.addEventListener('click', applyProfileBgUrl);
+    profileBgUrlInput?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        applyProfileBgUrl();
+      }
+    });
+
+    profileBgFileInput?.addEventListener('change', async () => {
+      const file = profileBgFileInput.files?.[0];
+      if (!file) return;
+      if (profileBgStatus) profileBgStatus.textContent = '正在压缩并应用本地图片...';
+      try {
+        const dataUrl = await compressImageToDataUrl(file, 960);
+        getApi()?.setCustomProfileBgDataUrl(dataUrl);
+      } catch (err) {
+        if (profileBgStatus) {
+          profileBgStatus.textContent =
+            err instanceof Error ? err.message : '图片过大或格式不受支持，请换一张';
+        }
+      } finally {
+        profileBgFileInput.value = '';
+      }
+    });
+
+    resetProfileBgBtn?.addEventListener('click', () => {
+      getApi()?.clearCustomProfileBg();
+    });
+
+    bindSmoothM3Slider(
+      profileBgPosYSlider,
+      (posY) => {
+        const imgEl = document.getElementById('profile-header-bg-img') as HTMLImageElement | null;
+        if (imgEl) imgEl.style.objectPosition = `50% ${posY}%`;
+        if (profileBgPosYLabel) profileBgPosYLabel.textContent = `${posY}%`;
+      },
+      (profileBgPosY) => {
+        getApi()?.updatePrefs({ profileBgPosY });
+      }
+    );
 
     syncUI();
   }

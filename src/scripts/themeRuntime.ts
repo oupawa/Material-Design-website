@@ -16,6 +16,7 @@ import {
   type WallpaperMode,
 } from '../config/siteConfig';
 import { wallpaperConfig, type RandomWallpaperApiSource } from '../config/layoutConfig';
+import { profileConfig } from '../config/profileConfig';
 import { translations } from '../i18n/translations';
 
 export interface UserPrefs {
@@ -33,6 +34,8 @@ export interface UserPrefs {
   wallpaperPosX: number; // 0..100 horizontal focal position %
   wallpaperPosY: number; // 0..100 vertical focal position %
   wallpaperLocked: boolean; // true when current random wallpaper was locked to its concrete URL
+  profileBgImage: string; // '' (default gradient), '__custom__' (local upload), '__wallpaper__' (sync site bg), or URL
+  profileBgPosY: number; // 0..100 vertical focal position % for profile header image
   postLayout: PostLayoutMode;
   sidebar: SidebarLayoutMode;
   font: FontPreset;
@@ -43,6 +46,7 @@ export interface UserPrefs {
 const PREFS_KEY = 'lumina_m3e_prefs_v3';
 const TOKENS_KEY = 'lumina_m3e_tokens_v3';
 const CUSTOM_BG_KEY = 'lumina_m3e_custom_bg_v1';
+const CUSTOM_PROFILE_BG_KEY = 'lumina_m3e_profile_bg_v1';
 const CUSTOM_APIS_KEY = 'lumina_m3e_random_apis_v1';
 
 export function getDefaultPrefs(): UserPrefs {
@@ -61,6 +65,8 @@ export function getDefaultPrefs(): UserPrefs {
     wallpaperPosX: 50,
     wallpaperPosY: 50,
     wallpaperLocked: false,
+    profileBgImage: profileConfig.headerImage || '',
+    profileBgPosY: profileConfig.headerPosY ?? 50,
     postLayout: siteConfig.layout.defaultPostLayout,
     sidebar: siteConfig.layout.defaultSidebarLayout,
     font: siteConfig.layout.defaultFont,
@@ -318,6 +324,56 @@ export function resolveWallpaperUrl(wallpaperImage?: string): string {
   return fallback;
 }
 
+export function resolveProfileBgUrl(profileBgImage?: string): string {
+  const raw = (profileBgImage || '').trim();
+  if (!raw) return '';
+  if (raw === '__wallpaper__') {
+    return getCurrentWallpaperUrl();
+  }
+  if (raw === '__custom__') {
+    try {
+      const saved = localStorage.getItem(CUSTOM_PROFILE_BG_KEY);
+      if (saved && saved.startsWith('data:image/')) return saved;
+    } catch {
+      // Ignore storage access error
+    }
+    return '';
+  }
+  if (/^(https?:\/\/|\/|data:image\/)/i.test(raw)) return raw;
+  return '';
+}
+
+function setRenderedProfileBgElements(url: string, posY: number): void {
+  const imgEl = document.getElementById('profile-header-bg-img') as HTMLImageElement | null;
+  const scrimEl = document.getElementById('profile-header-scrim');
+  const decorEl = document.getElementById('profile-header-decor');
+  if (!imgEl) return;
+
+  if (!imgEl.dataset.errBound) {
+    imgEl.dataset.errBound = 'true';
+    imgEl.addEventListener('error', () => {
+      imgEl.classList.add('hidden');
+      scrimEl?.classList.add('hidden');
+      decorEl?.classList.remove('opacity-0');
+    });
+  }
+
+  if (url) {
+    if (imgEl.getAttribute('src') !== url) {
+      imgEl.src = url;
+    }
+    imgEl.style.objectPosition = `50% ${posY}%`;
+    imgEl.classList.remove('hidden');
+    scrimEl?.classList.remove('hidden');
+    decorEl?.classList.add('opacity-0');
+  } else {
+    imgEl.removeAttribute('src');
+    imgEl.classList.add('hidden');
+    scrimEl?.classList.add('hidden');
+    decorEl?.classList.remove('opacity-0');
+  }
+}
+
 export function getCurrentWallpaperUrl(): string {
   const prefs = loadPrefs();
   if (prefs.wallpaperImage === '__random__') {
@@ -369,8 +425,12 @@ export function applyPrefs(prefs: UserPrefs, persist = true, options?: { silent?
       setRenderedWallpaperElements(win.__SONETTO_RANDOM_BG__);
     } else {
       fetchConcreteRandomWallpaper(false, activeSourceId).then((resolvedUrl) => {
-        if (loadPrefs().wallpaperImage === '__random__') {
+        const latest = loadPrefs();
+        if (latest.wallpaperImage === '__random__') {
           setRenderedWallpaperElements(resolvedUrl);
+          if (latest.profileBgImage === '__wallpaper__') {
+            setRenderedProfileBgElements(resolvedUrl, latest.profileBgPosY ?? 50);
+          }
           window.dispatchEvent(new CustomEvent('lumina:wallpaper-resolved', { detail: { url: resolvedUrl } }));
         }
       });
@@ -378,6 +438,11 @@ export function applyPrefs(prefs: UserPrefs, persist = true, options?: { silent?
   } else {
     setRenderedWallpaperElements(resolveWallpaperUrl(prefs.wallpaperImage));
   }
+
+  // Profile card header background image & vertical framing
+  const profilePosY = Math.max(0, Math.min(100, Number.isFinite(prefs.profileBgPosY) ? prefs.profileBgPosY : 50));
+  root.style.setProperty('--md-profile-bg-pos-y', `${profilePosY}%`);
+  setRenderedProfileBgElements(resolveProfileBgUrl(prefs.profileBgImage), profilePosY);
 
   const colorKey = `${prefs.seedHex}|${isDark ? 1 : 0}|${prefs.variant}|${prefs.contrast}`;
   let tokens = lastTokens;
@@ -448,10 +513,23 @@ export function updatePrefs(partial: Partial<UserPrefs>): UserPrefs {
 export function resetPrefs(): UserPrefs {
   try {
     localStorage.removeItem(CUSTOM_BG_KEY);
+    localStorage.removeItem(CUSTOM_PROFILE_BG_KEY);
   } catch {}
   const defaults = getDefaultPrefs();
   applyPrefs(defaults, true);
   return defaults;
+}
+
+export function setCustomProfileBgDataUrl(dataUrl: string): UserPrefs {
+  localStorage.setItem(CUSTOM_PROFILE_BG_KEY, dataUrl);
+  return updatePrefs({ profileBgImage: '__custom__' });
+}
+
+export function clearCustomProfileBg(): UserPrefs {
+  try {
+    localStorage.removeItem(CUSTOM_PROFILE_BG_KEY);
+  } catch {}
+  return updatePrefs({ profileBgImage: '', profileBgPosY: 50 });
 }
 
 export function setCustomWallpaperDataUrl(dataUrl: string): UserPrefs {
@@ -473,6 +551,9 @@ export async function enableRandomWallpaper(forceReroll = false, sourceId?: stri
     wallpaper: nextWallpaper,
   });
   setRenderedWallpaperElements(resolvedUrl);
+  if (loadPrefs().profileBgImage === '__wallpaper__') {
+    setRenderedProfileBgElements(resolvedUrl, loadPrefs().profileBgPosY ?? 50);
+  }
   window.dispatchEvent(new CustomEvent('lumina:wallpaper-resolved', { detail: { url: resolvedUrl } }));
   return updated;
 }
@@ -593,6 +674,9 @@ export function initLuminaRuntime(): void {
       resolveWallpaperUrl,
       getCurrentWallpaperUrl,
       setCustomWallpaperDataUrl,
+      resolveProfileBgUrl,
+      setCustomProfileBgDataUrl,
+      clearCustomProfileBg,
       enableRandomWallpaper,
       selectRandomWallpaperApi,
       toggleLockCurrentWallpaper,

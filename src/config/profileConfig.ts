@@ -10,6 +10,10 @@ export interface ProfileConfig {
   handle: string;
   identityTags: string[];
   avatar: string;
+  /** Optional default header banner image for the profile card (empty = M3 Expressive tonal gradient) */
+  headerImage?: string;
+  /** Optional vertical focal position % (0..100, default 50) for headerImage */
+  headerPosY?: number;
   bio: string;
   location: string;
   socials: SocialLink[];
@@ -30,6 +34,8 @@ export const profileConfig: ProfileConfig = {
   handle: '@oupawa',
   identityTags: ['sonetto', 'reverse 1999'],
   avatar: '/images/avatar.png',
+  headerImage: '',
+  headerPosY: 50,
   bio: 'May the peace be with us.',
   location: 'Changsha · UTC+8',
   socials: [

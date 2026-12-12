@@ -10,19 +10,63 @@ interface Props {
 }
 
 const { postCount, categoryCount, tagCount } = Astro.props;
+const initialHeaderImg = (profileConfig.headerImage || '').trim();
+const initialHeaderPosY = profileConfig.headerPosY ?? 50;
 ---
 
-<section class="md3-card-elevated overflow-hidden p-5">
-  <!-- Expressive 2025 tonal header band -->
-  <div class="relative -mx-5 -mt-5 mb-12 h-24 overflow-visible bg-gradient-to-br from-primary-container via-secondary-container to-tertiary-container">
-    <ExpressiveShape
-      variant="flower-12"
-      size={72}
-      class="pointer-events-none absolute -right-4 -top-4 text-on-primary-container/10"
-    />
+<section class="md3-card-elevated group/profile overflow-hidden p-5">
+  <!-- Expressive 2025 Replaceable Header Band (tonal gradient or custom image) -->
+  <div class="relative -mx-5 -mt-5 mb-12 h-24 overflow-visible">
+    <div class="absolute inset-0 overflow-hidden bg-gradient-to-br from-primary-container via-secondary-container to-tertiary-container">
+      <img
+        id="profile-header-bg-img"
+        src={initialHeaderImg || undefined}
+        alt=""
+        referrerpolicy="no-referrer"
+        style={`object-position: 50% ${initialHeaderPosY}%;`}
+        class:list={[
+          'h-full w-full object-cover transition-[object-position,opacity] duration-200',
+          !initialHeaderImg && 'hidden',
+        ]}
+      />
+      <div
+        id="profile-header-scrim"
+        aria-hidden="true"
+        class:list={[
+          'pointer-events-none absolute inset-0 bg-gradient-to-t from-black/38 via-black/10 to-transparent',
+          !initialHeaderImg && 'hidden',
+        ]}
+      />
+      <span
+        id="profile-header-decor"
+        aria-hidden="true"
+        class:list={[
+          'pointer-events-none absolute -right-4 -top-4 transition-opacity duration-200',
+          initialHeaderImg && 'opacity-0',
+        ]}
+      >
+        <ExpressiveShape
+          variant="flower-12"
+          size={72}
+          class="text-on-primary-container/10"
+        />
+      </span>
+    </div>
+
+    <!-- Subtle M3 Expressive Quick-Change Profile Banner Button -->
+    <button
+      id="profile-bg-quick-btn"
+      type="button"
+      title="更换个人信息栏背景"
+      aria-label="更换个人信息栏背景"
+      class="absolute right-2.5 top-2.5 z-10 inline-flex h-7 items-center gap-1 rounded-full bg-surface-container-high/80 px-2.5 text-[11px] font-bold text-on-surface opacity-0 shadow-xs backdrop-blur-md transition-all duration-200 hover:bg-surface-container-highest focus-visible:opacity-100 group-hover/profile:opacity-100 cursor-pointer"
+    >
+      <Icon name="photo_library" size={13} class="text-primary" />
+      <span>更换背景</span>
+    </button>
 
     <!-- Signature M3 Expressive Cookie-9 Organic Avatar Frame -->
-    <div class="absolute -bottom-10 left-5">
+    <div class="absolute -bottom-10 left-5 z-10">
       <div class="m3e-organic-frame h-22 w-22 bg-primary-container p-1 shadow-md">
         <div class="m3e-organic-frame h-full w-full overflow-hidden bg-surface-container-lowest">
           <img
@@ -35,6 +79,38 @@ const { postCount, categoryCount, tagCount } = Astro.props;
       </div>
     </div>
   </div>
+
+  <script is:inline>
+    (function restoreProfileHeaderImmediate() {
+      try {
+        var raw = localStorage.getItem('lumina_m3e_prefs_v3');
+        if (!raw) return;
+        var prefs = JSON.parse(raw);
+        if (!prefs || typeof prefs.profileBgImage !== 'string' || !prefs.profileBgImage.trim()) return;
+        var src = '';
+        if (prefs.profileBgImage === '__custom__') {
+          src = localStorage.getItem('lumina_m3e_profile_bg_v1') || '';
+        } else if (prefs.profileBgImage === '__wallpaper__') {
+          var bgImg = document.getElementById('global-wallpaper-img');
+          src = bgImg ? bgImg.getAttribute('src') || '' : '';
+        } else if (/^(https?:\/\/|\/|data:image\/)/i.test(prefs.profileBgImage)) {
+          src = prefs.profileBgImage;
+        }
+        if (!src) return;
+        var img = document.getElementById('profile-header-bg-img');
+        var scrim = document.getElementById('profile-header-scrim');
+        var decor = document.getElementById('profile-header-decor');
+        if (img) {
+          img.setAttribute('src', src);
+          var posY = typeof prefs.profileBgPosY === 'number' ? prefs.profileBgPosY : 50;
+          img.style.objectPosition = '50% ' + posY + '%';
+          img.classList.remove('hidden');
+        }
+        if (scrim) scrim.classList.remove('hidden');
+        if (decor) decor.classList.add('opacity-0');
+      } catch (e) {}
+    })();
+  </script>
 
   <div>
     <div class="flex items-baseline justify-between gap-2">
@@ -100,3 +176,15 @@ const { postCount, categoryCount, tagCount } = Astro.props;
     </div>
   </div>
 </section>
+
+<script>
+  function setupProfileBgQuickBtn() {
+    const btn = document.getElementById('profile-bg-quick-btn');
+    if (!btn || btn.dataset.bound === 'true') return;
+    btn.dataset.bound = 'true';
+    btn.addEventListener('click', () => {
+      window.dispatchEvent(new CustomEvent('lumina:open-settings', { detail: { section: 'profile-bg' } }));
+    });
+  }
+  document.addEventListener('astro:page-load', setupProfileBgQuickBtn);
+</script>
