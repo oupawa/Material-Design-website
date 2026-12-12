@@ -229,24 +229,37 @@ import { wallpaperConfig } from '../config';
             ))}
           </div>
 
-          <!-- Random Wallpaper API (PC: t.alcy.cc/pc · Mobile: t.alcy.cc/mp) -->
-          <div class="flex items-center gap-2">
+          <!-- Random Wallpaper API (PC: t.alcy.cc/pc · Mobile: t.alcy.cc/mp) + Lock Current Image -->
+          <div class="space-y-2">
+            <div class="flex items-center gap-2">
+              <button
+                id="use-random-bg-btn"
+                type="button"
+                class="random-bg-btn md3-ripple flex flex-1 items-center justify-center gap-1.5 rounded-2xl border border-outline-variant/80 bg-surface-container-lowest px-3 py-2 text-xs font-bold text-on-surface cursor-pointer"
+              >
+                <Icon name="auto_awesome" size={15} class="text-primary" />
+                <span>随机壁纸 API</span>
+              </button>
+              <button
+                id="reroll-random-bg-btn"
+                type="button"
+                class="md3-btn md3-btn-tonal md3-ripple shrink-0 px-3 py-2 text-xs"
+                title="立即刷新一张新的随机壁纸"
+              >
+                <Icon name="restart_alt" size={15} />
+                <span>换一张</span>
+              </button>
+            </div>
+
             <button
-              id="use-random-bg-btn"
+              id="lock-bg-btn"
               type="button"
-              class="random-bg-btn md3-ripple flex flex-1 items-center justify-center gap-1.5 rounded-2xl border border-outline-variant/80 bg-surface-container-lowest px-3 py-2 text-xs font-bold text-on-surface cursor-pointer"
+              aria-pressed="false"
+              class="lock-bg-btn md3-ripple flex w-full items-center justify-center gap-1.5 rounded-2xl border border-outline-variant/80 bg-surface-container-lowest px-3 py-2 text-xs font-bold text-on-surface cursor-pointer"
             >
-              <Icon name="auto_awesome" size={15} class="text-primary" />
-              <span>随机壁纸 API（PC/移动端）</span>
-            </button>
-            <button
-              id="reroll-random-bg-btn"
-              type="button"
-              class="md3-btn md3-btn-tonal md3-ripple shrink-0 px-3 py-2 text-xs"
-              title="立即刷新一张新的随机壁纸"
-            >
-              <Icon name="restart_alt" size={15} />
-              <span>换一张</span>
+              <span class="lock-icon-open"><Icon name="lock_open" size={15} /></span>
+              <span class="lock-icon-closed hidden"><Icon name="lock" size={15} /></span>
+              <span id="lock-bg-label">锁定当前这张图（刷新不更换）</span>
             </button>
           </div>
 
@@ -316,6 +329,91 @@ import { wallpaperConfig } from '../config';
                 class="md3-track-slider"
                 aria-label="背景模糊度"
               />
+            </div>
+
+            <!-- Interactive Background Visible Framing / Drag-to-Reposition -->
+            <div class="space-y-2.5 border-t border-outline-variant/45 pt-3">
+              <div class="flex items-center justify-between text-xs text-on-surface-variant">
+                <span class="font-semibold">显示范围（拖拽移动焦点）</span>
+                <button
+                  id="reset-bg-pos-btn"
+                  type="button"
+                  class="text-[11px] font-bold text-primary transition-opacity hover:opacity-80 cursor-pointer"
+                >
+                  重置居中
+                </button>
+              </div>
+
+              <div
+                id="bg-position-pad"
+                class="relative aspect-[16/9] w-full select-none overflow-hidden rounded-2xl border border-outline-variant/80 bg-surface-container-highest touch-none cursor-grab active:cursor-grabbing"
+                title="按住拖动或点击调整背景图的显示焦距区域"
+              >
+                <img
+                  id="bg-pos-preview-img"
+                  src={wallpaperConfig.fullscreenImage}
+                  alt="背景显示范围预览"
+                  referrerpolicy="no-referrer"
+                  class="pointer-events-none h-full w-full object-cover"
+                />
+                <!-- Subtle Rule-of-Thirds Overlay -->
+                <div class="pointer-events-none absolute inset-0 grid grid-cols-3 grid-rows-3 opacity-35">
+                  <span class="border-r border-b border-white/60" />
+                  <span class="border-r border-b border-white/60" />
+                  <span class="border-b border-white/60" />
+                  <span class="border-r border-b border-white/60" />
+                  <span class="border-r border-b border-white/60" />
+                  <span class="border-b border-white/60" />
+                  <span class="border-r border-white/60" />
+                  <span class="border-r border-white/60" />
+                  <span />
+                </div>
+                <!-- Focal Point Marker -->
+                <span
+                  id="bg-pos-dot"
+                  class="pointer-events-none absolute h-5 w-5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-primary/90 shadow-md ring-4 ring-primary/30"
+                  style="left: 50%; top: 50%;"
+                />
+                <span
+                  id="bg-pos-pill"
+                  class="pointer-events-none absolute bottom-1.5 right-2 rounded-full bg-black/60 px-2 py-0.5 font-mono text-[10px] font-bold text-white backdrop-blur-xs"
+                >
+                  X 50% · Y 50%
+                </span>
+              </div>
+
+              <div class="grid grid-cols-2 gap-3">
+                <div>
+                  <div class="mb-1 flex items-center justify-between text-[11px] text-on-surface-variant">
+                    <span>水平 X</span>
+                    <span id="bg-pos-x-label" class="m3e-tabular font-mono font-bold text-primary">50%</span>
+                  </div>
+                  <input
+                    id="bg-pos-x-slider"
+                    type="range"
+                    min="0"
+                    max="100"
+                    value="50"
+                    class="md3-track-slider"
+                    aria-label="背景图水平显示位置"
+                  />
+                </div>
+                <div>
+                  <div class="mb-1 flex items-center justify-between text-[11px] text-on-surface-variant">
+                    <span>垂直 Y</span>
+                    <span id="bg-pos-y-label" class="m3e-tabular font-mono font-bold text-primary">50%</span>
+                  </div>
+                  <input
+                    id="bg-pos-y-slider"
+                    type="range"
+                    min="0"
+                    max="100"
+                    value="50"
+                    class="md3-track-slider"
+                    aria-label="背景图垂直显示位置"
+                  />
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -498,6 +596,16 @@ import { wallpaperConfig } from '../config';
     background-color: var(--md-sys-color-secondary-container);
     color: var(--md-sys-color-on-secondary-container);
   }
+  .lock-bg-btn {
+    transition: border-color 180ms var(--md-sys-motion-emphasized),
+                background-color 180ms var(--md-sys-motion-emphasized),
+                color 180ms var(--md-sys-motion-emphasized);
+  }
+  .lock-bg-btn.active {
+    border-color: var(--md-sys-color-primary);
+    background-color: var(--md-sys-color-primary-container);
+    color: var(--md-sys-color-on-primary-container);
+  }
 </style>
 
 <script>
@@ -518,12 +626,23 @@ import { wallpaperConfig } from '../config';
     const bgFileInput = document.getElementById('custom-bg-file-input') as HTMLInputElement | null;
     const useRandomBgBtn = document.getElementById('use-random-bg-btn');
     const rerollRandomBgBtn = document.getElementById('reroll-random-bg-btn');
+    const lockBgBtn = document.getElementById('lock-bg-btn');
+    const lockBgLabel = document.getElementById('lock-bg-label');
     const resetBgBtn = document.getElementById('reset-bg-btn');
     const bgStatusHint = document.getElementById('bg-status-hint');
     const bgDimSlider = document.getElementById('bg-dim-slider') as HTMLInputElement | null;
     const bgDimLabel = document.getElementById('bg-dim-label');
     const bgBlurSlider = document.getElementById('bg-blur-slider') as HTMLInputElement | null;
     const bgBlurLabel = document.getElementById('bg-blur-label');
+    const bgPosPad = document.getElementById('bg-position-pad');
+    const bgPosPreviewImg = document.getElementById('bg-pos-preview-img') as HTMLImageElement | null;
+    const bgPosDot = document.getElementById('bg-pos-dot');
+    const bgPosPill = document.getElementById('bg-pos-pill');
+    const bgPosXSlider = document.getElementById('bg-pos-x-slider') as HTMLInputElement | null;
+    const bgPosXLabel = document.getElementById('bg-pos-x-label');
+    const bgPosYSlider = document.getElementById('bg-pos-y-slider') as HTMLInputElement | null;
+    const bgPosYLabel = document.getElementById('bg-pos-y-label');
+    const resetBgPosBtn = document.getElementById('reset-bg-pos-btn');
     const ac = new AbortController();
     const { signal } = ac;
 
@@ -542,26 +661,58 @@ import { wallpaperConfig } from '../config';
 
       const dimVal = Number.isFinite(prefs.wallpaperDim) ? prefs.wallpaperDim : 50;
       const blurVal = Number.isFinite(prefs.wallpaperBlur) ? prefs.wallpaperBlur : 0;
+      const posXVal = Number.isFinite(prefs.wallpaperPosX) ? Math.round(prefs.wallpaperPosX) : 50;
+      const posYVal = Number.isFinite(prefs.wallpaperPosY) ? Math.round(prefs.wallpaperPosY) : 50;
       if (bgDimSlider) bgDimSlider.value = String(dimVal);
       if (bgDimLabel) bgDimLabel.textContent = `${dimVal}%`;
       if (bgBlurSlider) bgBlurSlider.value = String(blurVal);
       if (bgBlurLabel) bgBlurLabel.textContent = `${blurVal}px`;
+      if (bgPosXSlider) bgPosXSlider.value = String(posXVal);
+      if (bgPosXLabel) bgPosXLabel.textContent = `${posXVal}%`;
+      if (bgPosYSlider) bgPosYSlider.value = String(posYVal);
+      if (bgPosYLabel) bgPosYLabel.textContent = `${posYVal}%`;
+      if (bgPosDot) {
+        bgPosDot.style.left = `${posXVal}%`;
+        bgPosDot.style.top = `${posYVal}%`;
+      }
+      if (bgPosPill) bgPosPill.textContent = `X ${posXVal}% · Y ${posYVal}%`;
+      if (bgPosPreviewImg) {
+        bgPosPreviewImg.style.objectPosition = `${posXVal}% ${posYVal}%`;
+        const currentUrl = api.getCurrentWallpaperUrl?.() || api.resolveWallpaperUrl?.(prefs.wallpaperImage) || '';
+        if (currentUrl && bgPosPreviewImg.getAttribute('src') !== currentUrl) {
+          bgPosPreviewImg.src = currentUrl;
+        }
+      }
 
       const currentBg = String(prefs.wallpaperImage || '');
       const isRandom = currentBg === '__random__';
+      const isLocked = Boolean(prefs.wallpaperLocked);
       let matchedPreset = false;
       document.querySelectorAll<HTMLElement>('.bg-preset-btn').forEach((btn) => {
-        const isMatch = btn.dataset.bgUrl === currentBg;
+        const isMatch = !isLocked && btn.dataset.bgUrl === currentBg;
         if (isMatch) matchedPreset = true;
         btn.classList.toggle('active', isMatch);
       });
       useRandomBgBtn?.classList.toggle('active', isRandom);
       useRandomBgBtn?.setAttribute('aria-pressed', isRandom ? 'true' : 'false');
+      if (lockBgBtn) {
+        lockBgBtn.classList.toggle('active', isLocked);
+        lockBgBtn.setAttribute('aria-pressed', isLocked ? 'true' : 'false');
+        lockBgBtn.querySelector('.lock-icon-open')?.classList.toggle('hidden', isLocked);
+        lockBgBtn.querySelector('.lock-icon-closed')?.classList.toggle('hidden', !isLocked);
+      }
+      if (lockBgLabel) {
+        lockBgLabel.textContent = isLocked
+          ? '已锁定当前图 · 点此解锁恢复随机'
+          : '锁定当前这张图（刷新不更换）';
+      }
       if (bgUrlInput && document.activeElement !== bgUrlInput) {
-        bgUrlInput.value = isRandom || currentBg === '__custom__' || matchedPreset ? '' : currentBg;
+        bgUrlInput.value = isRandom || isLocked || currentBg === '__custom__' || matchedPreset ? '' : currentBg;
       }
       if (bgStatusHint) {
-        if (isRandom) {
+        if (isLocked) {
+          bgStatusHint.textContent = '已锁定当前背景图，刷新页面不会更换';
+        } else if (isRandom) {
           const isMob = api.isMobileViewport?.() ?? window.matchMedia('(max-width: 768px)').matches;
           bgStatusHint.textContent = isMob
             ? '当前：随机壁纸 API（移动端 t.alcy.cc/mp）'
@@ -604,6 +755,7 @@ import { wallpaperConfig } from '../config';
     window.addEventListener('lumina:open-settings', openSheet, { signal });
     window.addEventListener('lumina:close-overlays', closeSheet, { signal });
     window.addEventListener('lumina:prefs-changed', syncUI, { signal });
+    window.addEventListener('lumina:wallpaper-resolved', syncUI, { signal });
 
     document.addEventListener(
       'astro:before-swap',
@@ -684,7 +836,7 @@ import { wallpaperConfig } from '../config';
         if (!url || !api) return;
         const cur = api.loadPrefs();
         const nextWp = cur.wallpaper === 'solid' ? 'translucent' : cur.wallpaper;
-        api.updatePrefs({ wallpaperImage: url, wallpaper: nextWp });
+        api.updatePrefs({ wallpaperImage: url, wallpaperLocked: false, wallpaper: nextWp });
       });
     });
 
@@ -702,7 +854,7 @@ import { wallpaperConfig } from '../config';
       }
       const cur = api.loadPrefs();
       const nextWp = cur.wallpaper === 'solid' ? 'translucent' : cur.wallpaper;
-      api.updatePrefs({ wallpaperImage: raw, wallpaper: nextWp });
+      api.updatePrefs({ wallpaperImage: raw, wallpaperLocked: false, wallpaper: nextWp });
     };
 
     applyBgUrlBtn?.addEventListener('click', applyCustomBgUrl);
@@ -742,6 +894,10 @@ import { wallpaperConfig } from '../config';
       getApi()?.enableRandomWallpaper(true);
     });
 
+    lockBgBtn?.addEventListener('click', () => {
+      getApi()?.toggleLockCurrentWallpaper();
+    });
+
     bgDimSlider?.addEventListener('input', () => {
       getApi()?.updatePrefs({ wallpaperDim: Number(bgDimSlider.value) });
     });
@@ -749,6 +905,46 @@ import { wallpaperConfig } from '../config';
     bgBlurSlider?.addEventListener('input', () => {
       getApi()?.updatePrefs({ wallpaperBlur: Number(bgBlurSlider.value) });
     });
+
+    bgPosXSlider?.addEventListener('input', () => {
+      getApi()?.updatePrefs({ wallpaperPosX: Number(bgPosXSlider.value) });
+    });
+
+    bgPosYSlider?.addEventListener('input', () => {
+      getApi()?.updatePrefs({ wallpaperPosY: Number(bgPosYSlider.value) });
+    });
+
+    resetBgPosBtn?.addEventListener('click', () => {
+      getApi()?.updatePrefs({ wallpaperPosX: 50, wallpaperPosY: 50 });
+    });
+
+    // Interactive pointer drag on focal preview pad (supports both mouse & mobile touch)
+    if (bgPosPad) {
+      let draggingPos = false;
+      const updatePosFromPointer = (clientX: number, clientY: number) => {
+        const rect = bgPosPad.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return;
+        const xPct = Math.round(Math.max(0, Math.min(100, ((clientX - rect.left) / rect.width) * 100)));
+        const yPct = Math.round(Math.max(0, Math.min(100, ((clientY - rect.top) / rect.height) * 100)));
+        getApi()?.updatePrefs({ wallpaperPosX: xPct, wallpaperPosY: yPct });
+      };
+      bgPosPad.addEventListener('pointerdown', (e) => {
+        draggingPos = true;
+        try {
+          bgPosPad.setPointerCapture(e.pointerId);
+        } catch {}
+        updatePosFromPointer(e.clientX, e.clientY);
+      });
+      bgPosPad.addEventListener('pointermove', (e) => {
+        if (!draggingPos) return;
+        updatePosFromPointer(e.clientX, e.clientY);
+      });
+      const stopDrag = () => {
+        draggingPos = false;
+      };
+      bgPosPad.addEventListener('pointerup', stopDrag);
+      bgPosPad.addEventListener('pointercancel', stopDrag);
+    }
 
     document.querySelectorAll<HTMLElement>('[data-setting-group]').forEach((groupEl) => {
       const key = groupEl.dataset.settingGroup;

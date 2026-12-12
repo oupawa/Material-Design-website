@@ -73,6 +73,8 @@ interface SponsorsPayload {
 }
 
 const AFDIAN_QUERY_SPONSOR_URL = 'https://afdian.com/api/open/query-sponsor';
+const RANDOM_WALLPAPER_PC_URL = 'https://t.alcy.cc/pc';
+const RANDOM_WALLPAPER_MOBILE_URL = 'https://t.alcy.cc/mp';
 const CACHE_TTL_SECONDS = 300;
 const KV_CACHE_KEY = 'afdian_sponsors_v1';
 const EDGE_CACHE_URL = 'https://sponsors-cache.sonetto.internal/v1/afdian';
@@ -1175,6 +1177,45 @@ async function handleLikesRoute(request: Request, env: Env, url: URL): Promise<R
 }
 
 /* ============================================================================
+   Random Wallpaper Resolver (follows 302 Location so client can lock exact image)
+   ============================================================================ */
+async function resolveRedirectedImageUrl(startUrl: string): Promise<{ url: string; resolved: boolean }> {
+  let current = startUrl;
+  for (let hop = 0; hop < 5; hop++) {
+    const res = await fetch(current, {
+      method: 'GET',
+      redirect: 'manual',
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (compatible; Sonetto-Library-Wallpaper/1.0)',
+        Accept: 'image/avif,image/webp,image/*,*/*;q=0.8',
+      },
+    });
+    const loc = res.headers.get('location');
+    if (res.status >= 300 && res.status < 400 && loc) {
+      current = new URL(loc, current).toString();
+      continue;
+    }
+    break;
+  }
+  const normalized = toHttpsUrl(current) || current;
+  return { url: normalized, resolved: normalized !== startUrl };
+}
+
+async function handleRandomWallpaperRoute(request: Request, url: URL): Promise<Response> {
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    return jsonResponse({ error: 'Method Not Allowed' }, 405);
+  }
+  const device = url.searchParams.get('device') === 'mobile' ? 'mobile' : 'pc';
+  const startUrl = device === 'mobile' ? RANDOM_WALLPAPER_MOBILE_URL : RANDOM_WALLPAPER_PC_URL;
+  try {
+    const { url: finalUrl, resolved } = await resolveRedirectedImageUrl(startUrl);
+    return jsonResponse({ ok: true, device, resolved, url: finalUrl }, 200, 'no-store');
+  } catch {
+    return jsonResponse({ ok: false, device, resolved: false, url: startUrl }, 200, 'no-store');
+  }
+}
+
+/* ============================================================================
    Cloudflare Worker Fetch Handler
    ============================================================================ */
 export default {
@@ -1191,7 +1232,12 @@ export default {
       return handleLikesRoute(request, env, url);
     }
 
-    // 3. Live Sponsors Endpoint
+    // 3. Random Wallpaper Resolver (resolves exact CDN URL so user can lock current image)
+    if (url.pathname === '/api/random-wallpaper' || url.pathname === '/api/random-wallpaper/') {
+      return handleRandomWallpaperRoute(request, url);
+    }
+
+    // 4. Live Sponsors Endpoint
     if (url.pathname === '/api/sponsors' || url.pathname === '/api/sponsors/') {
       if (request.method !== 'GET' && request.method !== 'HEAD') {
         return jsonResponse({ error: 'Method Not Allowed' }, 405);

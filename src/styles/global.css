@@ -671,6 +671,10 @@ h1, h2, h3, .m3e-display {
   transition: opacity 420ms var(--md-sys-motion-emphasized),
               filter 240ms var(--md-sys-motion-emphasized);
 }
+#global-wallpaper-img,
+#hero-banner-img {
+  object-position: var(--md-wallpaper-pos-x, 50%) var(--md-wallpaper-pos-y, 50%);
+}
 #global-wallpaper-scrim {
   position: fixed;
   inset: 0;

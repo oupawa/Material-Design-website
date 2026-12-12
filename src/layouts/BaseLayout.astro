@@ -129,6 +129,12 @@ const ogImage = new URL(image, siteConfig.url);
             if (typeof prefs.wallpaperBlur === 'number') {
               root.style.setProperty('--md-wallpaper-blur', prefs.wallpaperBlur + 'px');
             }
+            if (typeof prefs.wallpaperPosX === 'number') {
+              root.style.setProperty('--md-wallpaper-pos-x', prefs.wallpaperPosX + '%');
+            }
+            if (typeof prefs.wallpaperPosY === 'number') {
+              root.style.setProperty('--md-wallpaper-pos-y', prefs.wallpaperPosY + '%');
+            }
           }
 
           if (raw) {
@@ -176,13 +182,7 @@ const ogImage = new URL(image, siteConfig.url);
       />
     </div>
     <div id="global-wallpaper-scrim" aria-hidden="true" />
-    <script
-      is:inline
-      define:vars={{
-        randomPcUrl: wallpaperConfig.randomApi.pc,
-        randomMobileUrl: wallpaperConfig.randomApi.mobile,
-      }}
-    >
+    <script is:inline>
       (function restoreCustomWallpaperImmediate() {
         try {
           var prefsRaw = localStorage.getItem('lumina_m3e_prefs_v3');
@@ -194,10 +194,8 @@ const ogImage = new URL(image, siteConfig.url);
           if (img === '__custom__') {
             resolved = localStorage.getItem('lumina_m3e_custom_bg_v1') || '';
           } else if (img === '__random__') {
-            var seed = window.__SONETTO_BG_SEED__ || Date.now();
-            window.__SONETTO_BG_SEED__ = seed;
-            var base = window.matchMedia('(max-width: 768px)').matches ? randomMobileUrl : randomPcUrl;
-            resolved = base + (base.indexOf('?') >= 0 ? '&' : '?') + '_t=' + seed;
+            // Reuse already-resolved session random image across View Transitions without double-fetching
+            resolved = typeof window.__SONETTO_RANDOM_BG__ === 'string' ? window.__SONETTO_RANDOM_BG__ : '';
           } else {
             resolved = img;
           }

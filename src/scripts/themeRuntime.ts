@@ -26,9 +26,12 @@ export interface UserPrefs {
   contrast: M3ContrastLevel;
   roundness: number; // Google Sans Flex ROND axis 0..100
   wallpaper: WallpaperMode;
-  wallpaperImage: string; // preset URL, custom https/local URL, or '__custom__'
+  wallpaperImage: string; // preset URL, custom https/local URL, '__custom__', or '__random__'
   wallpaperDim: number; // 0..90 scrim opacity %
   wallpaperBlur: number; // 0..24 backdrop blur px
+  wallpaperPosX: number; // 0..100 horizontal focal position %
+  wallpaperPosY: number; // 0..100 vertical focal position %
+  wallpaperLocked: boolean; // true when current random wallpaper was locked to its concrete URL
   postLayout: PostLayoutMode;
   sidebar: SidebarLayoutMode;
   font: FontPreset;
@@ -52,6 +55,9 @@ export function getDefaultPrefs(): UserPrefs {
     wallpaperImage: wallpaperConfig.fullscreenImage,
     wallpaperDim: 50,
     wallpaperBlur: 0,
+    wallpaperPosX: 50,
+    wallpaperPosY: 50,
+    wallpaperLocked: false,
     postLayout: siteConfig.layout.defaultPostLayout,
     sidebar: siteConfig.layout.defaultSidebarLayout,
     font: siteConfig.layout.defaultFont,
@@ -98,12 +104,101 @@ export function isMobileViewport(): boolean {
   return typeof window !== 'undefined' && window.matchMedia('(max-width: 768px)').matches;
 }
 
+interface RandomBgWindow {
+  __SONETTO_BG_SEED__?: number;
+  __SONETTO_RANDOM_BG__?: string;
+  __SONETTO_RANDOM_DEVICE__?: 'pc' | 'mobile';
+}
+
+let randomResolveInFlight: Promise<string> | null = null;
+
+function getRandomBgWindow(): RandomBgWindow {
+  return window as unknown as RandomBgWindow;
+}
+
 function getOrCreateRandomBgSeed(forceNew = false): number {
-  const win = window as unknown as { __SONETTO_BG_SEED__?: number };
+  const win = getRandomBgWindow();
   if (forceNew || !win.__SONETTO_BG_SEED__) {
     win.__SONETTO_BG_SEED__ = Date.now();
   }
   return win.__SONETTO_BG_SEED__;
+}
+
+function setRenderedWallpaperElements(url: string): void {
+  const backdropImgEl = document.getElementById('global-wallpaper-img') as HTMLImageElement | null;
+  if (backdropImgEl) {
+    if (!backdropImgEl.dataset.errBound) {
+      backdropImgEl.dataset.errBound = 'true';
+      backdropImgEl.addEventListener('error', () => {
+        if (backdropImgEl.getAttribute('src') !== wallpaperConfig.fullscreenImage) {
+          backdropImgEl.src = wallpaperConfig.fullscreenImage;
+        }
+      });
+    }
+    if (backdropImgEl.getAttribute('src') !== url) {
+      backdropImgEl.src = url;
+    }
+  }
+
+  const heroImgEl = document.getElementById('hero-banner-img') as HTMLImageElement | null;
+  if (heroImgEl) {
+    if (!heroImgEl.dataset.errBound) {
+      heroImgEl.dataset.errBound = 'true';
+      heroImgEl.addEventListener('error', () => {
+        if (heroImgEl.getAttribute('src') !== wallpaperConfig.bannerImage) {
+          heroImgEl.src = wallpaperConfig.bannerImage;
+        }
+      });
+    }
+    if (heroImgEl.getAttribute('src') !== url) {
+      heroImgEl.src = url;
+    }
+  }
+}
+
+async function fetchConcreteRandomWallpaper(forceNew = false): Promise<string> {
+  const device: 'pc' | 'mobile' = isMobileViewport() ? 'mobile' : 'pc';
+  const win = getRandomBgWindow();
+
+  if (!forceNew && win.__SONETTO_RANDOM_BG__ && win.__SONETTO_RANDOM_DEVICE__ === device) {
+    return win.__SONETTO_RANDOM_BG__;
+  }
+
+  if (randomResolveInFlight && !forceNew) {
+    return randomResolveInFlight;
+  }
+
+  const fallbackBase = device === 'mobile' ? wallpaperConfig.randomApi.mobile : wallpaperConfig.randomApi.pc;
+  const fallbackUrl = `${fallbackBase}${fallbackBase.includes('?') ? '&' : '?'}_t=${getOrCreateRandomBgSeed(forceNew)}`;
+
+  const task = (async () => {
+    try {
+      const res = await fetch(`/api/random-wallpaper?device=${device}&_t=${Date.now()}`, {
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(7000),
+      });
+      if (res.ok && (res.headers.get('content-type') || '').includes('application/json')) {
+        const data = (await res.json()) as { ok?: boolean; url?: string };
+        if (data.url && /^https?:\/\//i.test(data.url)) {
+          win.__SONETTO_RANDOM_BG__ = data.url;
+          win.__SONETTO_RANDOM_DEVICE__ = device;
+          return data.url;
+        }
+      }
+    } catch {
+      // Fallback for local static preview without Worker
+    }
+    win.__SONETTO_RANDOM_BG__ = fallbackUrl;
+    win.__SONETTO_RANDOM_DEVICE__ = device;
+    return fallbackUrl;
+  })();
+
+  randomResolveInFlight = task;
+  try {
+    return await task;
+  } finally {
+    if (randomResolveInFlight === task) randomResolveInFlight = null;
+  }
 }
 
 export function resolveWallpaperUrl(wallpaperImage?: string): string {
@@ -111,9 +206,13 @@ export function resolveWallpaperUrl(wallpaperImage?: string): string {
   const raw = (wallpaperImage || '').trim();
   if (!raw) return fallback;
   if (raw === '__random__') {
-    const base = isMobileViewport() ? wallpaperConfig.randomApi.mobile : wallpaperConfig.randomApi.pc;
-    const seed = getOrCreateRandomBgSeed(false);
-    return `${base}${base.includes('?') ? '&' : '?'}_t=${seed}`;
+    const win = getRandomBgWindow();
+    const device: 'pc' | 'mobile' = isMobileViewport() ? 'mobile' : 'pc';
+    if (win.__SONETTO_RANDOM_BG__ && win.__SONETTO_RANDOM_DEVICE__ === device) {
+      return win.__SONETTO_RANDOM_BG__;
+    }
+    const base = device === 'mobile' ? wallpaperConfig.randomApi.mobile : wallpaperConfig.randomApi.pc;
+    return `${base}${base.includes('?') ? '&' : '?'}_t=${getOrCreateRandomBgSeed(false)}`;
   }
   if (raw === '__custom__') {
     try {
@@ -126,6 +225,15 @@ export function resolveWallpaperUrl(wallpaperImage?: string): string {
   }
   if (/^(https?:\/\/|\/)/i.test(raw)) return raw;
   return fallback;
+}
+
+export function getCurrentWallpaperUrl(): string {
+  const prefs = loadPrefs();
+  if (prefs.wallpaperImage === '__random__') {
+    const win = getRandomBgWindow();
+    if (win.__SONETTO_RANDOM_BG__) return win.__SONETTO_RANDOM_BG__;
+  }
+  return resolveWallpaperUrl(prefs.wallpaperImage);
 }
 
 export function applyPrefs(prefs: UserPrefs, persist = true): void {
@@ -144,40 +252,31 @@ export function applyPrefs(prefs: UserPrefs, persist = true): void {
   const effectiveRond = prefs.font === 'rounded' ? Math.max(85, prefs.roundness) : prefs.roundness;
   root.style.setProperty('--md-font-rond', String(effectiveRond));
 
-  // Wallpaper image, scrim dimness & blur
+  // Wallpaper image, scrim dimness, blur & focal framing position
   const dim = Math.max(0, Math.min(90, Number.isFinite(prefs.wallpaperDim) ? prefs.wallpaperDim : 50));
   const blur = Math.max(0, Math.min(24, Number.isFinite(prefs.wallpaperBlur) ? prefs.wallpaperBlur : 0));
+  const posX = Math.max(0, Math.min(100, Number.isFinite(prefs.wallpaperPosX) ? prefs.wallpaperPosX : 50));
+  const posY = Math.max(0, Math.min(100, Number.isFinite(prefs.wallpaperPosY) ? prefs.wallpaperPosY : 50));
   root.style.setProperty('--md-wallpaper-scrim', `${dim}%`);
   root.style.setProperty('--md-wallpaper-blur', `${blur}px`);
+  root.style.setProperty('--md-wallpaper-pos-x', `${posX}%`);
+  root.style.setProperty('--md-wallpaper-pos-y', `${posY}%`);
 
-  const effectiveBgUrl = resolveWallpaperUrl(prefs.wallpaperImage);
-  const backdropImgEl = document.getElementById('global-wallpaper-img') as HTMLImageElement | null;
-  if (backdropImgEl) {
-    if (!backdropImgEl.dataset.errBound) {
-      backdropImgEl.dataset.errBound = 'true';
-      backdropImgEl.addEventListener('error', () => {
-        if (backdropImgEl.getAttribute('src') !== wallpaperConfig.fullscreenImage) {
-          backdropImgEl.src = wallpaperConfig.fullscreenImage;
+  if (prefs.wallpaperImage === '__random__') {
+    const win = getRandomBgWindow();
+    const device: 'pc' | 'mobile' = isMobileViewport() ? 'mobile' : 'pc';
+    if (win.__SONETTO_RANDOM_BG__ && win.__SONETTO_RANDOM_DEVICE__ === device) {
+      setRenderedWallpaperElements(win.__SONETTO_RANDOM_BG__);
+    } else {
+      fetchConcreteRandomWallpaper(false).then((resolvedUrl) => {
+        if (loadPrefs().wallpaperImage === '__random__') {
+          setRenderedWallpaperElements(resolvedUrl);
+          window.dispatchEvent(new CustomEvent('lumina:wallpaper-resolved', { detail: { url: resolvedUrl } }));
         }
       });
     }
-    if (backdropImgEl.getAttribute('src') !== effectiveBgUrl) {
-      backdropImgEl.src = effectiveBgUrl;
-    }
-  }
-  const heroImgEl = document.getElementById('hero-banner-img') as HTMLImageElement | null;
-  if (heroImgEl) {
-    if (!heroImgEl.dataset.errBound) {
-      heroImgEl.dataset.errBound = 'true';
-      heroImgEl.addEventListener('error', () => {
-        if (heroImgEl.getAttribute('src') !== wallpaperConfig.bannerImage) {
-          heroImgEl.src = wallpaperConfig.bannerImage;
-        }
-      });
-    }
-    if (heroImgEl.getAttribute('src') !== effectiveBgUrl) {
-      heroImgEl.src = effectiveBgUrl;
-    }
+  } else {
+    setRenderedWallpaperElements(resolveWallpaperUrl(prefs.wallpaperImage));
   }
 
   const tokens = generateM3TokensFromHex(prefs.seedHex, isDark, prefs.variant, prefs.contrast);
@@ -236,16 +335,40 @@ export function setCustomWallpaperDataUrl(dataUrl: string): UserPrefs {
   localStorage.setItem(CUSTOM_BG_KEY, dataUrl);
   const current = loadPrefs();
   const nextWallpaper: WallpaperMode = current.wallpaper === 'solid' ? 'translucent' : current.wallpaper;
-  return updatePrefs({ wallpaperImage: '__custom__', wallpaper: nextWallpaper });
+  return updatePrefs({ wallpaperImage: '__custom__', wallpaperLocked: false, wallpaper: nextWallpaper });
 }
 
-export function enableRandomWallpaper(forceReroll = false): UserPrefs {
-  if (forceReroll) {
-    getOrCreateRandomBgSeed(true);
-  }
+export async function enableRandomWallpaper(forceReroll = false): Promise<UserPrefs> {
+  const resolvedUrl = await fetchConcreteRandomWallpaper(forceReroll);
   const current = loadPrefs();
   const nextWallpaper: WallpaperMode = current.wallpaper === 'solid' ? 'translucent' : current.wallpaper;
-  return updatePrefs({ wallpaperImage: '__random__', wallpaper: nextWallpaper });
+  const updated = updatePrefs({
+    wallpaperImage: '__random__',
+    wallpaperLocked: false,
+    wallpaper: nextWallpaper,
+  });
+  setRenderedWallpaperElements(resolvedUrl);
+  window.dispatchEvent(new CustomEvent('lumina:wallpaper-resolved', { detail: { url: resolvedUrl } }));
+  return updated;
+}
+
+export async function toggleLockCurrentWallpaper(): Promise<UserPrefs> {
+  const current = loadPrefs();
+  if (current.wallpaperLocked) {
+    // Unlock -> return to random mode (keeping current image until refresh or reroll)
+    return updatePrefs({ wallpaperImage: '__random__', wallpaperLocked: false });
+  }
+  // Lock current image to its exact resolved URL
+  let concreteUrl = getCurrentWallpaperUrl();
+  if (current.wallpaperImage === '__random__') {
+    concreteUrl = await fetchConcreteRandomWallpaper(false);
+  }
+  const nextWallpaper: WallpaperMode = current.wallpaper === 'solid' ? 'translucent' : current.wallpaper;
+  return updatePrefs({
+    wallpaperImage: concreteUrl,
+    wallpaperLocked: true,
+    wallpaper: nextWallpaper,
+  });
 }
 
 export function clearCustomWallpaper(): UserPrefs {
@@ -256,6 +379,9 @@ export function clearCustomWallpaper(): UserPrefs {
     wallpaperImage: wallpaperConfig.fullscreenImage,
     wallpaperDim: 50,
     wallpaperBlur: 0,
+    wallpaperPosX: 50,
+    wallpaperPosY: 50,
+    wallpaperLocked: false,
   });
 }
 
@@ -333,8 +459,10 @@ export function initLuminaRuntime(): void {
       toggleQuickDarkMode,
       applyPrefs,
       resolveWallpaperUrl,
+      getCurrentWallpaperUrl,
       setCustomWallpaperDataUrl,
       enableRandomWallpaper,
+      toggleLockCurrentWallpaper,
       clearCustomWallpaper,
       isMobileViewport,
       presets: M3_SEED_PRESETS,
