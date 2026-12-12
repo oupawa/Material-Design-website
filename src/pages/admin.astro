@@ -589,9 +589,41 @@ import ExpressiveShape from '../components/ExpressiveShape.astro';
             <div class="flex flex-col gap-4 sm:flex-row">
               <div class="flex-1 space-y-3">
                 <div class="grid gap-3 sm:grid-cols-2">
-                  <div>
-                    <label for="anime-title" class="mb-1 block text-xs font-bold text-on-surface-variant">作品名称 *</label>
-                    <input id="anime-title" type="text" required placeholder="如：葬送的芙莉莲" class="admin-input w-full" />
+                  <div class="relative" id="anime-bgm-combobox">
+                    <div class="mb-1 flex items-center justify-between gap-2">
+                      <label for="anime-title" class="text-xs font-bold text-on-surface-variant">
+                        作品名称 *（输入关键词自动检索 Bangumi）
+                      </label>
+                      <label class="inline-flex cursor-pointer items-center gap-1 text-[10px] font-semibold text-on-surface-variant">
+                        <input id="anime-bgm-include-live" type="checkbox" class="h-3 w-3 accent-primary" />
+                        <span>含剧集</span>
+                      </label>
+                    </div>
+                    <div class="flex gap-1.5">
+                      <input
+                        id="anime-title"
+                        type="text"
+                        required
+                        autocomplete="off"
+                        placeholder="输入番名自动联想，如：葬送的芙莉莲"
+                        class="admin-input min-w-0 flex-1"
+                      />
+                      <button
+                        id="anime-bgm-search-btn"
+                        type="button"
+                        class="md3-btn md3-btn-tonal md3-ripple shrink-0 px-3 text-xs"
+                        title="立即从 Bangumi 检索"
+                      >
+                        <Icon name="search" size={15} />
+                        <span class="hidden sm:inline">搜 BGM</span>
+                      </button>
+                    </div>
+                    <div
+                      id="anime-bgm-dropdown"
+                      class="absolute left-0 right-0 top-full z-30 mt-1.5 hidden max-h-80 overflow-y-auto overscroll-contain rounded-2xl border border-outline-variant/75 bg-surface-container-lowest p-1.5 shadow-2xl"
+                      role="listbox"
+                      aria-label="Bangumi 检索结果"
+                    ></div>
                   </div>
                   <div>
                     <label for="anime-original" class="mb-1 block text-xs font-bold text-on-surface-variant">原名（可选）</label>
@@ -1966,6 +1998,10 @@ import ExpressiveShape from '../components/ExpressiveShape.astro';
     const animeListEl = document.getElementById('anime-admin-list');
     const animeCountBadge = document.getElementById('anime-count-badge');
     const animeRefreshBtn = document.getElementById('anime-refresh-btn');
+    const animeBgmCombobox = document.getElementById('anime-bgm-combobox');
+    const animeBgmIncludeLive = document.getElementById('anime-bgm-include-live') as HTMLInputElement | null;
+    const animeBgmSearchBtn = document.getElementById('anime-bgm-search-btn') as HTMLButtonElement | null;
+    const animeBgmDropdown = document.getElementById('anime-bgm-dropdown');
 
     // Projects DOM
     const projectForm = document.getElementById('project-form') as HTMLFormElement | null;
@@ -2011,6 +2047,226 @@ import ExpressiveShape from '../components/ExpressiveShape.astro';
     bindSingleImageUpload(galleryUpload, gallerySrc, galleryPreviewImg, galleryPreviewEmpty, '展览室图片');
     bindSingleImageUpload(animeCoverUpload, animeCover, animePreviewImg, animePreviewEmpty, '番剧封面');
     bindSingleImageUpload(friendAvatarUpload, friendAvatar, friendPreviewImg, friendPreviewEmpty, '友链图标');
+
+    /* ---------- Bangumi Auto-Search & One-Click Autofill for Anime Form ---------- */
+    interface BangumiSearchItem {
+      id: number;
+      title: string;
+      originalTitle: string;
+      cover: string;
+      thumb: string;
+      totalEpisodes: number;
+      year: string;
+      date: string;
+      platform: string;
+      bgmScore: number;
+      rating5: number;
+      genres: string[];
+      summary: string;
+      link: string;
+    }
+
+    let bgmCandidates: BangumiSearchItem[] = [];
+    let bgmDebounceTimer: number | null = null;
+    let bgmAbortCtrl: AbortController | null = null;
+    let bgmReqSeq = 0;
+    let bgmLastAutoReview = '';
+    let bgmComposing = false;
+
+    const closeBgmDropdown = () => {
+      animeBgmDropdown?.classList.add('hidden');
+    };
+
+    const renderBgmDropdownMessage = (msg: string, isError = false) => {
+      if (!animeBgmDropdown) return;
+      animeBgmDropdown.innerHTML = `<div class="px-3 py-4 text-center text-xs ${isError ? 'font-semibold text-error' : 'text-on-surface-variant'}">${escapeHtml(msg)}</div>`;
+      animeBgmDropdown.classList.remove('hidden');
+    };
+
+    const renderBgmCandidates = (items: BangumiSearchItem[]) => {
+      if (!animeBgmDropdown) return;
+      bgmCandidates = items;
+      if (items.length === 0) {
+        renderBgmDropdownMessage('Bangumi 未找到匹配作品，请换个关键词试试');
+        return;
+      }
+      animeBgmDropdown.innerHTML = items
+        .map(
+          (item, idx) => `
+          <button
+            type="button"
+            role="option"
+            data-bgm-pick="${idx}"
+            class="flex w-full cursor-pointer items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-secondary-container/70"
+          >
+            ${
+              item.thumb
+                ? `<img src="${escapeHtml(item.thumb)}" alt="" referrerpolicy="no-referrer" class="h-14 w-10 shrink-0 rounded-lg bg-surface-container-highest object-cover object-top" />`
+                : `<div class="flex h-14 w-10 shrink-0 items-center justify-center rounded-lg bg-surface-container-highest text-[10px] text-on-surface-variant">无图</div>`
+            }
+            <div class="min-w-0 flex-1">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="truncate text-xs font-extrabold text-on-surface">${escapeHtml(item.title)}</span>
+                <span class="rounded-full bg-primary-container px-1.5 py-0.5 text-[10px] font-bold text-on-primary-container">${escapeHtml(item.platform)}</span>
+                ${
+                  item.bgmScore > 0
+                    ? `<span class="font-mono text-[10px] font-bold text-primary">★ ${escapeHtml(String(item.bgmScore))}</span>`
+                    : ''
+                }
+              </div>
+              ${
+                item.originalTitle && item.originalTitle !== item.title
+                  ? `<div class="mt-0.5 truncate text-[10px] text-on-surface-variant">${escapeHtml(item.originalTitle)}</div>`
+                  : ''
+              }
+              <div class="mt-0.5 truncate font-mono text-[10px] text-on-surface-variant">
+                ${[
+                  item.year || '',
+                  item.totalEpisodes > 0 ? `${item.totalEpisodes} 话` : '',
+                  item.genres.slice(0, 3).join(' / '),
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </div>
+            </div>
+          </button>
+        `
+        )
+        .join('');
+      animeBgmDropdown.classList.remove('hidden');
+    };
+
+    const runBangumiSearch = async (query: string) => {
+      const q = query.trim();
+      if (!q) {
+        closeBgmDropdown();
+        return;
+      }
+      if (bgmAbortCtrl) bgmAbortCtrl.abort();
+      bgmAbortCtrl = new AbortController();
+      const seq = ++bgmReqSeq;
+      const kind = animeBgmIncludeLive?.checked ? 'all' : 'anime';
+      renderBgmDropdownMessage(`正在从 Bangumi 检索「${q}」...`);
+
+      try {
+        const res = await fetch(
+          `/api/admin/bangumi-search?q=${encodeURIComponent(q)}&kind=${encodeURIComponent(kind)}`,
+          { signal: bgmAbortCtrl.signal }
+        );
+        const contentType = res.headers.get('content-type') || '';
+        if (!contentType.includes('application/json')) {
+          throw new Error('Bangumi 检索需在已部署的 Cloudflare Worker 环境运行');
+        }
+        const data = (await res.json()) as { ok?: boolean; items?: BangumiSearchItem[]; error?: string };
+        if (seq !== bgmReqSeq) return;
+        if (!res.ok || !data.ok) {
+          throw new Error(data.error || `检索失败 (${res.status})`);
+        }
+        renderBgmCandidates(Array.isArray(data.items) ? data.items : []);
+      } catch (err) {
+        if ((err as Error)?.name === 'AbortError' || seq !== bgmReqSeq) return;
+        renderBgmDropdownMessage(err instanceof Error ? err.message : 'Bangumi 检索失败', true);
+      }
+    };
+
+    const scheduleBgmSearch = () => {
+      const q = (animeTitle?.value || '').trim();
+      if (bgmDebounceTimer !== null) {
+        window.clearTimeout(bgmDebounceTimer);
+        bgmDebounceTimer = null;
+      }
+      if (q.length < 2) {
+        closeBgmDropdown();
+        return;
+      }
+      bgmDebounceTimer = window.setTimeout(() => {
+        bgmDebounceTimer = null;
+        void runBangumiSearch(q);
+      }, 420);
+    };
+
+    animeTitle?.addEventListener('compositionstart', () => {
+      bgmComposing = true;
+    });
+    animeTitle?.addEventListener('compositionend', () => {
+      bgmComposing = false;
+      scheduleBgmSearch();
+    });
+    animeTitle?.addEventListener('input', () => {
+      if (bgmComposing) return;
+      scheduleBgmSearch();
+    });
+
+    animeTitle?.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        closeBgmDropdown();
+      }
+    });
+
+    animeBgmSearchBtn?.addEventListener('click', () => {
+      if (bgmDebounceTimer !== null) {
+        window.clearTimeout(bgmDebounceTimer);
+        bgmDebounceTimer = null;
+      }
+      const q = (animeTitle?.value || '').trim();
+      if (!q) {
+        renderBgmDropdownMessage('请先输入作品关键词');
+        animeTitle?.focus();
+        return;
+      }
+      void runBangumiSearch(q);
+    });
+
+    animeBgmIncludeLive?.addEventListener('change', () => {
+      const q = (animeTitle?.value || '').trim();
+      if (q.length >= 2 && animeBgmDropdown && !animeBgmDropdown.classList.contains('hidden')) {
+        void runBangumiSearch(q);
+      }
+    });
+
+    animeBgmDropdown?.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>('[data-bgm-pick]');
+      if (!btn) return;
+      const idx = Number(btn.dataset.bgmPick || -1);
+      const picked = bgmCandidates[idx];
+      if (!picked) return;
+
+      if (animeTitle) animeTitle.value = picked.title;
+      if (animeOriginal) animeOriginal.value = picked.originalTitle;
+      if (animeCover && picked.cover) {
+        animeCover.value = picked.cover;
+        syncImagePreview(picked.cover, animePreviewImg, animePreviewEmpty);
+      }
+      if (animeTotal && picked.totalEpisodes > 0) {
+        animeTotal.value = String(picked.totalEpisodes);
+        if (animeStatus?.value === 'completed' && animeWatched) {
+          animeWatched.value = String(picked.totalEpisodes);
+        }
+      }
+      if (animeRating && picked.rating5 > 0) animeRating.value = String(picked.rating5);
+      if (animeYear && picked.year) animeYear.value = picked.year;
+      if (animeGenres && picked.genres.length > 0) animeGenres.value = picked.genres.join(', ');
+      if (animeLink && picked.link) animeLink.value = picked.link;
+      if (animeReview && picked.summary) {
+        const curReview = animeReview.value.trim();
+        if (!curReview || curReview === bgmLastAutoReview) {
+          animeReview.value = picked.summary;
+          bgmLastAutoReview = picked.summary;
+        }
+      }
+
+      closeBgmDropdown();
+      showBanner(
+        'info',
+        `已从 Bangumi 自动回填 <strong>${escapeHtml(picked.title)}</strong>${picked.bgmScore > 0 ? `（BGM 评分 ${picked.bgmScore} → 折合 ${picked.rating5} / 5）` : ''}，可微调进度与短评后点击添加。`
+      );
+    });
+
+    document.addEventListener('click', (e) => {
+      if (animeBgmCombobox && !animeBgmCombobox.contains(e.target as Node)) {
+        closeBgmDropdown();
+      }
+    });
 
     document.querySelectorAll<HTMLButtonElement>('[data-quick-gallery-cat]').forEach((chip) => {
       chip.addEventListener('click', () => {
@@ -2247,6 +2503,8 @@ import ExpressiveShape from '../components/ExpressiveShape.astro';
     };
     const resetAnimeForm = () => {
       editingKeys.anime = null;
+      bgmLastAutoReview = '';
+      closeBgmDropdown();
       animeEditBar?.classList.add('hidden');
       animeEditBar?.classList.remove('flex');
       if (animeSubmitText) animeSubmitText.textContent = '添加到追番清单';

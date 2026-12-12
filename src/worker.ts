@@ -1246,6 +1246,14 @@ async function handleAdminRoute(request: Request, env: Env, url: URL): Promise<R
     return jsonResponse({ error: 'Method Not Allowed' }, 405);
   }
 
+  // 9. GET /api/admin/bangumi-search?q=...&kind=anime|all
+  if (path === '/api/admin/bangumi-search') {
+    if (request.method !== 'GET') return jsonResponse({ error: 'Method Not Allowed' }, 405);
+    const q = (url.searchParams.get('q') || '').trim();
+    const kind = url.searchParams.get('kind') === 'all' ? 'all' : 'anime';
+    return handleBangumiSearch(q, kind);
+  }
+
   return jsonResponse({ error: 'Not Found' }, 404);
 }
 
@@ -1451,6 +1459,177 @@ async function readGitHubJsonCollection(
 function getCollectionMatchKey(name: AdminCollectionName, item: Record<string, unknown>): string {
   if (name === 'friends') return typeof item.url === 'string' ? item.url.trim() : '';
   return typeof item.id === 'string' ? item.id.trim() : '';
+}
+
+const BGM_NOISE_TAG_RE =
+  /^(\d{4}年?(\d{1,2}月)?|TV|OVA|OAD|WEB|SP|日本|中国|欧美|美国|动画|未确定|已完结|连载中|待定|漫画改|轻小说改|小说改|游戏改|漫改|轻改|游改)$/i;
+
+function pickCleanBangumiGenres(rawTags: unknown, rawMetaTags: unknown): string[] {
+  const result: string[] = [];
+  const seen = new Set<string>();
+  const push = (name: string) => {
+    const clean = name.trim();
+    if (!clean || clean.length > 10 || seen.has(clean) || BGM_NOISE_TAG_RE.test(clean)) return;
+    seen.add(clean);
+    result.push(clean);
+  };
+
+  if (Array.isArray(rawTags)) {
+    for (const t of rawTags) {
+      if (result.length >= 4) break;
+      const name = typeof t === 'string' ? t : (t as { name?: string })?.name;
+      if (typeof name === 'string') push(name);
+    }
+  }
+  if (result.length < 4 && Array.isArray(rawMetaTags)) {
+    for (const mt of rawMetaTags) {
+      if (result.length >= 4) break;
+      if (typeof mt === 'string') push(mt);
+    }
+  }
+  return result;
+}
+
+function summarizeBangumiText(raw: string, maxLen = 110): string {
+  const clean = raw.replace(/\r?\n+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!clean) return '';
+  if (clean.length <= maxLen) return clean;
+  return `${clean.slice(0, maxLen).trimEnd()}…`;
+}
+
+async function handleBangumiSearch(q: string, kind: string): Promise<Response> {
+  const keyword = q.trim().slice(0, 80);
+  if (!keyword) return jsonResponse({ ok: true, items: [] });
+
+  const types = kind === 'all' ? [2, 6] : [2];
+  const headers = {
+    'User-Agent': 'oupawa/Sonetto_Library (https://sonetto.wiki)',
+    Accept: 'application/json',
+    'Content-Type': 'application/json; charset=utf-8',
+  };
+
+  try {
+    const v0Res = await fetch('https://api.bgm.tv/v0/search/subjects?limit=8', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        keyword,
+        sort: 'match',
+        filter: { type: types },
+      }),
+    });
+
+    if (v0Res.ok) {
+      const payload = (await v0Res.json()) as {
+        data?: Array<{
+          id?: number;
+          type?: number;
+          name?: string;
+          name_cn?: string;
+          summary?: string;
+          date?: string;
+          platform?: string;
+          eps?: number;
+          total_episodes?: number;
+          image?: string;
+          images?: { large?: string; common?: string; medium?: string; small?: string };
+          rating?: { score?: number };
+          tags?: Array<{ name?: string }>;
+          meta_tags?: string[];
+        }>;
+      };
+      const items = (Array.isArray(payload.data) ? payload.data : [])
+        .filter((s) => Number.isFinite(Number(s.id)))
+        .map((s) => {
+          const id = Number(s.id);
+          const origName = (s.name || '').trim();
+          const cnName = (s.name_cn || '').trim();
+          const title = cnName || origName;
+          const cover = toHttpsUrl(s.images?.large || s.images?.common || s.images?.medium || s.image || '');
+          const thumb = toHttpsUrl(s.images?.common || s.images?.medium || s.images?.small || cover);
+          const eps = Number(s.eps) || Number(s.total_episodes) || 0;
+          const date = (s.date || '').trim();
+          const year = /^\d{4}/.test(date) ? date.slice(0, 4) : '';
+          const bgmScore = Number(s.rating?.score) || 0;
+          const rating5 = bgmScore > 0 ? Math.round((bgmScore / 2) * 10) / 10 : 4.5;
+          return {
+            id,
+            title,
+            originalTitle: origName || title,
+            cover,
+            thumb,
+            totalEpisodes: eps,
+            year,
+            date,
+            platform: (s.platform || '').trim() || (s.type === 6 ? '剧集' : 'TV'),
+            bgmScore: Math.round(bgmScore * 10) / 10,
+            rating5,
+            genres: pickCleanBangumiGenres(s.tags, s.meta_tags),
+            summary: summarizeBangumiText(s.summary || ''),
+            link: `https://bgm.tv/subject/${id}`,
+          };
+        });
+      return jsonResponse({ ok: true, source: 'v0', items }, 200, 'private, max-age=120');
+    }
+
+    // Legacy fallback if v0 is momentarily unavailable
+    const legacyRes = await fetch(
+      `https://api.bgm.tv/search/subject/${encodeURIComponent(keyword)}?type=2&responseGroup=medium&max_results=8`,
+      {
+        headers: {
+          'User-Agent': headers['User-Agent'],
+          Accept: 'application/json',
+        },
+      }
+    );
+    if (!legacyRes.ok) {
+      return jsonResponse({ error: `Bangumi 检索失败 (${v0Res.status})` }, 502);
+    }
+    const legacyData = (await legacyRes.json()) as {
+      list?: Array<{
+        id?: number;
+        name?: string;
+        name_cn?: string;
+        summary?: string;
+        air_date?: string;
+        eps?: number;
+        eps_count?: number;
+        images?: { large?: string; common?: string; medium?: string; small?: string };
+        rating?: { score?: number };
+      }>;
+    };
+    const items = (Array.isArray(legacyData.list) ? legacyData.list : [])
+      .filter((s) => Number.isFinite(Number(s.id)))
+      .map((s) => {
+        const id = Number(s.id);
+        const origName = (s.name || '').trim();
+        const cnName = (s.name_cn || '').trim();
+        const cover = toHttpsUrl(s.images?.large || s.images?.common || s.images?.medium || '');
+        const thumb = toHttpsUrl(s.images?.common || s.images?.medium || s.images?.small || cover);
+        const date = (s.air_date || '').trim();
+        const year = /^\d{4}/.test(date) ? date.slice(0, 4) : '';
+        const bgmScore = Number(s.rating?.score) || 0;
+        return {
+          id,
+          title: cnName || origName,
+          originalTitle: origName || cnName,
+          cover,
+          thumb,
+          totalEpisodes: Number(s.eps) || Number(s.eps_count) || 0,
+          year,
+          date,
+          platform: 'TV',
+          bgmScore: Math.round(bgmScore * 10) / 10,
+          rating5: bgmScore > 0 ? Math.round((bgmScore / 2) * 10) / 10 : 4.5,
+          genres: [],
+          summary: summarizeBangumiText(s.summary || ''),
+          link: `https://bgm.tv/subject/${id}`,
+        };
+      });
+    return jsonResponse({ ok: true, source: 'legacy', items }, 200, 'private, max-age=120');
+  } catch {
+    return jsonResponse({ error: '连接 Bangumi 接口超时，请稍后重试' }, 502);
+  }
 }
 
 /* ============================================================================
