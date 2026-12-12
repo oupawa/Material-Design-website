@@ -54,8 +54,8 @@ function isActive(href?: string): boolean {
       </a>
     </div>
 
-    <!-- Center: M3 Expressive Navigation Bar Pills -->
-    <nav class="hidden items-center gap-1 lg:flex" aria-label="主导航">
+    <!-- Center: M3 Expressive Navigation Bar Pills (with adjacent gliding indicator) -->
+    <nav class="m3e-nav-group hidden items-center gap-1 lg:flex" aria-label="主导航">
       {navBarConfig.items.map((item) => {
         if (item.children && item.children.length > 0) {
           const childActive = item.children.some((c) => isActive(c.href));
@@ -63,11 +63,12 @@ function isActive(href?: string): boolean {
             <div class="group relative">
               <button
                 type="button"
+                data-nav-active={childActive ? 'true' : 'false'}
                 class:list={[
-                  'md3-ripple relative flex h-10 items-center gap-1.5 overflow-hidden px-4 text-sm font-bold transition-[border-radius,background-color,color] duration-200 ease-[cubic-bezier(0.2,0,0,1)]',
+                  'md3-ripple relative flex h-10 items-center gap-1.5 overflow-hidden px-4 text-sm font-bold transition-[border-radius,background-color,color] duration-200 ease-[cubic-bezier(0.2,0,0,1)] active:rounded-[13px]',
                   childActive
                     ? 'rounded-[20px] bg-secondary-container text-on-secondary-container shadow-xs'
-                    : 'rounded-[20px] text-on-surface-variant hover:rounded-[13px] hover:bg-surface-container-high hover:text-on-surface',
+                    : 'rounded-[20px] text-on-surface-variant hover:text-on-surface',
                 ]}
               >
                 <Icon name={item.icon} size={18} />
@@ -111,11 +112,12 @@ function isActive(href?: string): boolean {
         return (
           <a
             href={item.href}
+            data-nav-active={active ? 'true' : 'false'}
             class:list={[
-              'md3-ripple relative flex h-10 items-center gap-1.5 overflow-hidden px-4 text-sm font-bold transition-[border-radius,background-color,color] duration-200 ease-[cubic-bezier(0.2,0,0,1)]',
+              'md3-ripple relative flex h-10 items-center gap-1.5 overflow-hidden px-4 text-sm font-bold transition-[border-radius,background-color,color] duration-200 ease-[cubic-bezier(0.2,0,0,1)] active:rounded-[13px]',
               active
                 ? 'rounded-[20px] bg-secondary-container text-on-secondary-container shadow-xs'
-                : 'rounded-[20px] text-on-surface-variant hover:rounded-[13px] hover:bg-surface-container-high hover:text-on-surface',
+                : 'rounded-[20px] text-on-surface-variant hover:text-on-surface',
             ]}
           >
             <Icon name={item.icon} size={18} />

@@ -20,7 +20,7 @@ const copySnippet = JSON.stringify(friendsConfig.applyInfo, null, 2);
         我和我的开源社区与朋友
       </p>
 
-      <div class="mt-5 flex flex-wrap gap-1.5 border-t border-outline-variant/60 pt-4" id="friends-cat-filters">
+      <div class="m3e-chip-group mt-5 flex flex-wrap gap-1.5 border-t border-outline-variant/60 pt-4" id="friends-cat-filters">
         <button type="button" data-fcat="all" class="md3-chip active">全部 ({friendsConfig.items.length})</button>
         {categories.map((cat) => (
           <button type="button" data-fcat={cat} class="md3-chip">{cat}</button>

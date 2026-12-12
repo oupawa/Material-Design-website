@@ -324,10 +324,11 @@ h1, h2, h3, .m3e-display {
     background-color: var(--md-sys-color-surface-container-low);
   }
 
-  /* M3 Expressive Buttons (h: 42px → true pill radius = 21px → morphs smoothly to 12px on press) */
+  /* M3 Expressive Buttons — grounded tactile press, zero floaty hover cliché */
   .md3-btn {
     position: relative;
     overflow: hidden;
+    isolation: isolate;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -341,18 +342,18 @@ h1, h2, h3, .m3e-display {
     letter-spacing: 0.005em;
     cursor: pointer;
     user-select: none;
-    transition: background-color 200ms var(--md-sys-motion-emphasized),
-                color 200ms var(--md-sys-motion-emphasized),
-                box-shadow 220ms var(--md-sys-motion-emphasized),
-                border-radius 220ms var(--md-sys-motion-shape),
-                transform 240ms var(--md-sys-motion-spring-default);
-  }
-  .md3-btn:hover {
-    transform: translateY(-1px);
+    -webkit-tap-highlight-color: transparent;
+    transition: background-color 180ms var(--md-sys-motion-emphasized),
+                color 180ms var(--md-sys-motion-emphasized),
+                border-color 180ms var(--md-sys-motion-emphasized),
+                box-shadow 200ms var(--md-sys-motion-emphasized),
+                border-radius 240ms var(--md-sys-motion-shape),
+                transform 300ms var(--md-sys-motion-spring-default);
   }
   .md3-btn:active {
-    border-radius: 12px;
-    transform: scale(0.97);
+    border-radius: 13px;
+    transform: scale(0.99);
+    transition-duration: 120ms, 120ms, 120ms, 120ms, 140ms, 120ms;
   }
 
   .md3-btn-filled {
@@ -360,8 +361,12 @@ h1, h2, h3, .m3e-display {
     color: var(--md-sys-color-on-primary);
   }
   .md3-btn-filled:hover {
-    box-shadow: var(--md-sys-elevation-2);
-    background-color: color-mix(in srgb, var(--md-sys-color-on-primary) 10%, var(--md-sys-color-primary));
+    box-shadow: var(--md-sys-elevation-1);
+    background-color: color-mix(in srgb, var(--md-sys-color-on-primary) 8%, var(--md-sys-color-primary));
+  }
+  .md3-btn-filled:active {
+    box-shadow: none;
+    background-color: color-mix(in srgb, var(--md-sys-color-on-primary) 14%, var(--md-sys-color-primary));
   }
 
   .md3-btn-tonal {
@@ -369,8 +374,10 @@ h1, h2, h3, .m3e-display {
     color: var(--md-sys-color-on-secondary-container);
   }
   .md3-btn-tonal:hover {
-    box-shadow: var(--md-sys-elevation-1);
-    background-color: color-mix(in srgb, var(--md-sys-color-on-secondary-container) 8%, var(--md-sys-color-secondary-container));
+    background-color: color-mix(in srgb, var(--md-sys-color-on-secondary-container) 7%, var(--md-sys-color-secondary-container));
+  }
+  .md3-btn-tonal:active {
+    background-color: color-mix(in srgb, var(--md-sys-color-on-secondary-container) 12%, var(--md-sys-color-secondary-container));
   }
 
   .md3-btn-outlined {
@@ -379,8 +386,11 @@ h1, h2, h3, .m3e-display {
     border: 1.5px solid var(--md-sys-color-outline);
   }
   .md3-btn-outlined:hover {
-    background-color: color-mix(in srgb, var(--md-sys-color-primary) 10%, transparent);
+    background-color: color-mix(in srgb, var(--md-sys-color-primary) 7%, transparent);
     border-color: var(--md-sys-color-primary);
+  }
+  .md3-btn-outlined:active {
+    background-color: color-mix(in srgb, var(--md-sys-color-primary) 13%, transparent);
   }
 
   .md3-btn-text {
@@ -389,18 +399,22 @@ h1, h2, h3, .m3e-display {
     padding: 0 0.875rem;
   }
   .md3-btn-text:hover {
-    background-color: color-mix(in srgb, var(--md-sys-color-primary) 10%, transparent);
+    background-color: color-mix(in srgb, var(--md-sys-color-primary) 8%, transparent);
+  }
+  .md3-btn-text:active {
+    background-color: color-mix(in srgb, var(--md-sys-color-primary) 13%, transparent);
   }
 
-  /* M3 Expressive Split Button (h: 44px → true outer radius = 22px, inner = 10px) */
+  /* M3 Expressive Split Button with Connected Neighbor Reaction */
   .m3e-split-btn {
     display: inline-flex;
     align-items: stretch;
-    gap: 3px;
+    gap: 2.5px;
   }
   .m3e-split-main {
     position: relative;
     overflow: hidden;
+    isolation: isolate;
     display: inline-flex;
     align-items: center;
     gap: 0.5rem;
@@ -412,20 +426,28 @@ h1, h2, h3, .m3e-display {
     font-size: 0.875rem;
     font-weight: 700;
     cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
     transition: border-radius 220ms var(--md-sys-motion-shape),
-                transform 240ms var(--md-sys-motion-spring-default),
-                background-color 200ms var(--md-sys-motion-emphasized);
+                transform 300ms var(--md-sys-motion-spring-default),
+                background-color 180ms var(--md-sys-motion-emphasized);
   }
   .m3e-split-main:hover {
-    background-color: color-mix(in srgb, var(--md-sys-color-on-primary) 10%, var(--md-sys-color-primary));
+    background-color: color-mix(in srgb, var(--md-sys-color-on-primary) 8%, var(--md-sys-color-primary));
   }
   .m3e-split-main:active {
-    border-radius: 13px 10px 10px 13px;
-    transform: scale(0.98);
+    border-radius: 14px 12px 12px 14px;
+    transform: scaleX(1.015);
+  }
+  .m3e-split-main:active + .m3e-split-drop {
+    transform: translate3d(2px, 0, 0);
+  }
+  .m3e-split-btn:has(.m3e-split-drop:active) .m3e-split-main {
+    transform: translate3d(-2px, 0, 0);
   }
   .m3e-split-drop {
     position: relative;
     overflow: hidden;
+    isolation: isolate;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -435,12 +457,17 @@ h1, h2, h3, .m3e-display {
     background-color: var(--md-sys-color-primary);
     color: var(--md-sys-color-on-primary);
     cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
     transition: border-radius 240ms var(--md-sys-motion-shape),
-                transform 240ms var(--md-sys-motion-spring-default),
-                background-color 200ms var(--md-sys-motion-emphasized);
+                transform 300ms var(--md-sys-motion-spring-default),
+                background-color 180ms var(--md-sys-motion-emphasized);
   }
   .m3e-split-drop:hover {
-    background-color: color-mix(in srgb, var(--md-sys-color-on-primary) 10%, var(--md-sys-color-primary));
+    background-color: color-mix(in srgb, var(--md-sys-color-on-primary) 8%, var(--md-sys-color-primary));
+  }
+  .m3e-split-drop:active {
+    border-radius: 12px 14px 14px 12px;
+    transform: scaleX(1.03);
   }
   .m3e-split-drop[aria-expanded="true"] {
     border-radius: 22px;
@@ -454,10 +481,11 @@ h1, h2, h3, .m3e-display {
     transition: transform 260ms var(--md-sys-motion-shape);
   }
 
-  /* M3 Expressive Icon Button (40x40px → true circle 20px → morphs smoothly to 13px squircle) */
+  /* M3 Expressive Icon Button — calm hover state layer, crisp squircle morph ONLY on press */
   .md3-icon-btn {
     position: relative;
     overflow: hidden;
+    isolation: isolate;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -466,33 +494,38 @@ h1, h2, h3, .m3e-display {
     border-radius: 20px;
     color: var(--md-sys-color-on-surface-variant);
     cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
     transition: background-color 180ms var(--md-sys-motion-emphasized),
                 color 180ms var(--md-sys-motion-emphasized),
                 border-radius 220ms var(--md-sys-motion-shape),
-                transform 220ms var(--md-sys-motion-spring-default);
+                transform 280ms var(--md-sys-motion-spring-default);
   }
   .md3-icon-btn:hover {
-    background-color: color-mix(in srgb, var(--md-sys-color-primary) 12%, transparent);
+    background-color: color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent);
     color: var(--md-sys-color-on-surface);
-    border-radius: 13px;
   }
   .md3-icon-btn:active {
-    transform: scale(0.94);
-    border-radius: 11px;
+    border-radius: 12px;
+    background-color: color-mix(in srgb, var(--md-sys-color-on-surface) 13%, transparent);
+    transform: scale(0.965);
+    transition-duration: 120ms;
   }
   .md3-icon-btn.tonal {
     background-color: var(--md-sys-color-primary-container);
     color: var(--md-sys-color-on-primary-container);
   }
   .md3-icon-btn.tonal:hover {
-    background-color: color-mix(in srgb, var(--md-sys-color-on-primary-container) 10%, var(--md-sys-color-primary-container));
-    border-radius: 13px;
+    background-color: color-mix(in srgb, var(--md-sys-color-on-primary-container) 8%, var(--md-sys-color-primary-container));
+  }
+  .md3-icon-btn.tonal:active {
+    background-color: color-mix(in srgb, var(--md-sys-color-on-primary-container) 14%, var(--md-sys-color-primary-container));
   }
 
-  /* M3 Expressive Chips (h: 34px → rest 10px → morphs smoothly to true pill 17px when selected!) */
+  /* M3 Expressive Chips — crisp state layer + pill morph + gliding group indicator support */
   .md3-chip {
     position: relative;
     overflow: hidden;
+    isolation: isolate;
     display: inline-flex;
     align-items: center;
     gap: 0.375rem;
@@ -505,19 +538,22 @@ h1, h2, h3, .m3e-display {
     font-size: 0.8125rem;
     font-weight: 600;
     cursor: pointer;
-    transition: background-color 200ms var(--md-sys-motion-emphasized),
-                color 200ms var(--md-sys-motion-emphasized),
+    -webkit-tap-highlight-color: transparent;
+    transition: background-color 180ms var(--md-sys-motion-emphasized),
+                color 180ms var(--md-sys-motion-emphasized),
                 border-radius 220ms var(--md-sys-motion-shape),
-                transform 220ms var(--md-sys-motion-spring-default),
-                border-color 200ms;
+                transform 300ms var(--md-sys-motion-spring-default),
+                border-color 180ms var(--md-sys-motion-emphasized);
   }
   .md3-chip:hover {
-    background-color: var(--md-sys-color-surface-container-high);
+    background-color: color-mix(in srgb, var(--md-sys-color-on-surface) 6%, var(--md-sys-color-surface-container-lowest));
     color: var(--md-sys-color-on-surface);
     border-color: var(--md-sys-color-outline);
   }
   .md3-chip:active {
-    transform: scale(0.96);
+    border-radius: 14px;
+    transform: scale(0.985);
+    transition-duration: 120ms;
   }
   .md3-chip[data-selected="true"],
   .md3-chip.active {
@@ -528,18 +564,42 @@ h1, h2, h3, .m3e-display {
     font-weight: 700;
   }
 
-  /* M3 Expressive Connected Button Group (exact pixel radii 10px ↔ 18px, zero 9999px jump!) */
+  /* M3 Expressive Connected Button Group with GPU Spring-Gliding Active Pill & Neighbor Squeeze */
   .md3-segmented {
+    position: relative;
+    isolation: isolate;
     display: inline-flex;
     gap: 3px;
     padding: 3px;
     border: none;
     border-radius: 22px;
     background-color: var(--md-sys-color-surface-container-high);
-    overflow: visible;
+    overflow: hidden;
   }
-  .md3-segmented button {
+  .md3-segmented > .m3e-seg-indicator {
+    position: absolute;
+    left: 0;
+    top: 0;
+    z-index: 0;
+    pointer-events: none;
+    border-radius: 18px;
+    background-color: var(--md-sys-color-primary);
+    box-shadow: var(--md-sys-elevation-1);
+    opacity: 0;
+    will-change: transform, width, height;
+    transition:
+      transform 340ms var(--md-sys-motion-spring-default),
+      width 340ms var(--md-sys-motion-spring-default),
+      height 260ms var(--md-sys-motion-emphasized),
+      opacity 160ms var(--md-sys-motion-emphasized);
+  }
+  .md3-segmented > .m3e-seg-indicator[data-instant="true"] {
+    transition: none !important;
+  }
+  .md3-segmented > button {
     position: relative;
+    z-index: 1;
+    overflow: hidden;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -548,34 +608,156 @@ h1, h2, h3, .m3e-display {
     font-size: 0.8125rem;
     font-weight: 650;
     color: var(--md-sys-color-on-surface-variant);
-    background-color: var(--md-sys-color-surface-container-lowest);
+    background-color: transparent;
     border-radius: 9px;
     border: none;
     cursor: pointer;
-    transition: background-color 200ms var(--md-sys-motion-emphasized),
+    -webkit-tap-highlight-color: transparent;
+    transition: background-color 180ms var(--md-sys-motion-emphasized),
                 color 200ms var(--md-sys-motion-emphasized),
                 border-radius 220ms var(--md-sys-motion-shape),
-                transform 220ms var(--md-sys-motion-spring-default);
+                transform 300ms var(--md-sys-motion-spring-default);
   }
-  .md3-segmented button:first-child {
+  .md3-segmented > button:first-of-type {
     border-radius: 18px 9px 9px 18px;
   }
-  .md3-segmented button:last-child {
+  .md3-segmented > button:last-of-type {
     border-radius: 9px 18px 18px 9px;
   }
-  .md3-segmented button:hover {
-    background-color: var(--md-sys-color-surface-container-highest);
+  .md3-segmented > button:hover {
+    background-color: color-mix(in srgb, var(--md-sys-color-on-surface) 7%, transparent);
     color: var(--md-sys-color-on-surface);
   }
-  .md3-segmented button:active {
-    transform: scale(0.97);
+  /* Android 16 M3 Expressive Adjacent Neighbor Squeeze on Press */
+  .md3-segmented > button:active {
+    border-radius: 11px;
+    transform: scaleX(1.03);
+    transition-duration: 120ms;
   }
-  .md3-segmented button[aria-pressed="true"],
-  .md3-segmented button.active {
-    border-radius: 18px !important;
+  .md3-segmented > button:active + button {
+    transform: translate3d(2px, 0, 0) scaleX(0.98);
+    transition-duration: 140ms;
+  }
+  .md3-segmented > button:has(+ button:active) {
+    transform: translate3d(-2px, 0, 0) scaleX(0.98);
+    transition-duration: 140ms;
+  }
+  .md3-segmented > button[aria-pressed="true"],
+  .md3-segmented > button[aria-selected="true"],
+  .md3-segmented > button.active {
+    border-radius: 18px;
     background-color: var(--md-sys-color-primary);
     color: var(--md-sys-color-on-primary);
     box-shadow: var(--md-sys-elevation-1);
+  }
+  .md3-segmented[data-m3e-gliding="true"] > button[aria-pressed="true"],
+  .md3-segmented[data-m3e-gliding="true"] > button[aria-selected="true"],
+  .md3-segmented[data-m3e-gliding="true"] > button.active {
+    background-color: transparent !important;
+    box-shadow: none !important;
+  }
+
+  /* Multi-Chip / Tab Groups with Gliding Active Pill & Neighbor Nudge */
+  .m3e-chip-group {
+    position: relative;
+    isolation: isolate;
+  }
+  .m3e-chip-group > .m3e-chip-indicator {
+    position: absolute;
+    left: 0;
+    top: 0;
+    z-index: 0;
+    pointer-events: none;
+    border-radius: 17px;
+    background-color: var(--md-sys-color-secondary-container);
+    box-shadow: var(--md-sys-elevation-1);
+    opacity: 0;
+    will-change: transform, width, height;
+    transition:
+      transform 340ms var(--md-sys-motion-spring-default),
+      width 340ms var(--md-sys-motion-spring-default),
+      height 260ms var(--md-sys-motion-emphasized),
+      opacity 160ms var(--md-sys-motion-emphasized);
+  }
+  .m3e-chip-group > .m3e-chip-indicator[data-instant="true"] {
+    transition: none !important;
+  }
+  .m3e-chip-group > button,
+  .m3e-chip-group > a {
+    position: relative;
+    z-index: 1;
+  }
+  .m3e-chip-group[data-m3e-gliding="true"] > button.active,
+  .m3e-chip-group[data-m3e-gliding="true"] > button[data-selected="true"],
+  .m3e-chip-group[data-m3e-gliding="true"] > button[aria-selected="true"] {
+    background-color: transparent !important;
+    box-shadow: none !important;
+    border-color: transparent;
+  }
+  .m3e-chip-group > button:active {
+    transform: scaleX(1.025);
+  }
+  .m3e-chip-group > button:active + button {
+    transform: translate3d(2px, 0, 0);
+  }
+  .m3e-chip-group > button:has(+ button:active) {
+    transform: translate3d(-2px, 0, 0);
+  }
+
+  /* Adjacent Action Button Group Neighbor Reaction */
+  .m3e-action-group > .m3e-split-btn,
+  .m3e-action-group > :is(button, a):not(.md3-btn):not(.md3-icon-btn):not(.md3-chip) {
+    transition: transform 280ms var(--md-sys-motion-spring-default);
+  }
+  .m3e-action-group > :is(button:active, a:active, .m3e-split-btn:has(:active)) + :is(button, a, .m3e-split-btn) {
+    transform: translate3d(2px, 0, 0);
+  }
+  .m3e-action-group > :is(button, a, .m3e-split-btn):has(+ :is(button:active, a:active, .m3e-split-btn:has(:active))) {
+    transform: translate3d(-2px, 0, 0);
+  }
+
+  /* Topbar Nav Bar Gliding Hover Capsule & Neighbor Press Nudge */
+  .m3e-nav-group {
+    position: relative;
+    isolation: isolate;
+  }
+  .m3e-nav-group > .m3e-nav-indicator {
+    position: absolute;
+    left: 0;
+    top: 0;
+    z-index: 0;
+    pointer-events: none;
+    border-radius: 20px;
+    background-color: var(--md-sys-color-surface-container-high);
+    opacity: 0;
+    will-change: transform, width, height, opacity;
+    transition:
+      transform 280ms var(--md-sys-motion-spring-default),
+      width 280ms var(--md-sys-motion-spring-default),
+      height 220ms var(--md-sys-motion-emphasized),
+      opacity 180ms var(--md-sys-motion-emphasized);
+  }
+  .m3e-nav-group > .m3e-nav-indicator[data-instant="true"] {
+    transition: none !important;
+  }
+  .m3e-nav-group > a {
+    position: relative;
+    z-index: 1;
+    transition: color 180ms var(--md-sys-motion-emphasized),
+                background-color 180ms var(--md-sys-motion-emphasized),
+                border-radius 220ms var(--md-sys-motion-shape),
+                transform 280ms var(--md-sys-motion-spring-default);
+  }
+  .m3e-nav-group > div {
+    position: relative;
+    z-index: 1;
+    transition: transform 280ms var(--md-sys-motion-spring-default);
+  }
+  .m3e-nav-group > :is(a:active, div:has(> button:active)) + :is(a, div) {
+    transform: translate3d(2px, 0, 0);
+  }
+  .m3e-nav-group > :is(a, div):has(+ :is(a:active, div:has(> button:active))) {
+    transform: translate3d(-2px, 0, 0);
   }
 
   /* M3 Expressive Floating Toolbar */
@@ -597,10 +779,11 @@ h1, h2, h3, .m3e-display {
     isolation: isolate;
   }
 
-  /* M3 Expressive FAB (48x48px → squircle 16px ↔ true circle 24px, silky zero-overshoot morph) */
+  /* M3 Expressive FAB — grounded tactile press, zero floaty bounce */
   .md3-fab {
     position: relative;
     overflow: hidden;
+    isolation: isolate;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -609,18 +792,20 @@ h1, h2, h3, .m3e-display {
     color: var(--md-sys-color-on-primary-container);
     box-shadow: var(--md-sys-elevation-3);
     cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
     transition: transform 280ms var(--md-sys-motion-spring-default),
                 border-radius 240ms var(--md-sys-motion-shape),
-                box-shadow 220ms var(--md-sys-motion-emphasized),
-                background-color 200ms var(--md-sys-motion-emphasized);
+                box-shadow 200ms var(--md-sys-motion-emphasized),
+                background-color 180ms var(--md-sys-motion-emphasized);
   }
   .md3-fab:hover {
-    transform: translateY(-2px) scale(1.03);
-    border-radius: 24px;
+    background-color: color-mix(in srgb, var(--md-sys-color-on-primary-container) 8%, var(--md-sys-color-primary-container));
+    border-radius: 22px;
   }
   .md3-fab:active {
-    transform: scale(0.95);
-    border-radius: 12px;
+    transform: scale(0.97);
+    border-radius: 13px;
+    transition-duration: 120ms;
   }
 }
 
@@ -647,21 +832,34 @@ h1, h2, h3, .m3e-display {
   animation: m3eSpinSlow 8s linear infinite;
 }
 
-/* Material Ripple Span */
+/* Authentic Android 16 / M3 Press-Hold-Release Soft Feathered Ripple */
 .md3-ripple-wave {
   position: absolute;
+  z-index: 0;
   border-radius: 9999px;
   pointer-events: none;
-  background-color: currentColor;
-  opacity: 0.16;
-  transform: scale(0);
-  animation: md3-ripple 500ms var(--md-sys-motion-decelerate) forwards;
+  background: radial-gradient(circle, currentColor 0%, currentColor 58%, transparent 100%);
+  opacity: 0.11;
+  transform: scale(0.18);
+  will-change: transform, opacity;
+  transition:
+    transform 340ms cubic-bezier(0.2, 0, 0, 1),
+    opacity 220ms ease-out;
+}
+.md3-ripple-wave[data-state="expanded"] {
+  transform: scale(1);
+}
+.md3-ripple-wave[data-state="leaving"] {
+  transform: scale(1);
+  opacity: 0;
 }
 
-@keyframes md3-ripple {
-  to {
-    transform: scale(2.8);
-    opacity: 0;
+@media (prefers-reduced-motion: reduce) {
+  .md3-ripple-wave,
+  .m3e-seg-indicator,
+  .m3e-chip-indicator,
+  .m3e-nav-indicator {
+    transition-duration: 0.01ms !important;
   }
 }
 

@@ -836,21 +836,236 @@ export function toggleQuickDarkMode(): UserPrefs {
 }
 
 export function attachMaterialRipples(): void {
+  const prefersReduced = () =>
+    typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
   document.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || prefersReduced()) return;
     const target = (e.target as HTMLElement | null)?.closest<HTMLElement>(
-      '.md3-btn, .md3-icon-btn, .md3-chip, .md3-fab, .md3-ripple, .m3e-split-main, .m3e-split-drop'
+      '.md3-btn, .md3-icon-btn, .md3-chip, .md3-fab, .md3-ripple, .m3e-split-main, .m3e-split-drop, .md3-segmented > button'
     );
-    if (!target) return;
+    if (!target || target.hasAttribute('disabled')) return;
+
     const rect = target.getBoundingClientRect();
-    const size = Math.max(rect.width, rect.height);
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    // Exact farthest-corner diameter so soft feathered ink covers the button smoothly
+    const radius = Math.hypot(Math.max(x, rect.width - x), Math.max(y, rect.height - y));
+    const diameter = Math.ceil(radius * 2.18);
+
     const wave = document.createElement('span');
     wave.className = 'md3-ripple-wave';
-    wave.style.width = `${size}px`;
-    wave.style.height = `${size}px`;
-    wave.style.left = `${e.clientX - rect.left - size / 2}px`;
-    wave.style.top = `${e.clientY - rect.top - size / 2}px`;
+    wave.style.width = `${diameter}px`;
+    wave.style.height = `${diameter}px`;
+    wave.style.left = `${x - diameter / 2}px`;
+    wave.style.top = `${y - diameter / 2}px`;
     target.appendChild(wave);
-    window.setTimeout(() => wave.remove(), 550);
+
+    const createdAt = performance.now();
+    requestAnimationFrame(() => {
+      wave.dataset.state = 'expanded';
+    });
+
+    let released = false;
+    const release = () => {
+      if (released) return;
+      released = true;
+      window.removeEventListener('pointerup', release);
+      window.removeEventListener('pointercancel', release);
+      target.removeEventListener('pointerleave', release);
+      const elapsed = performance.now() - createdAt;
+      const holdRemain = Math.max(0, 145 - elapsed);
+      window.setTimeout(() => {
+        wave.dataset.state = 'leaving';
+        window.setTimeout(() => wave.remove(), 250);
+      }, holdRemain);
+    };
+
+    window.addEventListener('pointerup', release, { passive: true });
+    window.addEventListener('pointercancel', release, { passive: true });
+    target.addEventListener('pointerleave', release, { passive: true });
+    // Safety cleanup if pointerup never arrives (e.g. context menu / drag)
+    window.setTimeout(release, 1800);
+  });
+}
+
+let activeGroupCleanups: Array<() => void> = [];
+
+function findActiveControlInGroup(group: HTMLElement): HTMLElement | null {
+  const children = Array.from(group.children).filter(
+    (el): el is HTMLElement => el instanceof HTMLElement && !el.classList.contains('m3e-seg-indicator') && !el.classList.contains('m3e-chip-indicator')
+  );
+  return (
+    children.find(
+      (el) =>
+        el.classList.contains('active') ||
+        el.getAttribute('aria-pressed') === 'true' ||
+        el.getAttribute('aria-selected') === 'true' ||
+        el.dataset.selected === 'true'
+    ) || null
+  );
+}
+
+function mountGlidingSelectionIndicator(
+  group: HTMLElement,
+  indicatorClass: 'm3e-seg-indicator' | 'm3e-chip-indicator'
+): () => void {
+  let indicator = group.querySelector<HTMLElement>(`:scope > .${indicatorClass}`);
+  if (!indicator) {
+    indicator = document.createElement('span');
+    indicator.className = indicatorClass;
+    indicator.setAttribute('aria-hidden', 'true');
+    group.prepend(indicator);
+  }
+
+  let hasPlaced = false;
+
+  const sync = (forceInstant = false) => {
+    const activeEl = findActiveControlInGroup(group);
+    if (!activeEl || group.offsetWidth === 0 || activeEl.offsetWidth === 0) {
+      indicator!.style.opacity = '0';
+      hasPlaced = false;
+      return;
+    }
+
+    const x = activeEl.offsetLeft;
+    const y = activeEl.offsetTop;
+    const w = activeEl.offsetWidth;
+    const h = activeEl.offsetHeight;
+
+    const instant = forceInstant || !hasPlaced;
+    if (instant) {
+      indicator!.dataset.instant = 'true';
+    }
+    indicator!.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+    indicator!.style.width = `${w}px`;
+    indicator!.style.height = `${h}px`;
+    indicator!.style.opacity = '1';
+    group.dataset.m3eGliding = 'true';
+
+    if (instant) {
+      // Flush geometry before enabling smooth spring transitions for subsequent adjacent switches
+      void indicator!.offsetWidth;
+      delete indicator!.dataset.instant;
+      hasPlaced = true;
+    }
+  };
+
+  sync(true);
+
+  const mo = new MutationObserver(() => {
+    requestAnimationFrame(() => sync(false));
+  });
+  mo.observe(group, {
+    subtree: true,
+    attributes: true,
+    attributeFilter: ['class', 'aria-pressed', 'aria-selected', 'data-selected'],
+  });
+
+  const ro = new ResizeObserver(() => {
+    sync(!hasPlaced);
+  });
+  ro.observe(group);
+
+  const onPrefsOrTab = () => requestAnimationFrame(() => sync(false));
+  window.addEventListener('lumina:prefs-changed', onPrefsOrTab);
+
+  return () => {
+    mo.disconnect();
+    ro.disconnect();
+    window.removeEventListener('lumina:prefs-changed', onPrefsOrTab);
+  };
+}
+
+function mountGlidingNavHoverIndicator(nav: HTMLElement): () => void {
+  let indicator = nav.querySelector<HTMLElement>(':scope > .m3e-nav-indicator');
+  if (!indicator) {
+    indicator = document.createElement('span');
+    indicator.className = 'm3e-nav-indicator';
+    indicator.setAttribute('aria-hidden', 'true');
+    nav.prepend(indicator);
+  }
+
+  let visible = false;
+
+  const moveTo = (item: HTMLElement) => {
+    const target = item.matches('a, button') ? item : item.querySelector<HTMLElement>(':scope > button, :scope > a');
+    if (!target) return;
+    // Skip gliding hover highlight right on top of an already-active route pill
+    if (target.dataset.navActive === 'true') {
+      indicator!.style.opacity = '0';
+      visible = false;
+      return;
+    }
+    const navRect = nav.getBoundingClientRect();
+    const tRect = target.getBoundingClientRect();
+    if (tRect.width <= 0 || tRect.height <= 0) return;
+
+    const x = Math.round(tRect.left - navRect.left);
+    const y = Math.round(tRect.top - navRect.top);
+    const w = Math.round(tRect.width);
+    const h = Math.round(tRect.height);
+
+    if (!visible) {
+      indicator!.dataset.instant = 'true';
+    }
+    indicator!.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+    indicator!.style.width = `${w}px`;
+    indicator!.style.height = `${h}px`;
+    indicator!.style.opacity = '1';
+
+    if (!visible) {
+      void indicator!.offsetWidth;
+      delete indicator!.dataset.instant;
+      visible = true;
+    }
+  };
+
+  const hide = () => {
+    indicator!.style.opacity = '0';
+    visible = false;
+  };
+
+  const items = Array.from(nav.children).filter(
+    (el): el is HTMLElement => el instanceof HTMLElement && !el.classList.contains('m3e-nav-indicator')
+  );
+  const listeners: Array<() => void> = [];
+  for (const item of items) {
+    const onEnter = () => moveTo(item);
+    item.addEventListener('pointerenter', onEnter);
+    item.addEventListener('focusin', onEnter);
+    listeners.push(() => {
+      item.removeEventListener('pointerenter', onEnter);
+      item.removeEventListener('focusin', onEnter);
+    });
+  }
+  nav.addEventListener('pointerleave', hide);
+  nav.addEventListener('focusout', (e) => {
+    if (!nav.contains(e.relatedTarget as Node | null)) hide();
+  });
+
+  return () => {
+    listeners.forEach((off) => off());
+    nav.removeEventListener('pointerleave', hide);
+  };
+}
+
+export function initExpressiveButtonGroups(): void {
+  if (typeof document === 'undefined') return;
+  activeGroupCleanups.forEach((fn) => fn());
+  activeGroupCleanups = [];
+
+  document.querySelectorAll<HTMLElement>('.md3-segmented').forEach((group) => {
+    activeGroupCleanups.push(mountGlidingSelectionIndicator(group, 'm3e-seg-indicator'));
+  });
+
+  document.querySelectorAll<HTMLElement>('.m3e-chip-group').forEach((group) => {
+    activeGroupCleanups.push(mountGlidingSelectionIndicator(group, 'm3e-chip-indicator'));
+  });
+
+  document.querySelectorAll<HTMLElement>('.m3e-nav-group').forEach((nav) => {
+    activeGroupCleanups.push(mountGlidingNavHoverIndicator(nav));
   });
 }
 
@@ -932,6 +1147,7 @@ export function initLuminaRuntime(): void {
   lastColorKey = '';
   lastLangApplied = '';
   applyPrefs(prefs, false);
+  initExpressiveButtonGroups();
 
   if (!initialized) {
     initialized = true;
