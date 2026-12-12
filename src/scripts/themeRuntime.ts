@@ -94,10 +94,27 @@ export function applyLanguage(lang: LanguageCode): void {
   });
 }
 
+export function isMobileViewport(): boolean {
+  return typeof window !== 'undefined' && window.matchMedia('(max-width: 768px)').matches;
+}
+
+function getOrCreateRandomBgSeed(forceNew = false): number {
+  const win = window as unknown as { __SONETTO_BG_SEED__?: number };
+  if (forceNew || !win.__SONETTO_BG_SEED__) {
+    win.__SONETTO_BG_SEED__ = Date.now();
+  }
+  return win.__SONETTO_BG_SEED__;
+}
+
 export function resolveWallpaperUrl(wallpaperImage?: string): string {
   const fallback = wallpaperConfig.fullscreenImage;
   const raw = (wallpaperImage || '').trim();
   if (!raw) return fallback;
+  if (raw === '__random__') {
+    const base = isMobileViewport() ? wallpaperConfig.randomApi.mobile : wallpaperConfig.randomApi.pc;
+    const seed = getOrCreateRandomBgSeed(false);
+    return `${base}${base.includes('?') ? '&' : '?'}_t=${seed}`;
+  }
   if (raw === '__custom__') {
     try {
       const saved = localStorage.getItem(CUSTOM_BG_KEY);
@@ -134,13 +151,33 @@ export function applyPrefs(prefs: UserPrefs, persist = true): void {
   root.style.setProperty('--md-wallpaper-blur', `${blur}px`);
 
   const effectiveBgUrl = resolveWallpaperUrl(prefs.wallpaperImage);
-  const backdropEl = document.getElementById('global-wallpaper-backdrop');
-  if (backdropEl) {
-    backdropEl.style.backgroundImage = `url(${JSON.stringify(effectiveBgUrl)})`;
+  const backdropImgEl = document.getElementById('global-wallpaper-img') as HTMLImageElement | null;
+  if (backdropImgEl) {
+    if (!backdropImgEl.dataset.errBound) {
+      backdropImgEl.dataset.errBound = 'true';
+      backdropImgEl.addEventListener('error', () => {
+        if (backdropImgEl.getAttribute('src') !== wallpaperConfig.fullscreenImage) {
+          backdropImgEl.src = wallpaperConfig.fullscreenImage;
+        }
+      });
+    }
+    if (backdropImgEl.getAttribute('src') !== effectiveBgUrl) {
+      backdropImgEl.src = effectiveBgUrl;
+    }
   }
   const heroImgEl = document.getElementById('hero-banner-img') as HTMLImageElement | null;
-  if (heroImgEl && heroImgEl.getAttribute('src') !== effectiveBgUrl) {
-    heroImgEl.src = effectiveBgUrl;
+  if (heroImgEl) {
+    if (!heroImgEl.dataset.errBound) {
+      heroImgEl.dataset.errBound = 'true';
+      heroImgEl.addEventListener('error', () => {
+        if (heroImgEl.getAttribute('src') !== wallpaperConfig.bannerImage) {
+          heroImgEl.src = wallpaperConfig.bannerImage;
+        }
+      });
+    }
+    if (heroImgEl.getAttribute('src') !== effectiveBgUrl) {
+      heroImgEl.src = effectiveBgUrl;
+    }
   }
 
   const tokens = generateM3TokensFromHex(prefs.seedHex, isDark, prefs.variant, prefs.contrast);
@@ -202,6 +239,15 @@ export function setCustomWallpaperDataUrl(dataUrl: string): UserPrefs {
   return updatePrefs({ wallpaperImage: '__custom__', wallpaper: nextWallpaper });
 }
 
+export function enableRandomWallpaper(forceReroll = false): UserPrefs {
+  if (forceReroll) {
+    getOrCreateRandomBgSeed(true);
+  }
+  const current = loadPrefs();
+  const nextWallpaper: WallpaperMode = current.wallpaper === 'solid' ? 'translucent' : current.wallpaper;
+  return updatePrefs({ wallpaperImage: '__random__', wallpaper: nextWallpaper });
+}
+
 export function clearCustomWallpaper(): UserPrefs {
   try {
     localStorage.removeItem(CUSTOM_BG_KEY);
@@ -255,6 +301,13 @@ export function initLuminaRuntime(): void {
       }
     });
 
+    window.matchMedia('(max-width: 768px)').addEventListener('change', () => {
+      const latest = loadPrefs();
+      if (latest.wallpaperImage === '__random__') {
+        applyPrefs(latest, false);
+      }
+    });
+
     window.addEventListener('keydown', (e) => {
       const activeTag = (document.activeElement as HTMLElement | null)?.tagName;
       const inInput =
@@ -281,7 +334,9 @@ export function initLuminaRuntime(): void {
       applyPrefs,
       resolveWallpaperUrl,
       setCustomWallpaperDataUrl,
+      enableRandomWallpaper,
       clearCustomWallpaper,
+      isMobileViewport,
       presets: M3_SEED_PRESETS,
     };
   }

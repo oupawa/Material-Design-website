@@ -165,14 +165,24 @@ const ogImage = new URL(image, siteConfig.url);
       </defs>
     </svg>
 
-    <!-- Global Wallpaper Backdrop (for Fullscreen & Translucent modes) -->
-    <div
-      id="global-wallpaper-backdrop"
-      style={`background-image: url('${wallpaperConfig.fullscreenImage}');`}
-      aria-hidden="true"
-    />
+    <!-- Global Wallpaper Backdrop (for Fullscreen & Translucent modes, no-referrer safe for random image APIs) -->
+    <div id="global-wallpaper-backdrop" aria-hidden="true">
+      <img
+        id="global-wallpaper-img"
+        src={wallpaperConfig.fullscreenImage}
+        alt=""
+        referrerpolicy="no-referrer"
+        class="h-full w-full object-cover"
+      />
+    </div>
     <div id="global-wallpaper-scrim" aria-hidden="true" />
-    <script is:inline>
+    <script
+      is:inline
+      define:vars={{
+        randomPcUrl: wallpaperConfig.randomApi.pc,
+        randomMobileUrl: wallpaperConfig.randomApi.mobile,
+      }}
+    >
       (function restoreCustomWallpaperImmediate() {
         try {
           var prefsRaw = localStorage.getItem('lumina_m3e_prefs_v3');
@@ -180,10 +190,20 @@ const ogImage = new URL(image, siteConfig.url);
           var prefs = JSON.parse(prefsRaw);
           var img = prefs && typeof prefs.wallpaperImage === 'string' ? prefs.wallpaperImage.trim() : '';
           if (!img) return;
-          var resolved = img === '__custom__' ? localStorage.getItem('lumina_m3e_custom_bg_v1') || '' : img;
+          var resolved = '';
+          if (img === '__custom__') {
+            resolved = localStorage.getItem('lumina_m3e_custom_bg_v1') || '';
+          } else if (img === '__random__') {
+            var seed = window.__SONETTO_BG_SEED__ || Date.now();
+            window.__SONETTO_BG_SEED__ = seed;
+            var base = window.matchMedia('(max-width: 768px)').matches ? randomMobileUrl : randomPcUrl;
+            resolved = base + (base.indexOf('?') >= 0 ? '&' : '?') + '_t=' + seed;
+          } else {
+            resolved = img;
+          }
           if (!resolved || !/^(https?:\/\/|\/|data:image\/)/i.test(resolved)) return;
-          var bg = document.getElementById('global-wallpaper-backdrop');
-          if (bg) bg.style.backgroundImage = 'url(' + JSON.stringify(resolved) + ')';
+          var bgImg = document.getElementById('global-wallpaper-img');
+          if (bgImg) bgImg.setAttribute('src', resolved);
         } catch (e) {}
       })();
     </script>

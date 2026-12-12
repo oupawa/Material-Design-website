@@ -229,6 +229,27 @@ import { wallpaperConfig } from '../config';
             ))}
           </div>
 
+          <!-- Random Wallpaper API (PC: t.alcy.cc/pc · Mobile: t.alcy.cc/mp) -->
+          <div class="flex items-center gap-2">
+            <button
+              id="use-random-bg-btn"
+              type="button"
+              class="random-bg-btn md3-ripple flex flex-1 items-center justify-center gap-1.5 rounded-2xl border border-outline-variant/80 bg-surface-container-lowest px-3 py-2 text-xs font-bold text-on-surface cursor-pointer"
+            >
+              <Icon name="auto_awesome" size={15} class="text-primary" />
+              <span>随机壁纸 API（PC/移动端）</span>
+            </button>
+            <button
+              id="reroll-random-bg-btn"
+              type="button"
+              class="md3-btn md3-btn-tonal md3-ripple shrink-0 px-3 py-2 text-xs"
+              title="立即刷新一张新的随机壁纸"
+            >
+              <Icon name="restart_alt" size={15} />
+              <span>换一张</span>
+            </button>
+          </div>
+
           <!-- Custom Image URL Input -->
           <div class="flex gap-1.5">
             <input
@@ -467,6 +488,16 @@ import { wallpaperConfig } from '../config';
   .bg-preset-btn.active .bg-preset-check {
     display: inline-flex;
   }
+  .random-bg-btn {
+    transition: border-color 180ms var(--md-sys-motion-emphasized),
+                background-color 180ms var(--md-sys-motion-emphasized),
+                color 180ms var(--md-sys-motion-emphasized);
+  }
+  .random-bg-btn.active {
+    border-color: var(--md-sys-color-primary);
+    background-color: var(--md-sys-color-secondary-container);
+    color: var(--md-sys-color-on-secondary-container);
+  }
 </style>
 
 <script>
@@ -485,6 +516,8 @@ import { wallpaperConfig } from '../config';
     const bgUrlInput = document.getElementById('custom-bg-url-input') as HTMLInputElement | null;
     const applyBgUrlBtn = document.getElementById('apply-bg-url-btn');
     const bgFileInput = document.getElementById('custom-bg-file-input') as HTMLInputElement | null;
+    const useRandomBgBtn = document.getElementById('use-random-bg-btn');
+    const rerollRandomBgBtn = document.getElementById('reroll-random-bg-btn');
     const resetBgBtn = document.getElementById('reset-bg-btn');
     const bgStatusHint = document.getElementById('bg-status-hint');
     const bgDimSlider = document.getElementById('bg-dim-slider') as HTMLInputElement | null;
@@ -515,17 +548,25 @@ import { wallpaperConfig } from '../config';
       if (bgBlurLabel) bgBlurLabel.textContent = `${blurVal}px`;
 
       const currentBg = String(prefs.wallpaperImage || '');
+      const isRandom = currentBg === '__random__';
       let matchedPreset = false;
       document.querySelectorAll<HTMLElement>('.bg-preset-btn').forEach((btn) => {
         const isMatch = btn.dataset.bgUrl === currentBg;
         if (isMatch) matchedPreset = true;
         btn.classList.toggle('active', isMatch);
       });
+      useRandomBgBtn?.classList.toggle('active', isRandom);
+      useRandomBgBtn?.setAttribute('aria-pressed', isRandom ? 'true' : 'false');
       if (bgUrlInput && document.activeElement !== bgUrlInput) {
-        bgUrlInput.value = currentBg === '__custom__' || matchedPreset ? '' : currentBg;
+        bgUrlInput.value = isRandom || currentBg === '__custom__' || matchedPreset ? '' : currentBg;
       }
       if (bgStatusHint) {
-        if (currentBg === '__custom__') {
+        if (isRandom) {
+          const isMob = api.isMobileViewport?.() ?? window.matchMedia('(max-width: 768px)').matches;
+          bgStatusHint.textContent = isMob
+            ? '当前：随机壁纸 API（移动端 t.alcy.cc/mp）'
+            : '当前：随机壁纸 API（PC 端 t.alcy.cc/pc）';
+        } else if (currentBg === '__custom__') {
           bgStatusHint.textContent = '当前：本地自定义背景图';
         } else if (!matchedPreset && currentBg) {
           bgStatusHint.textContent = '当前：自定义外链背景图';
@@ -691,6 +732,14 @@ import { wallpaperConfig } from '../config';
 
     resetBgBtn?.addEventListener('click', () => {
       getApi()?.clearCustomWallpaper();
+    });
+
+    useRandomBgBtn?.addEventListener('click', () => {
+      getApi()?.enableRandomWallpaper(false);
+    });
+
+    rerollRandomBgBtn?.addEventListener('click', () => {
+      getApi()?.enableRandomWallpaper(true);
     });
 
     bgDimSlider?.addEventListener('input', () => {

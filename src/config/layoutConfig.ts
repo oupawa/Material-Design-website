@@ -23,6 +23,10 @@ export interface WallpaperConfig {
   fullscreenImage: string;
   overlayOpacity: number;
   presets: WallpaperPreset[];
+  randomApi: {
+    pc: string;
+    mobile: string;
+  };
 }
 
 export interface SidebarConfig {
@@ -57,6 +61,10 @@ export const wallpaperConfig: WallpaperConfig = {
     { id: 'm3', name: 'M3 质感', url: '/images/cover-m3.jpg' },
     { id: 'edge', name: '边缘光影', url: '/images/cover-edge.jpg' },
   ],
+  randomApi: {
+    pc: 'https://t.alcy.cc/pc',
+    mobile: 'https://t.alcy.cc/mp',
+  },
 };
 
 export const sidebarConfig: SidebarConfig = {
