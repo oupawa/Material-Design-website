@@ -1321,6 +1321,90 @@ async function handleRandomWallpaperRoute(request: Request, url: URL): Promise<R
   }
 }
 
+/**
+ * CORS-enabled raster image proxy strictly for client-side Monet wallpaper color extraction.
+ * Enforces public HTTPS SSRF checks on every redirect hop, raster image content-type only,
+ * and a 16 MB response cap.
+ */
+async function handleWallpaperProxyRoute(request: Request, url: URL): Promise<Response> {
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    return jsonResponse({ error: 'Method Not Allowed' }, 405);
+  }
+
+  const rawTarget = (url.searchParams.get('url') || '').trim();
+  if (!rawTarget || !isSafePublicHttpsUrl(rawTarget)) {
+    return jsonResponse({ error: 'Invalid or unsafe wallpaper URL' }, 400);
+  }
+
+  try {
+    let current = rawTarget;
+    let upstream: Response | null = null;
+
+    for (let hop = 0; hop < 4; hop++) {
+      if (!isSafePublicHttpsUrl(current)) {
+        return jsonResponse({ error: 'Blocked unsafe redirect target' }, 400);
+      }
+
+      const parsed = new URL(current);
+      const host = parsed.hostname.toLowerCase();
+      const headers: Record<string, string> = {
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+        Accept: 'image/avif,image/webp,image/apng,image/jpeg,image/png,image/*;q=0.8',
+      };
+      if (host === 'sl916.com' || host.endsWith('.sl916.com') || host === 'bluepoch.com' || host.endsWith('.bluepoch.com')) {
+        headers.Referer = 'https://re.bluepoch.com/';
+      }
+
+      const res = await fetch(parsed.toString(), {
+        method: request.method === 'HEAD' ? 'HEAD' : 'GET',
+        redirect: 'manual',
+        headers,
+      });
+
+      const loc = res.headers.get('location');
+      if (res.status >= 300 && res.status < 400 && loc) {
+        const nextUrl = toHttpsUrl(new URL(loc, current).toString());
+        if (!isSafePublicHttpsUrl(nextUrl)) {
+          return jsonResponse({ error: 'Blocked unsafe redirect target' }, 400);
+        }
+        current = nextUrl;
+        continue;
+      }
+
+      upstream = res;
+      break;
+    }
+
+    if (!upstream || !upstream.ok) {
+      return jsonResponse({ error: 'Upstream wallpaper fetch failed' }, 502);
+    }
+
+    const ct = (upstream.headers.get('content-type') || '').toLowerCase();
+    if (!ct.startsWith('image/') || ct.includes('svg')) {
+      return jsonResponse({ error: 'Upstream response is not a raster image' }, 415);
+    }
+
+    const contentLength = Number(upstream.headers.get('content-length') || '0');
+    if (Number.isFinite(contentLength) && contentLength > 16 * 1024 * 1024) {
+      return jsonResponse({ error: 'Wallpaper image too large' }, 413);
+    }
+
+    return new Response(request.method === 'HEAD' ? null : upstream.body, {
+      status: 200,
+      headers: {
+        'Content-Type': ct.split(';')[0] || 'image/jpeg',
+        'Access-Control-Allow-Origin': '*',
+        'Cache-Control': 'public, max-age=3600, s-maxage=86400',
+        'X-Content-Type-Options': 'nosniff',
+        'Content-Security-Policy': "default-src 'none'",
+      },
+    });
+  } catch {
+    return jsonResponse({ error: 'Wallpaper proxy error' }, 502);
+  }
+}
+
 /* ============================================================================
    Reverse: 1999 Official Wallpaper Sync API (re.bluepoch.com)
    ============================================================================ */
@@ -1532,6 +1616,11 @@ export default {
     // 3. Random Wallpaper Resolver (resolves exact CDN URL so user can lock current image)
     if (url.pathname === '/api/random-wallpaper' || url.pathname === '/api/random-wallpaper/') {
       return handleRandomWallpaperRoute(request, url);
+    }
+
+    // 3b. CORS Wallpaper Image Proxy for client-side Monet wallpaper color extraction
+    if (url.pathname === '/api/wallpaper-proxy' || url.pathname === '/api/wallpaper-proxy/') {
+      return handleWallpaperProxyRoute(request, url);
     }
 
     // 4. Reverse: 1999 Official Wallpaper Sync API (re.bluepoch.com)

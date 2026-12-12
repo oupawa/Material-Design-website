@@ -7,6 +7,7 @@ import {
   Variant,
   argbFromHex,
   hexFromArgb,
+  sourceColorFromImageBytes,
 } from '@materialx/material-color-utilities';
 
 export type M3SchemeVariant = 'tonalSpot' | 'fidelity' | 'expressive' | 'neutral';
@@ -224,4 +225,21 @@ export function applyM3TokensToRoot(tokens: Record<string, string>): void {
   for (const [key, value] of Object.entries(tokens)) {
     root.style.setProperty(key, value);
   }
+}
+
+/**
+ * Extracts a vivid, high-legibility luminous accent hex color directly from
+ * wallpaper RGBA pixel bytes using Google Material Color Utilities' official
+ * Monet QuantizerCelebi + Score pipeline (HCT perceptual space).
+ */
+export function extractWallpaperAccentHex(imageBytes: Uint8ClampedArray): string {
+  const sourceArgb = sourceColorFromImageBytes(imageBytes);
+  const hct = Hct.fromInt(sourceArgb);
+  // Keep pure grayscale wallpapers neutral while boosting atmospheric & colorful
+  // wallpapers into a vivid Tone 78 luminous accent that clearly reflects the
+  // wallpaper hue inside the frosted Resonance pill.
+  const boostedChroma =
+    hct.chroma < 6 ? Math.max(6, hct.chroma) : Math.max(58, Math.min(92, hct.chroma * 1.5));
+  const luminous = Hct.from(hct.hue, boostedChroma, 78);
+  return hexFromArgb(luminous.toInt());
 }

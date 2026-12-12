@@ -1,6 +1,7 @@
 import {
   M3_SEED_PRESETS,
   applyM3TokensToRoot,
+  extractWallpaperAccentHex,
   generateM3TokensFromHex,
   hueToSeedHex,
   type M3ContrastLevel,
@@ -298,6 +299,164 @@ function getOrCreateRandomBgSeed(forceNew = false): number {
   return win.__SONETTO_BG_SEED__;
 }
 
+const WALLPAPER_ACCENT_CACHE_KEY = 'sonetto_wallpaper_accent_map_v2';
+const wallpaperAccentMemoryCache = new Map<string, string>();
+let wallpaperAccentReqSeq = 0;
+
+function readSessionWallpaperAccent(url: string): string {
+  const mem = wallpaperAccentMemoryCache.get(url);
+  if (mem) return mem;
+  if (url.startsWith('data:')) return '';
+  try {
+    const raw = sessionStorage.getItem(WALLPAPER_ACCENT_CACHE_KEY);
+    if (!raw) return '';
+    const map = JSON.parse(raw) as Record<string, string>;
+    const hit = map && typeof map[url] === 'string' ? map[url] : '';
+    if (hit) {
+      wallpaperAccentMemoryCache.set(url, hit);
+      return hit;
+    }
+  } catch {}
+  return '';
+}
+
+function writeSessionWallpaperAccent(url: string, hex: string): void {
+  wallpaperAccentMemoryCache.set(url, hex);
+  if (url.startsWith('data:')) return;
+  try {
+    const raw = sessionStorage.getItem(WALLPAPER_ACCENT_CACHE_KEY);
+    const map = raw ? (JSON.parse(raw) as Record<string, string>) : {};
+    const keys = Object.keys(map);
+    if (keys.length >= 32) {
+      delete map[keys[0]];
+    }
+    map[url] = hex;
+    sessionStorage.setItem(WALLPAPER_ACCENT_CACHE_KEY, JSON.stringify(map));
+  } catch {}
+}
+
+function applyWallpaperAccentHex(hex: string | null, url: string): void {
+  if (typeof document === 'undefined') return;
+  const root = document.documentElement;
+  if (hex) {
+    root.style.setProperty('--md-wallpaper-accent', hex);
+    root.dataset.wallpaperAccent = hex;
+  } else {
+    root.style.removeProperty('--md-wallpaper-accent');
+    delete root.dataset.wallpaperAccent;
+  }
+  window.dispatchEvent(new CustomEvent('lumina:wallpaper-accent', { detail: { hex, url } }));
+}
+
+function sampleImageAccentFromSrc(src: string, useCors: boolean): Promise<string | null> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    if (useCors) {
+      img.crossOrigin = 'anonymous';
+    }
+    img.referrerPolicy = 'no-referrer';
+    img.decoding = 'async';
+
+    let settled = false;
+    const finish = (hex: string | null) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      resolve(hex);
+    };
+
+    const timer = window.setTimeout(() => finish(null), 9000);
+
+    img.onload = () => {
+      try {
+        const size = 64;
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        if (!ctx) {
+          finish(null);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, size, size);
+        const imageData = ctx.getImageData(0, 0, size, size);
+        const hex = extractWallpaperAccentHex(imageData.data);
+        finish(hex);
+      } catch {
+        // Canvas tainted by missing CORS headers or decode error
+        finish(null);
+      }
+    };
+
+    img.onerror = () => finish(null);
+    img.src = src;
+  });
+}
+
+const PROXY_FIRST_WALLPAPER_HOSTS = [
+  'sl916.com',
+  'bluepoch.com',
+  'alcy.cc',
+  'loliapi.com',
+  'likefirefly.com',
+];
+
+function shouldPreferWallpaperProxy(url: string): boolean {
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    return PROXY_FIRST_WALLPAPER_HOSTS.some((suffix) => host === suffix || host.endsWith(`.${suffix}`));
+  } catch {
+    return false;
+  }
+}
+
+export async function syncWallpaperAccentColor(url: string): Promise<string | null> {
+  if (typeof window === 'undefined' || !url) return null;
+
+  const cached = readSessionWallpaperAccent(url);
+  if (cached) {
+    applyWallpaperAccentHex(cached, url);
+    return cached;
+  }
+
+  const reqId = ++wallpaperAccentReqSeq;
+  const isLocalOrData =
+    url.startsWith('/') ||
+    url.startsWith('data:image/') ||
+    url.startsWith(window.location.origin);
+
+  let hex: string | null = null;
+  if (isLocalOrData) {
+    hex = await sampleImageAccentFromSrc(url, false);
+  } else if (/^https:\/\//i.test(url)) {
+    const proxyUrl = `/api/wallpaper-proxy?url=${encodeURIComponent(url)}`;
+    if (shouldPreferWallpaperProxy(url)) {
+      // Known non-CORS wallpaper CDNs (Reverse: 1999, Alcy, etc.) go straight to our
+      // edge-cached Cloudflare Worker CORS proxy to avoid noisy CORS errors & double fetches.
+      hex = await sampleImageAccentFromSrc(proxyUrl, true);
+      if (!hex && reqId === wallpaperAccentReqSeq) {
+        hex = await sampleImageAccentFromSrc(url, true);
+      }
+    } else {
+      // Unknown external hosts: try direct anonymous CORS first, fall back to Worker proxy.
+      hex = await sampleImageAccentFromSrc(url, true);
+      if (!hex && reqId === wallpaperAccentReqSeq) {
+        hex = await sampleImageAccentFromSrc(proxyUrl, true);
+      }
+    }
+  }
+
+  if (reqId !== wallpaperAccentReqSeq) return null;
+
+  if (hex) {
+    writeSessionWallpaperAccent(url, hex);
+    applyWallpaperAccentHex(hex, url);
+  } else {
+    applyWallpaperAccentHex(null, url);
+  }
+  return hex;
+}
+
 function setRenderedWallpaperElements(url: string): void {
   getRandomBgWindow().__SONETTO_ACTIVE_BG__ = url;
   const backdropImgEl = document.getElementById('global-wallpaper-img') as HTMLImageElement | null;
@@ -307,6 +466,7 @@ function setRenderedWallpaperElements(url: string): void {
       backdropImgEl.addEventListener('error', () => {
         if (backdropImgEl.getAttribute('src') !== wallpaperConfig.fullscreenImage) {
           backdropImgEl.src = wallpaperConfig.fullscreenImage;
+          void syncWallpaperAccentColor(wallpaperConfig.fullscreenImage);
         }
       });
     }
@@ -322,6 +482,7 @@ function setRenderedWallpaperElements(url: string): void {
       heroImgEl.addEventListener('error', () => {
         if (heroImgEl.getAttribute('src') !== wallpaperConfig.bannerImage) {
           heroImgEl.src = wallpaperConfig.bannerImage;
+          void syncWallpaperAccentColor(wallpaperConfig.bannerImage);
         }
       });
     }
@@ -329,6 +490,8 @@ function setRenderedWallpaperElements(url: string): void {
       heroImgEl.src = url;
     }
   }
+
+  void syncWallpaperAccentColor(url);
 }
 
 async function fetchConcreteRandomWallpaper(forceNew = false, sourceIdOverride?: string): Promise<string> {
@@ -922,6 +1085,7 @@ export function initLuminaRuntime(): void {
       applyPrefs,
       resolveWallpaperUrl,
       getCurrentWallpaperUrl,
+      syncWallpaperAccentColor,
       setCustomWallpaperDataUrl,
       resolveProfileBgUrl,
       setCustomProfileBgDataUrl,
