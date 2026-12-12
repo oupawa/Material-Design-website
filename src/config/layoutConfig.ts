@@ -58,11 +58,11 @@ export const announcementConfig: AnnouncementConfig = {
 export const wallpaperConfig: WallpaperConfig = {
   bannerImage: '/images/hero-banner.jpg',
   bannerTitle: 'Sonetto_Library',
-  bannerSubtitle: 'Tranquil Repose',
+  bannerSubtitle: 'Each moment, now night.',
   typewriterLines: [
+    'Each moment, now night.',
     'Tranquil Repose · May the peace be with us.',
-    'Google Material Design 3 Expressive · 2025 Color Spec',
-    '基于 Astro 5 静态生成 · Cloudflare 全球边缘网络驱动',
+    'Greetings! Today your shirt matches the color of your eyes very well.',
   ],
   fullscreenImage: '/images/hero-banner.jpg',
   overlayOpacity: 0.45,
