@@ -327,7 +327,11 @@ export function getCurrentWallpaperUrl(): string {
   return resolveWallpaperUrl(prefs.wallpaperImage);
 }
 
-export function applyPrefs(prefs: UserPrefs, persist = true): void {
+let lastColorKey = '';
+let lastTokens: Record<string, string> | null = null;
+let lastLangApplied = '';
+
+export function applyPrefs(prefs: UserPrefs, persist = true, options?: { silent?: boolean }): void {
   const root = document.documentElement;
   const isDark = resolveIsDark(prefs.mode);
 
@@ -375,14 +379,25 @@ export function applyPrefs(prefs: UserPrefs, persist = true): void {
     setRenderedWallpaperElements(resolveWallpaperUrl(prefs.wallpaperImage));
   }
 
-  const tokens = generateM3TokensFromHex(prefs.seedHex, isDark, prefs.variant, prefs.contrast);
-  applyM3TokensToRoot(tokens);
+  const colorKey = `${prefs.seedHex}|${isDark ? 1 : 0}|${prefs.variant}|${prefs.contrast}`;
+  let tokens = lastTokens;
+  if (colorKey !== lastColorKey || !tokens) {
+    tokens = generateM3TokensFromHex(prefs.seedHex, isDark, prefs.variant, prefs.contrast);
+    applyM3TokensToRoot(tokens);
+    lastColorKey = colorKey;
+    lastTokens = tokens;
+  }
 
   document.querySelectorAll<HTMLElement>('.post-feed').forEach((feed) => {
-    feed.dataset.layout = prefs.postLayout;
+    if (feed.dataset.layout !== prefs.postLayout) {
+      feed.dataset.layout = prefs.postLayout;
+    }
   });
 
-  applyLanguage(prefs.lang);
+  if (prefs.lang !== lastLangApplied) {
+    applyLanguage(prefs.lang);
+    lastLangApplied = prefs.lang;
+  }
 
   if (persist) {
     try {
@@ -405,7 +420,19 @@ export function applyPrefs(prefs: UserPrefs, persist = true): void {
     }
   }
 
-  window.dispatchEvent(new CustomEvent('lumina:prefs-changed', { detail: { prefs, isDark, tokens } }));
+  if (!options?.silent) {
+    window.dispatchEvent(new CustomEvent('lumina:prefs-changed', { detail: { prefs, isDark, tokens } }));
+  }
+}
+
+export function previewPrefs(partial: Partial<UserPrefs>): UserPrefs {
+  const current = loadPrefs();
+  const next: UserPrefs = { ...current, ...partial };
+  if (partial.hue !== undefined && partial.seedHex === undefined) {
+    next.seedHex = hueToSeedHex(partial.hue);
+  }
+  applyPrefs(next, false, { silent: true });
+  return next;
 }
 
 export function updatePrefs(partial: Partial<UserPrefs>): UserPrefs {
@@ -516,6 +543,8 @@ let initialized = false;
 
 export function initLuminaRuntime(): void {
   const prefs = loadPrefs();
+  lastColorKey = '';
+  lastLangApplied = '';
   applyPrefs(prefs, false);
 
   if (!initialized) {
@@ -557,6 +586,7 @@ export function initLuminaRuntime(): void {
     (window as unknown as Record<string, unknown>).__LUMINA__ = {
       loadPrefs,
       updatePrefs,
+      previewPrefs,
       resetPrefs,
       toggleQuickDarkMode,
       applyPrefs,

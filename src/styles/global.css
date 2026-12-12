@@ -1031,7 +1031,9 @@ html[data-immersive="true"] .layout-shell {
   align-items: center;
   width: 100%;
   height: 36px;
-  touch-action: pan-y;
+  cursor: pointer;
+  user-select: none;
+  touch-action: none;
 }
 
 .m3e-slider-input {
@@ -1043,6 +1045,7 @@ html[data-immersive="true"] .layout-shell {
   margin: 0;
   opacity: 0;
   cursor: pointer;
+  pointer-events: none;
   -webkit-appearance: none;
   appearance: none;
 }
@@ -1150,12 +1153,4 @@ html[data-immersive="true"] .layout-shell {
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--md-sys-color-primary) 28%, transparent);
 }
 
-/* M3 Expressive Squiggly Wave Animation (Android 16 Media Progress & Volume Bars) */
-@keyframes m3eWaveSlide {
-  from {
-    transform: translate3d(0, 0, 0);
-  }
-  to {
-    transform: translate3d(-24px, 0, 0);
-  }
-}
+/* Keep active/inactive track width instantaneous during dragging; only soften subtle color shifts */

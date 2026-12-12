@@ -670,6 +670,8 @@ import { wallpaperConfig } from '../config';
     const escHtml = (str: string): string =>
       str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
+    let lastApiMgrSignature = '';
+
     const renderApiManagerList = () => {
       const api = getApi();
       if (!api || !apiListEl) return;
@@ -684,6 +686,10 @@ import { wallpaperConfig } from '../config';
       }>;
       const activeSource = api.getActiveRandomWallpaperApi?.(prefs.wallpaperRandomSource);
       const isRandomActive = prefs.wallpaperImage === '__random__';
+
+      const sig = `${activeSource?.id || ''}|${isRandomActive ? 1 : 0}|${sources.map((s) => `${s.id}:${s.name}:${s.pc}:${s.mobile}`).join(';')}`;
+      if (sig === lastApiMgrSignature) return;
+      lastApiMgrSignature = sig;
 
       if (apiCountBadge) apiCountBadge.textContent = `${sources.length} 个源`;
       if (randomBgBtnLabel && activeSource) {
@@ -735,12 +741,117 @@ import { wallpaperConfig } from '../config';
     const syncM3Slider = (input: HTMLInputElement | null) => {
       if (!input) return;
       const wrapper = input.closest<HTMLElement>('[data-m3e-slider]');
-      if (!wrapper) return;
+      if (!wrapper || wrapper.classList.contains('is-dragging')) return;
       const min = Number(input.min || 0);
       const max = Number(input.max || 100);
       const val = Number(input.value || 0);
       const ratio = Math.max(0, Math.min(1, (val - min) / Math.max(1e-6, max - min)));
       wrapper.style.setProperty('--p', String(ratio));
+    };
+
+    /**
+     * Silky 120Hz continuous pointer-capture binding for M3 Expressive sliders:
+     * - Updates visual `--p` directly at 1:1 sub-pixel pointer precision (zero discrete step stutter)
+     * - Coalesces live visual preview into at most 1 rAF per frame with zero localStorage / DOM thrashing
+     * - Commits final value cleanly on release & still supports keyboard / programmatic `input` events
+     */
+    const bindSmoothM3Slider = (
+      input: HTMLInputElement | null,
+      onPreview: (value: number) => void,
+      onCommit: (value: number) => void
+    ) => {
+      if (!input) return;
+      const wrapper = input.closest<HTMLElement>('[data-m3e-slider]');
+      if (!wrapper) return;
+
+      const min = Number(input.min || 0);
+      const max = Number(input.max || 100);
+      const span = Math.max(1e-6, max - min);
+      let dragging = false;
+      let pendingVal: number | null = null;
+      let rafId = 0;
+      let lastAppliedVal = Number(input.value || min);
+
+      const flushPreview = () => {
+        rafId = 0;
+        if (pendingVal === null) return;
+        const val = pendingVal;
+        pendingVal = null;
+        if (val !== lastAppliedVal) {
+          lastAppliedVal = val;
+          onPreview(val);
+        }
+      };
+
+      const applyPointerX = (clientX: number) => {
+        const rect = wrapper.getBoundingClientRect();
+        if (rect.width <= 4) return;
+        const ratio = Math.max(0, Math.min(1, (clientX - rect.left - 2) / (rect.width - 4)));
+        wrapper.style.setProperty('--p', String(ratio));
+        const val = Math.round(min + ratio * span);
+        input.value = String(val);
+        pendingVal = val;
+        if (!rafId) {
+          rafId = requestAnimationFrame(flushPreview);
+        }
+      };
+
+      wrapper.addEventListener(
+        'pointerdown',
+        (e) => {
+          if (e.button !== 0 && e.pointerType === 'mouse') return;
+          e.preventDefault();
+          dragging = true;
+          lastAppliedVal = Number(input.value || min);
+          wrapper.classList.add('is-dragging');
+          try {
+            wrapper.setPointerCapture(e.pointerId);
+          } catch {}
+          applyPointerX(e.clientX);
+        },
+        { signal }
+      );
+
+      wrapper.addEventListener(
+        'pointermove',
+        (e) => {
+          if (!dragging) return;
+          applyPointerX(e.clientX);
+        },
+        { signal }
+      );
+
+      const finishDrag = () => {
+        if (!dragging) return;
+        dragging = false;
+        wrapper.classList.remove('is-dragging');
+        if (rafId) {
+          cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+        const finalVal = pendingVal !== null ? pendingVal : Number(input.value || min);
+        pendingVal = null;
+        input.value = String(finalVal);
+        const exactRatio = Math.max(0, Math.min(1, (finalVal - min) / span));
+        wrapper.style.setProperty('--p', String(exactRatio));
+        onCommit(finalVal);
+      };
+
+      wrapper.addEventListener('pointerup', finishDrag, { signal });
+      wrapper.addEventListener('pointercancel', finishDrag, { signal });
+
+      // Preserve native keyboard arrows & programmatic input events
+      input.addEventListener(
+        'input',
+        () => {
+          if (dragging) return;
+          const val = Number(input.value || min);
+          const ratio = Math.max(0, Math.min(1, (val - min) / span));
+          wrapper.style.setProperty('--p', String(ratio));
+          onCommit(val);
+        },
+        { signal }
+      );
     };
 
     const syncUI = () => {
@@ -896,17 +1007,30 @@ import { wallpaperConfig } from '../config';
       });
     });
 
-    hueSlider?.addEventListener('input', () => {
-      syncM3Slider(hueSlider);
-      const hue = Number(hueSlider.value);
-      getApi()?.updatePrefs({ hue, seedHex: undefined });
-    });
+    bindSmoothM3Slider(
+      hueSlider,
+      (hue) => {
+        const next = getApi()?.previewPrefs({ hue, seedHex: undefined });
+        if (hueLabel) hueLabel.textContent = `${hue}°`;
+        if (seedBadge && next?.seedHex) seedBadge.textContent = String(next.seedHex).toUpperCase();
+      },
+      (hue) => {
+        getApi()?.updatePrefs({ hue, seedHex: undefined });
+      }
+    );
 
-    rondSlider?.addEventListener('input', () => {
-      syncM3Slider(rondSlider);
-      const roundness = Number(rondSlider.value);
-      getApi()?.updatePrefs({ roundness });
-    });
+    bindSmoothM3Slider(
+      rondSlider,
+      (roundness) => {
+        const prefs = getApi()?.loadPrefs();
+        const effRond = prefs?.font === 'rounded' ? Math.max(85, roundness) : roundness;
+        document.documentElement.style.setProperty('--md-font-rond', String(effRond));
+        if (rondLabel) rondLabel.textContent = String(roundness);
+      },
+      (roundness) => {
+        getApi()?.updatePrefs({ roundness });
+      }
+    );
 
     // Background image presets, URL, local upload, dim & blur controls
     const compressImageToDataUrl = (file: File): Promise<string> =>
@@ -1064,39 +1188,86 @@ import { wallpaperConfig } from '../config';
       getApi()?.toggleLockCurrentWallpaper();
     });
 
-    bgDimSlider?.addEventListener('input', () => {
-      syncM3Slider(bgDimSlider);
-      getApi()?.updatePrefs({ wallpaperDim: Number(bgDimSlider.value) });
-    });
+    bindSmoothM3Slider(
+      bgDimSlider,
+      (dim) => {
+        document.documentElement.style.setProperty('--md-wallpaper-scrim', `${dim}%`);
+        if (bgDimLabel) bgDimLabel.textContent = `${dim}%`;
+      },
+      (wallpaperDim) => {
+        getApi()?.updatePrefs({ wallpaperDim });
+      }
+    );
 
-    bgBlurSlider?.addEventListener('input', () => {
-      syncM3Slider(bgBlurSlider);
-      getApi()?.updatePrefs({ wallpaperBlur: Number(bgBlurSlider.value) });
-    });
+    bindSmoothM3Slider(
+      bgBlurSlider,
+      (blur) => {
+        document.documentElement.style.setProperty('--md-wallpaper-blur', `${blur}px`);
+        if (bgBlurLabel) bgBlurLabel.textContent = `${blur}px`;
+      },
+      (wallpaperBlur) => {
+        getApi()?.updatePrefs({ wallpaperBlur });
+      }
+    );
 
-    bgPosXSlider?.addEventListener('input', () => {
-      syncM3Slider(bgPosXSlider);
-      getApi()?.updatePrefs({ wallpaperPosX: Number(bgPosXSlider.value) });
-    });
+    const previewFocalPos = (posX: number, posY: number) => {
+      document.documentElement.style.setProperty('--md-wallpaper-pos-x', `${posX}%`);
+      document.documentElement.style.setProperty('--md-wallpaper-pos-y', `${posY}%`);
+      if (bgPosXLabel) bgPosXLabel.textContent = `${posX}%`;
+      if (bgPosYLabel) bgPosYLabel.textContent = `${posY}%`;
+      if (bgPosDot) {
+        bgPosDot.style.left = `${posX}%`;
+        bgPosDot.style.top = `${posY}%`;
+      }
+      if (bgPosPill) bgPosPill.textContent = `X ${posX}% · Y ${posY}%`;
+      if (bgPosPreviewImg) bgPosPreviewImg.style.objectPosition = `${posX}% ${posY}%`;
+    };
 
-    bgPosYSlider?.addEventListener('input', () => {
-      syncM3Slider(bgPosYSlider);
-      getApi()?.updatePrefs({ wallpaperPosY: Number(bgPosYSlider.value) });
-    });
+    bindSmoothM3Slider(
+      bgPosXSlider,
+      (posX) => {
+        const posY = Number(bgPosYSlider?.value ?? 50);
+        previewFocalPos(posX, posY);
+      },
+      (wallpaperPosX) => {
+        getApi()?.updatePrefs({ wallpaperPosX });
+      }
+    );
+
+    bindSmoothM3Slider(
+      bgPosYSlider,
+      (posY) => {
+        const posX = Number(bgPosXSlider?.value ?? 50);
+        previewFocalPos(posX, posY);
+      },
+      (wallpaperPosY) => {
+        getApi()?.updatePrefs({ wallpaperPosY });
+      }
+    );
 
     resetBgPosBtn?.addEventListener('click', () => {
       getApi()?.updatePrefs({ wallpaperPosX: 50, wallpaperPosY: 50 });
     });
 
-    // Interactive pointer drag on focal preview pad (supports both mouse & mobile touch)
+    // Interactive pointer drag on focal preview pad (lightweight 120Hz preview, commit on release)
     if (bgPosPad) {
       let draggingPos = false;
+      let latestPosX = 50;
+      let latestPosY = 50;
       const updatePosFromPointer = (clientX: number, clientY: number) => {
         const rect = bgPosPad.getBoundingClientRect();
         if (rect.width <= 0 || rect.height <= 0) return;
-        const xPct = Math.round(Math.max(0, Math.min(100, ((clientX - rect.left) / rect.width) * 100)));
-        const yPct = Math.round(Math.max(0, Math.min(100, ((clientY - rect.top) / rect.height) * 100)));
-        getApi()?.updatePrefs({ wallpaperPosX: xPct, wallpaperPosY: yPct });
+        latestPosX = Math.round(Math.max(0, Math.min(100, ((clientX - rect.left) / rect.width) * 100)));
+        latestPosY = Math.round(Math.max(0, Math.min(100, ((clientY - rect.top) / rect.height) * 100)));
+        previewFocalPos(latestPosX, latestPosY);
+        if (bgPosXSlider) {
+          bgPosXSlider.value = String(latestPosX);
+          syncM3Slider(bgPosXSlider);
+        }
+        if (bgPosYSlider) {
+          bgPosYSlider.value = String(latestPosY);
+          syncM3Slider(bgPosYSlider);
+        }
       };
       bgPosPad.addEventListener('pointerdown', (e) => {
         draggingPos = true;
@@ -1110,7 +1281,9 @@ import { wallpaperConfig } from '../config';
         updatePosFromPointer(e.clientX, e.clientY);
       });
       const stopDrag = () => {
+        if (!draggingPos) return;
         draggingPos = false;
+        getApi()?.updatePrefs({ wallpaperPosX: latestPosX, wallpaperPosY: latestPosY });
       };
       bgPosPad.addEventListener('pointerup', stopDrag);
       bgPosPad.addEventListener('pointercancel', stopDrag);

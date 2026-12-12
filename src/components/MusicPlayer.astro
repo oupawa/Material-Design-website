@@ -71,7 +71,7 @@ const initialLabel =
         </div>
       </div>
 
-      <!-- M3 Expressive Wavy Media Progress Bar + Time (Android 16 Squiggle Style) -->
+      <!-- M3 Expressive Wavy Media Progress Bar + Time (Android 16 Smooth Amplitude-Morphing Squiggle) -->
       <div class="px-4 pb-2">
         <div
           id="music-progress-track"
@@ -86,23 +86,16 @@ const initialLabel =
           class="m3e-wavy-bar relative flex h-6 w-full cursor-pointer items-center select-none touch-none"
         >
           <div class="m3e-wavy-active">
-            <div class="m3e-wavy-svg-wrap">
-              <svg class="h-[14px] w-full" aria-hidden="true">
-                <defs>
-                  <pattern id="m3e-wave-pat-progress" width="24" height="14" patternUnits="userSpaceOnUse">
-                    <path
-                      d="M -12 10.6 C -7.5 10.6, -4.5 3.4, 0 3.4 C 4.5 3.4, 7.5 10.6, 12 10.6 C 16.5 10.6, 19.5 3.4, 24 3.4 C 28.5 3.4, 31.5 10.6, 36 10.6"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="2.8"
-                      stroke-linecap="round"
-                    />
-                  </pattern>
-                </defs>
-                <rect width="100%" height="14" fill="url(#m3e-wave-pat-progress)" />
-              </svg>
-            </div>
-            <div class="m3e-wavy-flat" />
+            <svg class="m3e-wavy-svg" aria-hidden="true">
+              <path
+                id="music-progress-wave-path"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2.9"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
           </div>
           <div class="m3e-wavy-handle" />
           <div class="m3e-wavy-inactive">
@@ -155,7 +148,7 @@ const initialLabel =
         </button>
       </div>
 
-      <!-- M3 Expressive Wavy Volume Slider Row (Android 16 Squiggle Style) -->
+      <!-- M3 Expressive Wavy Volume Slider Row (Android 16 Smooth Amplitude-Morphing Squiggle) -->
       <div class="flex items-center gap-2.5 px-4 pb-3">
         <span class="text-[11px] font-semibold text-on-surface-variant">音量</span>
         <div
@@ -163,7 +156,7 @@ const initialLabel =
           data-wavy="true"
           data-flowing="false"
           style={`--p: ${musicConfig.defaultVolume};`}
-          class="m3e-wavy-bar relative flex h-6 flex-1 items-center"
+          class="m3e-wavy-bar relative flex h-6 flex-1 cursor-pointer items-center select-none touch-none"
         >
           <input
             id="music-volume-slider"
@@ -175,23 +168,16 @@ const initialLabel =
             class="m3e-wavy-range-input"
           />
           <div class="m3e-wavy-active">
-            <div class="m3e-wavy-svg-wrap">
-              <svg class="h-[14px] w-full" aria-hidden="true">
-                <defs>
-                  <pattern id="m3e-wave-pat-volume" width="24" height="14" patternUnits="userSpaceOnUse">
-                    <path
-                      d="M -12 10.6 C -7.5 10.6, -4.5 3.4, 0 3.4 C 4.5 3.4, 7.5 10.6, 12 10.6 C 16.5 10.6, 19.5 3.4, 24 3.4 C 28.5 3.4, 31.5 10.6, 36 10.6"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="2.8"
-                      stroke-linecap="round"
-                    />
-                  </pattern>
-                </defs>
-                <rect width="100%" height="14" fill="url(#m3e-wave-pat-volume)" />
-              </svg>
-            </div>
-            <div class="m3e-wavy-flat" />
+            <svg class="m3e-wavy-svg" aria-hidden="true">
+              <path
+                id="music-volume-wave-path"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2.9"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
           </div>
           <div class="m3e-wavy-handle" />
           <div class="m3e-wavy-inactive">
@@ -503,9 +489,182 @@ const initialLabel =
     const curEl = document.getElementById('music-time-cur');
     const durEl = document.getElementById('music-time-dur');
     const trackBar = document.getElementById('music-progress-track');
+    const progressWavePath = document.getElementById('music-progress-wave-path') as SVGPathElement | null;
+    const volumeWavePath = document.getElementById('music-volume-wave-path') as SVGPathElement | null;
     const filterInput = document.getElementById('music-playlist-filter') as HTMLInputElement | null;
     const countBadge = document.getElementById('music-count-badge');
     const rowsContainer = document.getElementById('music-playlist-rows');
+
+    const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+    /**
+     * Authentic Android 16 SquigglyProgress engine:
+     * Smoothly eases wave amplitude (0 <-> maxAmp) and phase velocity (0 <-> flowSpeed)
+     * with continuous phase memory — zero horizontal jump and zero abrupt opacity pop
+     * when toggling Play / Pause or Mute / Unmute.
+     */
+    interface WavyBarState {
+      bar: HTMLElement | null;
+      activeEl: HTMLElement | null;
+      pathEl: SVGPathElement | null;
+      wavelength: number;
+      maxAmp: number;
+      flowSpeed: number;
+      amp: number;
+      targetAmp: number;
+      speed: number;
+      targetSpeed: number;
+      phase: number;
+      lastD: string;
+    }
+
+    const createWaveState = (
+      bar: HTMLElement | null,
+      pathEl: SVGPathElement | null,
+      maxAmp: number,
+      flowSpeed: number,
+      initialAmp: number
+    ): WavyBarState => ({
+      bar,
+      activeEl: bar?.querySelector<HTMLElement>('.m3e-wavy-active') || null,
+      pathEl,
+      wavelength: 24,
+      maxAmp,
+      flowSpeed,
+      amp: initialAmp,
+      targetAmp: initialAmp,
+      speed: 0,
+      targetSpeed: 0,
+      phase: 0,
+      lastD: '',
+    });
+
+    const renderWavePath = (st: WavyBarState) => {
+      if (!st.activeEl || !st.pathEl) return;
+      const w = st.activeEl.clientWidth;
+      if (w < 3) {
+        if (st.lastD !== '') {
+          st.lastD = '';
+          st.pathEl.setAttribute('d', '');
+        }
+        return;
+      }
+      const cy = 8;
+      const startX = 1.5;
+      const endX = Math.max(startX, w - 1.5);
+      let d = '';
+      if (st.amp < 0.04) {
+        d = `M ${startX.toFixed(1)} ${cy} L ${endX.toFixed(1)} ${cy}`;
+      } else {
+        const step = 2.5;
+        const twoPiOverLambda = (Math.PI * 2) / st.wavelength;
+        const parts: string[] = [];
+        for (let x = startX; x < endX; x += step) {
+          const tl = Math.min(1, (x - startX) / 5);
+          const tr = Math.min(1, (endX - x) / 10);
+          const env = tl * tl * (3 - 2 * tl) * (tr * tr * (3 - 2 * tr));
+          const y = cy + st.amp * env * Math.sin(x * twoPiOverLambda - st.phase);
+          parts.push(`${parts.length === 0 ? 'M' : 'L'}${x.toFixed(1)} ${y.toFixed(2)}`);
+        }
+        parts.push(`L${endX.toFixed(1)} ${cy}`);
+        d = parts.join(' ');
+      }
+      if (d !== st.lastD) {
+        st.lastD = d;
+        st.pathEl.setAttribute('d', d);
+      }
+    };
+
+    const progressWave = createWaveState(trackBar, progressWavePath, 3.5, 20, 0);
+    const volumeWave = createWaveState(
+      volumeWrap,
+      volumeWavePath,
+      3.1,
+      14,
+      (cfg.defaultVolume ?? 0.65) > 0 ? 3.1 : 0
+    );
+
+    let draggingTrack = false;
+    let draggingVol = false;
+    let waveRafId = 0;
+    let waveLastTs = 0;
+
+    const needsWaveLoop = (): boolean => {
+      if (!isOpen) return false;
+      const activeProgress =
+        isPlaying ||
+        Math.abs(progressWave.amp - progressWave.targetAmp) > 0.015 ||
+        Math.abs(progressWave.speed - progressWave.targetSpeed) > 0.08;
+      const activeVolume =
+        Math.abs(volumeWave.amp - volumeWave.targetAmp) > 0.015 ||
+        Math.abs(volumeWave.speed - volumeWave.targetSpeed) > 0.08 ||
+        volumeWave.targetSpeed > 0;
+      return activeProgress || activeVolume;
+    };
+
+    const stepWave = (st: WavyBarState, dt: number) => {
+      const ampK = st.targetAmp > st.amp ? 5.8 : 5.2;
+      const speedK = st.targetSpeed > st.speed ? 5.2 : 4.2;
+      st.amp += (st.targetAmp - st.amp) * (1 - Math.exp(-dt * ampK));
+      st.speed += (st.targetSpeed - st.speed) * (1 - Math.exp(-dt * speedK));
+      if (Math.abs(st.amp - st.targetAmp) < 0.01) st.amp = st.targetAmp;
+      if (Math.abs(st.speed - st.targetSpeed) < 0.04) st.speed = st.targetSpeed;
+      if (st.speed > 0.02) {
+        st.phase = (st.phase + st.speed * dt * ((Math.PI * 2) / st.wavelength)) % (Math.PI * 2);
+      }
+      renderWavePath(st);
+    };
+
+    const runWaveFrame = (ts: number) => {
+      waveRafId = 0;
+      const dt = waveLastTs ? Math.min(0.05, Math.max(0.001, (ts - waveLastTs) / 1000)) : 1 / 60;
+      waveLastTs = ts;
+
+      // 60fps smooth progress interpolation while playing (avoids 250ms HTMLAudio timeupdate stepping)
+      if (isPlaying && !draggingTrack && trackBar && Number.isFinite(audio.duration) && audio.duration > 0) {
+        const liveRatio = Math.max(0, Math.min(1, (audio.currentTime || 0) / audio.duration));
+        trackBar.style.setProperty('--p', String(liveRatio));
+      }
+
+      stepWave(progressWave, dt);
+      stepWave(volumeWave, dt);
+
+      if (needsWaveLoop()) {
+        waveRafId = requestAnimationFrame(runWaveFrame);
+      } else {
+        waveLastTs = 0;
+      }
+    };
+
+    const ensureWaveLoop = () => {
+      renderWavePath(progressWave);
+      renderWavePath(volumeWave);
+      if (!waveRafId && needsWaveLoop()) {
+        waveLastTs = 0;
+        waveRafId = requestAnimationFrame(runWaveFrame);
+      }
+    };
+
+    const syncWaveTargets = (progressRatio: number, volRatio: number) => {
+      const reduced = prefersReducedMotion.matches;
+      const progWavy = isPlaying && progressRatio > 0.008;
+      progressWave.targetAmp = progWavy ? progressWave.maxAmp : 0;
+      progressWave.targetSpeed = progWavy && !reduced ? progressWave.flowSpeed : 0;
+
+      const volHasSound = !isMuted && volRatio > 0.005;
+      volumeWave.targetAmp = volHasSound ? volumeWave.maxAmp : 0;
+      volumeWave.targetSpeed = volHasSound && isPlaying && !reduced ? volumeWave.flowSpeed : 0;
+
+      if (trackBar) {
+        trackBar.dataset.wavy = progWavy ? 'true' : 'false';
+        trackBar.dataset.flowing = progWavy && !reduced ? 'true' : 'false';
+      }
+      if (volumeWrap) {
+        volumeWrap.dataset.wavy = volHasSound ? 'true' : 'false';
+        volumeWrap.dataset.flowing = volHasSound && isPlaying && !reduced ? 'true' : 'false';
+      }
+      ensureWaveLoop();
+    };
 
     const VOL_KEY = 'sonetto_music_volume_v1';
     const audio = new Audio();
@@ -558,6 +717,13 @@ const initialLabel =
       document.documentElement.dataset.musicOpen = isOpen ? 'true' : 'false';
       window.dispatchEvent(new CustomEvent('lumina:music-open-changed'));
       syncMiniLyricVisibility();
+      if (isOpen) {
+        requestAnimationFrame(() => ensureWaveLoop());
+      } else if (waveRafId) {
+        cancelAnimationFrame(waveRafId);
+        waveRafId = 0;
+        waveLastTs = 0;
+      }
     };
 
     const syncMiniLyricVisibility = () => {
@@ -639,12 +805,10 @@ const initialLabel =
       const cur = audio.currentTime || 0;
       const dur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : t.duration || 0;
       const progressRatio = dur > 0 ? Math.max(0, Math.min(1, cur / dur)) : 0;
-      if (curEl) curEl.textContent = formatSec(cur);
+      if (curEl && !draggingTrack) curEl.textContent = formatSec(cur);
       if (durEl) durEl.textContent = dur > 0 ? formatSec(dur) : '--:--';
-      if (trackBar) {
+      if (trackBar && !draggingTrack) {
         trackBar.style.setProperty('--p', String(progressRatio));
-        trackBar.dataset.wavy = isPlaying && progressRatio > 0.01 ? 'true' : 'false';
-        trackBar.dataset.flowing = isPlaying ? 'true' : 'false';
         trackBar.setAttribute('aria-valuenow', String(Math.round(progressRatio * 100)));
       }
 
@@ -661,15 +825,17 @@ const initialLabel =
 
       const volRatio = isMuted ? 0 : Math.max(0, Math.min(1, audio.volume));
       const volPct = Math.round(volRatio * 100);
-      if (volumeSlider) {
-        volumeSlider.value = String(volPct);
+      if (!draggingVol) {
+        if (volumeSlider) {
+          volumeSlider.value = String(volPct);
+        }
+        if (volumeWrap) {
+          volumeWrap.style.setProperty('--p', String(volRatio));
+        }
+        if (volumeLabel) volumeLabel.textContent = `${volPct}%`;
       }
-      if (volumeWrap) {
-        volumeWrap.style.setProperty('--p', String(volRatio));
-        volumeWrap.dataset.wavy = volPct > 0 ? 'true' : 'false';
-        volumeWrap.dataset.flowing = isPlaying && volPct > 0 ? 'true' : 'false';
-      }
-      if (volumeLabel) volumeLabel.textContent = `${volPct}%`;
+
+      syncWaveTargets(progressRatio, volRatio);
 
       if (modeBtn) {
         modeBtn.querySelector('.mode-repeat')?.classList.toggle('hidden', isShuffle);
@@ -860,54 +1026,121 @@ const initialLabel =
       updateUI();
     });
 
-    volumeSlider?.addEventListener('input', () => {
-      const vol = Math.max(0, Math.min(1, Number(volumeSlider.value) / 100));
-      audio.volume = vol;
-      if (vol > 0) {
-        lastNonZeroVolume = vol;
+    const applyVolumeRatio = (vol: number, persistVol: boolean) => {
+      const clamped = Math.max(0, Math.min(1, vol));
+      audio.volume = clamped;
+      if (clamped > 0.005) {
+        lastNonZeroVolume = clamped;
         isMuted = false;
         audio.muted = false;
       } else {
         isMuted = true;
         audio.muted = true;
       }
-      try {
-        localStorage.setItem(VOL_KEY, String(vol));
-      } catch {}
-      updateUI();
+      const volPct = Math.round(clamped * 100);
+      if (volumeWrap) volumeWrap.style.setProperty('--p', String(clamped));
+      if (volumeSlider) volumeSlider.value = String(volPct);
+      if (volumeLabel) volumeLabel.textContent = `${volPct}%`;
+      muteBtn?.querySelector('.vol-on')?.classList.toggle('hidden', isMuted || clamped <= 0.005);
+      muteBtn?.querySelector('.vol-off')?.classList.toggle('hidden', !(isMuted || clamped <= 0.005));
+
+      const dur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : 0;
+      const progressRatio = dur > 0 ? Math.max(0, Math.min(1, (audio.currentTime || 0) / dur)) : 0;
+      syncWaveTargets(progressRatio, clamped);
+
+      if (persistVol) {
+        try {
+          localStorage.setItem(VOL_KEY, String(clamped));
+        } catch {}
+      }
+    };
+
+    // Keyboard & programmatic input sync on hidden native volume range
+    volumeSlider?.addEventListener('input', () => {
+      if (draggingVol) return;
+      applyVolumeRatio(Number(volumeSlider.value) / 100, true);
     });
+
+    // Silky continuous 1:1 pointer-capture drag on wavy volume bar (zero step stutter)
+    if (volumeWrap) {
+      let lastVol = audio.volume;
+      const updateVolFromClientX = (clientX: number, persistVol: boolean) => {
+        const rect = volumeWrap.getBoundingClientRect();
+        if (rect.width <= 4) return;
+        const ratio = Math.max(0, Math.min(1, (clientX - rect.left - 2) / (rect.width - 4)));
+        lastVol = ratio;
+        applyVolumeRatio(ratio, persistVol);
+      };
+      volumeWrap.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0 && e.pointerType === 'mouse') return;
+        e.preventDefault();
+        draggingVol = true;
+        volumeWrap.classList.add('is-dragging');
+        try {
+          volumeWrap.setPointerCapture(e.pointerId);
+        } catch {}
+        updateVolFromClientX(e.clientX, false);
+      });
+      volumeWrap.addEventListener('pointermove', (e) => {
+        if (!draggingVol) return;
+        updateVolFromClientX(e.clientX, false);
+      });
+      const endVolDrag = () => {
+        if (!draggingVol) return;
+        draggingVol = false;
+        volumeWrap.classList.remove('is-dragging');
+        applyVolumeRatio(lastVol, true);
+      };
+      volumeWrap.addEventListener('pointerup', endVolDrag);
+      volumeWrap.addEventListener('pointercancel', endVolDrag);
+    }
 
     modeBtn?.addEventListener('click', () => {
       isShuffle = !isShuffle;
       updateUI();
     });
 
-    // Smooth click + pointer drag scrubbing on wavy progress bar
+    // Silky 1:1 pointer drag scrubbing on wavy progress bar (commits audio seek cleanly)
     if (trackBar) {
-      let draggingTrack = false;
-      const seekFromClientX = (clientX: number) => {
-        if (!Number.isFinite(audio.duration) || audio.duration <= 0) return;
+      let pendingSeekRatio: number | null = null;
+      const previewSeekFromClientX = (clientX: number, commitAudio: boolean) => {
         const rect = trackBar.getBoundingClientRect();
-        if (rect.width <= 0) return;
-        const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-        audio.currentTime = ratio * audio.duration;
-        updateUI();
+        if (rect.width <= 4) return;
+        const ratio = Math.max(0, Math.min(1, (clientX - rect.left - 2) / (rect.width - 4)));
+        pendingSeekRatio = ratio;
+        trackBar.style.setProperty('--p', String(ratio));
+        trackBar.setAttribute('aria-valuenow', String(Math.round(ratio * 100)));
+        if (Number.isFinite(audio.duration) && audio.duration > 0) {
+          if (curEl) curEl.textContent = formatSec(ratio * audio.duration);
+          if (commitAudio) {
+            audio.currentTime = ratio * audio.duration;
+          }
+        }
+        renderWavePath(progressWave);
       };
       trackBar.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0 && e.pointerType === 'mouse') return;
+        e.preventDefault();
         draggingTrack = true;
         trackBar.classList.add('is-dragging');
         try {
           trackBar.setPointerCapture(e.pointerId);
         } catch {}
-        seekFromClientX(e.clientX);
+        previewSeekFromClientX(e.clientX, true);
       });
       trackBar.addEventListener('pointermove', (e) => {
         if (!draggingTrack) return;
-        seekFromClientX(e.clientX);
+        previewSeekFromClientX(e.clientX, false);
       });
       const endTrackDrag = () => {
+        if (!draggingTrack) return;
         draggingTrack = false;
         trackBar.classList.remove('is-dragging');
+        if (pendingSeekRatio !== null && Number.isFinite(audio.duration) && audio.duration > 0) {
+          audio.currentTime = pendingSeekRatio * audio.duration;
+        }
+        pendingSeekRatio = null;
+        updateUI();
       };
       trackBar.addEventListener('pointerup', endTrackDrag);
       trackBar.addEventListener('pointercancel', endTrackDrag);
@@ -1088,7 +1321,7 @@ const initialLabel =
 
   /* ==========================================================================
      Android 16 Material Design 3 Expressive Wavy Media Sliders (Progress & Vol)
-     Squiggly sine-wave active track + gap + vertical pill handle + thin right track
+     Smooth amplitude-morphing SVG sine wave + vertical pill handle + thin right track
      ========================================================================== */
   .m3e-wavy-bar {
     --p: 0;
@@ -1103,6 +1336,7 @@ const initialLabel =
     margin: 0;
     opacity: 0;
     cursor: pointer;
+    pointer-events: none;
     -webkit-appearance: none;
     appearance: none;
   }
@@ -1111,50 +1345,17 @@ const initialLabel =
     position: absolute;
     left: 0;
     top: 50%;
-    height: 14px;
+    height: 16px;
     width: max(0px, calc(var(--cx) - 6px));
     transform: translateY(-50%);
-    overflow: hidden;
+    overflow: visible;
     color: var(--md-sys-color-primary);
   }
-  .m3e-wavy-svg-wrap {
-    position: absolute;
-    left: 0;
-    top: 0;
-    width: calc(100% + 24px);
-    height: 14px;
-    opacity: 0;
-    transition: opacity 220ms var(--md-sys-motion-emphasized);
-    will-change: transform, opacity;
-  }
-  .m3e-wavy-bar[data-wavy="true"] .m3e-wavy-svg-wrap {
-    opacity: 1;
-  }
-  @keyframes m3eLocalWaveSlide {
-    from {
-      transform: translate3d(0, 0, 0);
-    }
-    to {
-      transform: translate3d(-24px, 0, 0);
-    }
-  }
-  .m3e-wavy-bar[data-wavy="true"][data-flowing="true"] .m3e-wavy-svg-wrap {
-    animation: m3eLocalWaveSlide 1.35s linear infinite;
-  }
-  .m3e-wavy-flat {
-    position: absolute;
-    left: 0;
-    right: 0;
-    top: 50%;
-    height: 3px;
-    border-radius: 9999px;
-    transform: translateY(-50%);
-    background-color: var(--md-sys-color-primary);
-    opacity: 1;
-    transition: opacity 220ms var(--md-sys-motion-emphasized);
-  }
-  .m3e-wavy-bar[data-wavy="true"] .m3e-wavy-flat {
-    opacity: 0;
+  .m3e-wavy-svg {
+    display: block;
+    width: 100%;
+    height: 16px;
+    overflow: visible;
   }
   .m3e-wavy-handle {
     pointer-events: none;
@@ -1204,10 +1405,5 @@ const initialLabel =
     transform: translateY(-50%);
     background-color: var(--md-sys-color-primary);
     opacity: clamp(0, calc((0.96 - var(--p)) * 30), 0.85);
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .m3e-wavy-bar[data-wavy="true"][data-flowing="true"] .m3e-wavy-svg-wrap {
-      animation: none;
-    }
   }
 </style>
