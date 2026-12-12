@@ -66,6 +66,35 @@ const ogImage = new URL(image, siteConfig.url);
       rel="stylesheet"
     />
 
+    <!-- Prevent Astro ClientRouter's scrollend history.replaceState spam from
+         triggering mobile browsers' top loading progress bar on every swipe -->
+    <script is:inline>
+      (function guardMobileScrollReplaceState() {
+        if (window.__SONETTO_HISTORY_GUARD__) return;
+        window.__SONETTO_HISTORY_GUARD__ = true;
+        var origReplace = history.replaceState.bind(history);
+        var navigating = false;
+        document.addEventListener('astro:before-preparation', function () { navigating = true; });
+        document.addEventListener('astro:page-load', function () { navigating = false; });
+        window.addEventListener('popstate', function () { navigating = true; }, true);
+        history.replaceState = function (state, unused, url) {
+          var isScrollOnlySameEntry =
+            !navigating &&
+            (url === undefined || url === null || url === '') &&
+            state &&
+            typeof state === 'object' &&
+            history.state &&
+            typeof history.state === 'object' &&
+            state.index === history.state.index &&
+            ('scrollX' in state || 'scrollY' in state);
+          if (isScrollOnlySameEntry) {
+            return;
+          }
+          return origReplace(state, unused, url);
+        };
+      })();
+    </script>
+
     <ClientRouter />
 
     <!-- Anti-FOUC synchronous Material 3 Expressive (2025 Spec) token restorer -->

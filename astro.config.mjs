@@ -10,6 +10,9 @@ export default defineConfig({
   site: siteConfig.url,
   output: 'static',
   trailingSlash: 'ignore',
+  prefetch: {
+    prefetchAll: false,
+  },
   integrations: [
     mdx(),
     sitemap(),
