@@ -1018,13 +1018,89 @@ html[data-immersive="true"] .layout-shell {
   animation: md3FadeIn 320ms var(--md-sys-motion-decelerate) both;
 }
 
-/* M3 Expressive Range Sliders (exact pixel radii 13px ↔ 8px, zero overshoot) */
-input[type="range"].md3-hue-slider {
+/* ============================================================================
+   Authentic Material Design 3 Expressive Sliders (Android 16 / 2025 Spec)
+   Thick split track (16px) + 6px clean gaps + tall vertical pill handle (4x34px)
+   + end stop indicator dot. Driven by --p (0..1).
+   ============================================================================ */
+.m3e-slider {
+  --p: 0.5;
+  --cx: calc(2px + var(--p) * (100% - 4px));
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 36px;
+  touch-action: pan-y;
+}
+
+.m3e-slider-input {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
   -webkit-appearance: none;
   appearance: none;
+}
+
+.m3e-slider-visual {
+  pointer-events: none;
+  position: relative;
   width: 100%;
+  height: 36px;
+}
+
+.m3e-slider-active {
+  position: absolute;
+  left: 0;
+  top: 50%;
   height: 16px;
-  border-radius: 8px;
+  width: max(0px, calc(var(--cx) - 8px));
+  transform: translateY(-50%);
+  border-radius: 8px 3px 3px 8px;
+  background-color: var(--md-sys-color-primary);
+  opacity: clamp(0, calc(var(--p) * 32), 1);
+  transition: background-color 200ms var(--md-sys-motion-emphasized);
+}
+
+.m3e-slider-inactive {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  height: 16px;
+  width: max(0px, calc(100% - var(--cx) - 8px));
+  transform: translateY(-50%);
+  border-radius: 3px 8px 8px 3px;
+  background-color: var(--md-sys-color-secondary-container);
+  opacity: clamp(0, calc((1 - var(--p)) * 32), 1);
+  overflow: hidden;
+  transition: background-color 200ms var(--md-sys-motion-emphasized);
+}
+
+.m3e-slider-stop-dot {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  width: 4px;
+  height: 4px;
+  border-radius: 9999px;
+  transform: translateY(-50%);
+  background-color: var(--md-sys-color-primary);
+  opacity: clamp(0, calc((0.94 - var(--p)) * 30), 1);
+}
+
+/* 360° HCT Hue Slider variant: exact same split geometry with full rainbow spectrum */
+.m3e-slider-hue-left,
+.m3e-slider-hue-right {
+  position: absolute;
+  inset: 0;
+  top: 50%;
+  height: 16px;
+  transform: translateY(-50%);
   background: linear-gradient(
     to right,
     #ef4444 0%,
@@ -1035,37 +1111,51 @@ input[type="range"].md3-hue-slider {
     #8b5cf6 83%,
     #ef4444 100%
   );
-  outline: none;
-  cursor: pointer;
 }
-input[type="range"].md3-track-slider {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 100%;
-  height: 14px;
-  border-radius: 7px;
-  background: var(--md-sys-color-primary-container);
-  outline: none;
-  cursor: pointer;
+.m3e-slider-hue-left {
+  clip-path: inset(0 calc(100% - max(0px, var(--cx) - 8px)) 0 0 round 8px 3px 3px 8px);
+  opacity: clamp(0, calc(var(--p) * 32), 1);
 }
-input[type="range"].md3-hue-slider::-webkit-slider-thumb,
-input[type="range"].md3-track-slider::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 26px;
-  height: 26px;
-  border-radius: 13px;
-  background: var(--md-sys-color-primary);
-  border: 3.5px solid var(--md-sys-color-surface-container-lowest);
-  box-shadow: var(--md-sys-elevation-2);
-  cursor: pointer;
-  transition: transform 200ms var(--md-sys-motion-shape), border-radius 180ms var(--md-sys-motion-shape);
+.m3e-slider-hue-right {
+  clip-path: inset(0 0 0 calc(var(--cx) + 8px) round 3px 8px 8px 3px);
+  opacity: clamp(0, calc((1 - var(--p)) * 32), 1);
 }
-input[type="range"].md3-hue-slider::-webkit-slider-thumb:hover,
-input[type="range"].md3-track-slider::-webkit-slider-thumb:hover {
-  transform: scale(1.12);
+
+.m3e-slider-handle {
+  position: absolute;
+  left: var(--cx);
+  top: 50%;
+  width: 4px;
+  height: 32px;
+  border-radius: 9999px;
+  transform: translate(-50%, -50%);
+  background-color: var(--md-sys-color-primary);
+  transition: width 160ms var(--md-sys-motion-shape),
+              height 160ms var(--md-sys-motion-shape),
+              background-color 200ms var(--md-sys-motion-emphasized),
+              box-shadow 160ms var(--md-sys-motion-emphasized);
 }
-input[type="range"].md3-hue-slider::-webkit-slider-thumb:active,
-input[type="range"].md3-track-slider::-webkit-slider-thumb:active {
-  border-radius: 8px;
+
+.m3e-slider:hover .m3e-slider-handle {
+  height: 34px;
+}
+
+.m3e-slider:has(.m3e-slider-input:active) .m3e-slider-handle,
+.m3e-slider.is-dragging .m3e-slider-handle {
+  width: 2.5px;
+  height: 36px;
+}
+
+.m3e-slider-input:focus-visible ~ .m3e-slider-visual .m3e-slider-handle {
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--md-sys-color-primary) 28%, transparent);
+}
+
+/* M3 Expressive Squiggly Wave Animation (Android 16 Media Progress & Volume Bars) */
+@keyframes m3eWaveSlide {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(-24px, 0, 0);
+  }
 }

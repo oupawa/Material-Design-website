@@ -1,6 +1,7 @@
 ---
 import Icon from './Icon.astro';
 import ExpressiveShape from './ExpressiveShape.astro';
+import M3Slider from './M3Slider.astro';
 import { M3_SEED_PRESETS } from '../utils/m3Theme';
 import { wallpaperConfig } from '../config';
 ---
@@ -102,15 +103,7 @@ import { wallpaperConfig } from '../config';
             <span class="font-semibold">360° HCT 自由色相</span>
             <span id="hue-degree-label" class="font-mono font-bold text-primary">262°</span>
           </div>
-          <input
-            id="m3-hue-slider"
-            type="range"
-            min="0"
-            max="360"
-            value="262"
-            class="md3-hue-slider"
-            aria-label="主题色相"
-          />
+          <M3Slider id="m3-hue-slider" min={0} max={360} value={262} variant="hue" ariaLabel="主题色相" />
         </div>
 
         <!-- 2025 Color Spec Variant -->
@@ -151,15 +144,7 @@ import { wallpaperConfig } from '../config';
             <span class="font-semibold">Google Sans Flex 圆润轴 (ROND)</span>
             <span id="rond-value-label" class="font-mono font-bold text-primary">30</span>
           </div>
-          <input
-            id="m3-rond-slider"
-            type="range"
-            min="0"
-            max="100"
-            value="30"
-            class="md3-track-slider"
-            aria-label="Google Sans Flex 圆润度"
-          />
+          <M3Slider id="m3-rond-slider" min={0} max={100} value={30} ariaLabel="Google Sans Flex 圆润度" />
           <p class="mt-1.5 text-[11px] text-on-surface-variant">
             英文/数字使用自托管 Google Sans Flex，中文搭配 Pixel 同源 Noto Sans SC 可变字重。
           </p>
@@ -360,15 +345,7 @@ import { wallpaperConfig } from '../config';
                 <span class="font-semibold">背景遮罩浓度</span>
                 <span id="bg-dim-label" class="m3e-tabular font-mono font-bold text-primary">50%</span>
               </div>
-              <input
-                id="bg-dim-slider"
-                type="range"
-                min="0"
-                max="90"
-                value="50"
-                class="md3-track-slider"
-                aria-label="背景遮罩浓度"
-              />
+              <M3Slider id="bg-dim-slider" min={0} max={90} value={50} ariaLabel="背景遮罩浓度" />
             </div>
 
             <div>
@@ -376,15 +353,7 @@ import { wallpaperConfig } from '../config';
                 <span class="font-semibold">背景模糊度</span>
                 <span id="bg-blur-label" class="m3e-tabular font-mono font-bold text-primary">0px</span>
               </div>
-              <input
-                id="bg-blur-slider"
-                type="range"
-                min="0"
-                max="24"
-                value="0"
-                class="md3-track-slider"
-                aria-label="背景模糊度"
-              />
+              <M3Slider id="bg-blur-slider" min={0} max={24} value={0} ariaLabel="背景模糊度" />
             </div>
 
             <!-- Interactive Background Visible Framing / Drag-to-Reposition -->
@@ -444,30 +413,14 @@ import { wallpaperConfig } from '../config';
                     <span>水平 X</span>
                     <span id="bg-pos-x-label" class="m3e-tabular font-mono font-bold text-primary">50%</span>
                   </div>
-                  <input
-                    id="bg-pos-x-slider"
-                    type="range"
-                    min="0"
-                    max="100"
-                    value="50"
-                    class="md3-track-slider"
-                    aria-label="背景图水平显示位置"
-                  />
+                  <M3Slider id="bg-pos-x-slider" min={0} max={100} value={50} ariaLabel="背景图水平显示位置" />
                 </div>
                 <div>
                   <div class="mb-1 flex items-center justify-between text-[11px] text-on-surface-variant">
                     <span>垂直 Y</span>
                     <span id="bg-pos-y-label" class="m3e-tabular font-mono font-bold text-primary">50%</span>
                   </div>
-                  <input
-                    id="bg-pos-y-slider"
-                    type="range"
-                    min="0"
-                    max="100"
-                    value="50"
-                    class="md3-track-slider"
-                    aria-label="背景图垂直显示位置"
-                  />
+                  <M3Slider id="bg-pos-y-slider" min={0} max={100} value={50} ariaLabel="背景图垂直显示位置" />
                 </div>
               </div>
             </div>
@@ -779,14 +732,31 @@ import { wallpaperConfig } from '../config';
         .join('');
     };
 
+    const syncM3Slider = (input: HTMLInputElement | null) => {
+      if (!input) return;
+      const wrapper = input.closest<HTMLElement>('[data-m3e-slider]');
+      if (!wrapper) return;
+      const min = Number(input.min || 0);
+      const max = Number(input.max || 100);
+      const val = Number(input.value || 0);
+      const ratio = Math.max(0, Math.min(1, (val - min) / Math.max(1e-6, max - min)));
+      wrapper.style.setProperty('--p', String(ratio));
+    };
+
     const syncUI = () => {
       const api = getApi();
       if (!api) return;
       const prefs = api.loadPrefs();
 
-      if (hueSlider) hueSlider.value = String(prefs.hue);
+      if (hueSlider) {
+        hueSlider.value = String(prefs.hue);
+        syncM3Slider(hueSlider);
+      }
       if (hueLabel) hueLabel.textContent = `${prefs.hue}°`;
-      if (rondSlider) rondSlider.value = String(prefs.roundness ?? 30);
+      if (rondSlider) {
+        rondSlider.value = String(prefs.roundness ?? 30);
+        syncM3Slider(rondSlider);
+      }
       if (rondLabel) rondLabel.textContent = String(prefs.roundness ?? 30);
       if (seedBadge) seedBadge.textContent = prefs.seedHex.toUpperCase();
 
@@ -794,13 +764,25 @@ import { wallpaperConfig } from '../config';
       const blurVal = Number.isFinite(prefs.wallpaperBlur) ? prefs.wallpaperBlur : 0;
       const posXVal = Number.isFinite(prefs.wallpaperPosX) ? Math.round(prefs.wallpaperPosX) : 50;
       const posYVal = Number.isFinite(prefs.wallpaperPosY) ? Math.round(prefs.wallpaperPosY) : 50;
-      if (bgDimSlider) bgDimSlider.value = String(dimVal);
+      if (bgDimSlider) {
+        bgDimSlider.value = String(dimVal);
+        syncM3Slider(bgDimSlider);
+      }
       if (bgDimLabel) bgDimLabel.textContent = `${dimVal}%`;
-      if (bgBlurSlider) bgBlurSlider.value = String(blurVal);
+      if (bgBlurSlider) {
+        bgBlurSlider.value = String(blurVal);
+        syncM3Slider(bgBlurSlider);
+      }
       if (bgBlurLabel) bgBlurLabel.textContent = `${blurVal}px`;
-      if (bgPosXSlider) bgPosXSlider.value = String(posXVal);
+      if (bgPosXSlider) {
+        bgPosXSlider.value = String(posXVal);
+        syncM3Slider(bgPosXSlider);
+      }
       if (bgPosXLabel) bgPosXLabel.textContent = `${posXVal}%`;
-      if (bgPosYSlider) bgPosYSlider.value = String(posYVal);
+      if (bgPosYSlider) {
+        bgPosYSlider.value = String(posYVal);
+        syncM3Slider(bgPosYSlider);
+      }
       if (bgPosYLabel) bgPosYLabel.textContent = `${posYVal}%`;
       if (bgPosDot) {
         bgPosDot.style.left = `${posXVal}%`;
@@ -915,11 +897,13 @@ import { wallpaperConfig } from '../config';
     });
 
     hueSlider?.addEventListener('input', () => {
+      syncM3Slider(hueSlider);
       const hue = Number(hueSlider.value);
       getApi()?.updatePrefs({ hue, seedHex: undefined });
     });
 
     rondSlider?.addEventListener('input', () => {
+      syncM3Slider(rondSlider);
       const roundness = Number(rondSlider.value);
       getApi()?.updatePrefs({ roundness });
     });
@@ -1081,18 +1065,22 @@ import { wallpaperConfig } from '../config';
     });
 
     bgDimSlider?.addEventListener('input', () => {
+      syncM3Slider(bgDimSlider);
       getApi()?.updatePrefs({ wallpaperDim: Number(bgDimSlider.value) });
     });
 
     bgBlurSlider?.addEventListener('input', () => {
+      syncM3Slider(bgBlurSlider);
       getApi()?.updatePrefs({ wallpaperBlur: Number(bgBlurSlider.value) });
     });
 
     bgPosXSlider?.addEventListener('input', () => {
+      syncM3Slider(bgPosXSlider);
       getApi()?.updatePrefs({ wallpaperPosX: Number(bgPosXSlider.value) });
     });
 
     bgPosYSlider?.addEventListener('input', () => {
+      syncM3Slider(bgPosYSlider);
       getApi()?.updatePrefs({ wallpaperPosY: Number(bgPosYSlider.value) });
     });
 

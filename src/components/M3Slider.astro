@@ -1,0 +1,59 @@
+---
+interface Props {
+  id: string;
+  min?: number;
+  max?: number;
+  value?: number;
+  step?: number;
+  ariaLabel: string;
+  variant?: 'default' | 'hue';
+  class?: string;
+}
+
+const {
+  id,
+  min = 0,
+  max = 100,
+  value = 50,
+  step = 1,
+  ariaLabel,
+  variant = 'default',
+  class: className = '',
+} = Astro.props;
+
+const span = Math.max(1e-6, max - min);
+const ratio = Math.max(0, Math.min(1, (value - min) / span));
+---
+
+<div
+  class:list={['m3e-slider', variant === 'hue' && 'm3e-slider-hue', className]}
+  style={`--p: ${ratio};`}
+  data-m3e-slider
+>
+  <input
+    id={id}
+    type="range"
+    min={min}
+    max={max}
+    step={step}
+    value={value}
+    aria-label={ariaLabel}
+    class="m3e-slider-input"
+  />
+  <div class="m3e-slider-visual" aria-hidden="true">
+    {variant === 'hue' ? (
+      <>
+        <div class="m3e-slider-hue-left" />
+        <div class="m3e-slider-hue-right" />
+      </>
+    ) : (
+      <>
+        <div class="m3e-slider-active" />
+        <div class="m3e-slider-inactive">
+          <span class="m3e-slider-stop-dot" />
+        </div>
+      </>
+    )}
+    <div class="m3e-slider-handle" />
+  </div>
+</div>
