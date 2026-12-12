@@ -1,5 +1,6 @@
 ---
 import Icon from '../Icon.astro';
+import { siteConfig } from '../../config';
 
 interface Props {
   postCount: number;
@@ -28,7 +29,7 @@ const wordsLabel = totalWords >= 1000 ? `${(totalWords / 1000).toFixed(1)}k` : S
       <div class="text-[11px] font-medium text-on-surface-variant" data-i18n="stats.words">累计字数</div>
     </div>
     <div class="rounded-2xl bg-surface-container-lowest p-3">
-      <div class="text-lg font-extrabold text-secondary">{runningDays}d</div>
+      <div class="m3e-tabular text-lg font-extrabold text-secondary" data-uptime-days={siteConfig.startDate}>{runningDays}d</div>
       <div class="text-[11px] font-medium text-on-surface-variant" data-i18n="stats.days">运行天数</div>
     </div>
     <div class="rounded-2xl bg-surface-container-lowest p-3">

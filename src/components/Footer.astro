@@ -39,7 +39,7 @@ const yearLabel = currentYear > siteConfig.startYear ? `${siteConfig.startYear}�
             </>
           ))}
           <span class="text-outline">|</span>
-          <span id="footer-uptime" data-start={siteConfig.startDate}>已稳定运行中</span>
+          <span id="footer-uptime" data-start={siteConfig.startDate} class="m3e-tabular">已稳定运行中</span>
         </div>
 
         {footerConfig.icp && (
@@ -68,14 +68,65 @@ const yearLabel = currentYear > siteConfig.startYear ? `${siteConfig.startYear}�
 </footer>
 
 <script>
-  function updateFooterUptime() {
-    const el = document.getElementById('footer-uptime');
-    if (!el) return;
-    const startStr = el.dataset.start;
-    if (!startStr) return;
-    const diffMs = Math.max(0, Date.now() - new Date(startStr).getTime());
-    const days = Math.floor(diffMs / 86_400_000);
-    el.textContent = `已稳定运行 ${days} 天`;
+  let uptimeIntervalId: number | null = null;
+
+  function parseStartTimestamp(startStr: string): number {
+    const trimmed = startStr.trim();
+    // Treat plain YYYY-MM-DD dates as UTC+8 (Asia/Shanghai) start of day
+    const iso = /^\d{4}-\d{2}-\d{2}$/.test(trimmed) ? `${trimmed}T00:00:00+08:00` : trimmed;
+    const ts = new Date(iso).getTime();
+    return Number.isFinite(ts) ? ts : Date.now();
   }
-  document.addEventListener('astro:page-load', updateFooterUptime);
+
+  function startLiveUptime() {
+    if (uptimeIntervalId !== null) {
+      window.clearInterval(uptimeIntervalId);
+      uptimeIntervalId = null;
+    }
+
+    const footerEl = document.getElementById('footer-uptime');
+    const sidebarEls = Array.from(document.querySelectorAll<HTMLElement>('[data-uptime-days]'));
+    const startStr = footerEl?.dataset.start || sidebarEls[0]?.dataset.uptimeDays;
+    if (!startStr) return;
+
+    const startTs = parseStartTimestamp(startStr);
+
+    const tick = () => {
+      const diffSec = Math.max(0, Math.floor((Date.now() - startTs) / 1000));
+      const days = Math.floor(diffSec / 86400);
+      const hours = Math.floor((diffSec % 86400) / 3600);
+      const mins = Math.floor((diffSec % 3600) / 60);
+      const secs = diffSec % 60;
+
+      if (footerEl) {
+        const hh = String(hours).padStart(2, '0');
+        const mm = String(mins).padStart(2, '0');
+        const ss = String(secs).padStart(2, '0');
+        footerEl.textContent = `已稳定运行 ${days} 天 ${hh} 时 ${mm} 分 ${ss} 秒`;
+      }
+
+      const statDaysText = `${Math.max(1, days)}d`;
+      for (const el of sidebarEls) {
+        if (el.textContent !== statDaysText) {
+          el.textContent = statDaysText;
+        }
+      }
+    };
+
+    tick();
+    uptimeIntervalId = window.setInterval(tick, 1000);
+
+    document.addEventListener(
+      'astro:before-swap',
+      () => {
+        if (uptimeIntervalId !== null) {
+          window.clearInterval(uptimeIntervalId);
+          uptimeIntervalId = null;
+        }
+      },
+      { once: true }
+    );
+  }
+
+  document.addEventListener('astro:page-load', startLiveUptime);
 </script>

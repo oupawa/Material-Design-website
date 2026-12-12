@@ -116,7 +116,8 @@ export function getSiteStats(posts: PostMeta[], startDate: string) {
   const totalWords = posts.reduce((acc, p) => acc + p.wordCount, 0);
   const categories = new Set(posts.map((p) => p.entry.data.category)).size;
   const tags = new Set(posts.flatMap((p) => p.entry.data.tags)).size;
-  const start = new Date(startDate).getTime();
+  const startIso = /^\d{4}-\d{2}-\d{2}$/.test(startDate.trim()) ? `${startDate.trim()}T00:00:00+08:00` : startDate;
+  const start = new Date(startIso).getTime();
   const runningDays = Math.max(1, Math.floor((Date.now() - start) / 86_400_000));
   return {
     postCount: posts.length,
