@@ -19,12 +19,14 @@ const initialLabel =
     id="lumina-music-root"
     transition:persist="lumina-music-player"
     data-music-config={serializedConfig}
-    class="fixed bottom-5 right-5 z-40 flex flex-col items-end gap-2.5"
+    class="fixed bottom-5 right-5 z-[45] h-12 w-12"
   >
-    <!-- Expanded M3 Expressive Media Player Card -->
+    <!-- Expanded M3 Expressive Media Player Card (smoothly animates open/close from bottom-right) -->
     <div
       id="music-card"
-      class="hidden w-[356px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-[28px] border border-outline-variant/60 bg-surface-container-high text-on-surface shadow-2xl"
+      data-open="false"
+      aria-hidden="true"
+      class="music-card flex max-h-[calc(100dvh-6.25rem)] w-[356px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-[28px] border border-outline-variant/60 bg-surface-container-high text-on-surface shadow-2xl"
     >
       <!-- Top Now Playing Header -->
       <div class="flex items-center gap-3.5 px-4 pb-2.5 pt-4">
@@ -56,18 +58,22 @@ const initialLabel =
         </button>
       </div>
 
-      <!-- Full-Width Multi-Line Lyrics Display Bar (zero truncation, supports bilingual LRC) -->
+      <!-- Full-Width Bilingual Two-Line Lyrics Panel -->
       <div class="px-4 pb-2.5">
         <div
           id="music-lyric-box"
-          class="flex min-h-[2.75rem] max-h-[4.75rem] items-center justify-center overflow-y-auto rounded-2xl bg-surface-container px-3 py-2 text-center"
+          class="flex min-h-[3.25rem] max-h-[5.5rem] flex-col items-center justify-center overflow-y-auto rounded-2xl bg-surface-container px-3.5 py-2 text-center"
         >
           <p
-            id="music-lyric-line"
-            class="w-full whitespace-pre-line break-words text-xs font-medium leading-relaxed text-primary transition-opacity duration-200"
+            id="music-lyric-primary"
+            class="w-full break-words text-xs font-bold leading-snug text-on-surface"
           >
             Tranquil Repose
           </p>
+          <p
+            id="music-lyric-secondary"
+            class="mt-0.5 hidden w-full break-words text-[11px] font-medium leading-snug text-primary"
+          />
         </div>
       </div>
 
@@ -156,26 +162,48 @@ const initialLabel =
       <!-- Dynamic Playlist -->
       <div
         id="music-playlist-rows"
-        class="max-h-52 space-y-0.5 overflow-y-auto bg-surface-container p-2 pt-1"
+        class="min-h-0 max-h-52 flex-1 space-y-0.5 overflow-y-auto bg-surface-container p-2 pt-1"
       >
         <div class="py-6 text-center text-xs text-on-surface-variant">正在从网易云加载歌单...</div>
       </div>
     </div>
 
-    <!-- M3 Expressive Floating Music Dock FAB (relative + overflow-hidden for clean ripple, hover expansion gated to true hover pointers) -->
+    <!-- Floating Two-Line Bilingual Lyric Pill (visible when collapsed & playing) -->
+    <button
+      id="music-mini-lyric"
+      type="button"
+      data-visible="false"
+      class="music-mini-lyric md3-ripple flex min-h-12 items-center gap-2.5 rounded-[20px] border border-outline-variant/55 bg-surface-container-high/95 px-3.5 py-2 text-left shadow-lg backdrop-blur-md"
+      aria-label="展开音乐播放器查看歌词"
+      title="点击展开音乐播放器"
+    >
+      <span class="music-mini-eq flex h-4 w-3.5 shrink-0 items-end justify-center gap-[2px] text-primary" aria-hidden="true">
+        <i class="music-eq-bar h-2 w-[2.5px] rounded-full bg-current" />
+        <i class="music-eq-bar h-3.5 w-[2.5px] rounded-full bg-current" />
+        <i class="music-eq-bar h-2.5 w-[2.5px] rounded-full bg-current" />
+      </span>
+      <span class="min-w-0 flex-1">
+        <span
+          id="mini-lyric-primary"
+          class="block break-words text-xs font-bold leading-snug text-on-surface"
+        />
+        <span
+          id="mini-lyric-secondary"
+          class="mt-0.5 hidden break-words text-[11px] font-medium leading-snug text-primary"
+        />
+      </span>
+    </button>
+
+    <!-- Compact 48×48 M3 Expressive Music FAB -->
     <button
       id="music-pill-toggle"
       type="button"
-      class="music-pill-toggle md3-ripple group relative flex h-12 items-center overflow-hidden border border-outline-variant/55 bg-surface-container-high p-1.5 text-on-surface shadow-lg active:scale-95"
-      aria-label="音乐播放器"
+      data-open="false"
+      class="music-dock-fab md3-ripple relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden border border-outline-variant/55 bg-surface-container-high text-on-surface shadow-lg"
+      aria-label="展开或收起音乐播放器"
+      aria-expanded="false"
       title="展开 / 收起网易云音乐播放器"
     >
-      <span
-        class="music-pill-text truncate text-xs font-bold"
-        id="music-pill-label"
-      >
-        {initialLabel}
-      </span>
       <span
         id="music-pill-badge"
         class="relative flex h-9 w-9 shrink-0 items-center justify-center"
@@ -218,7 +246,8 @@ const initialLabel =
 
   interface LrcLine {
     time: number;
-    text: string;
+    primary: string;
+    secondary: string;
   }
 
   function formatSec(sec: number): string {
@@ -242,12 +271,89 @@ const initialLabel =
       .replace(/"/g, '&quot;');
   }
 
+  /**
+   * Splits bilingual single-line lyrics (English/Japanese/Korean ↔ Chinese) into
+   * crisp 2-line `{ primary, secondary }` pairs. Supports:
+   *  - "Today is a brand new day (今天是全新的一天)"
+   *  - "你是我眼中的光 (You are the light in my eyes)"
+   *  - "Today is a brand new day（今天是全新的一天）"
+   *  - "こがねの海が浮かべたふたり (那片黄金之海 将你我二人轻轻托起)"
+   *  - "スイートスポットはストリート (甜头（Sweet Spot）就在街头巷尾)"
+   *  - "Fly me to the moon / 带我飞向月球"
+   */
+  function isBilingualPair(a: string, b: string): boolean {
+    if (!a || !b) return false;
+    if (/^(feat\.|ft\.|ver\.|version|inst\.?|remix|prod\.?)/i.test(b)) return false;
+    const aHasCjk = /[\u4e00-\u9fff]/.test(a);
+    const bHasCjk = /[\u4e00-\u9fff]/.test(b);
+    const aHasForeign = /[A-Za-z\u3040-\u30ff\uac00-\ud7af]/.test(a);
+    const bHasForeign = /[A-Za-z\u3040-\u30ff\uac00-\ud7af]/.test(b);
+    return (aHasForeign && bHasCjk) || (aHasCjk && bHasForeign);
+  }
+
+  function splitTrailingParen(text: string, openCh: string, closeCh: string): { primary: string; secondary: string } | null {
+    if (!text.endsWith(closeCh)) return null;
+    let depth = 0;
+    let openIdx = -1;
+    for (let i = text.length - 1; i >= 0; i--) {
+      const ch = text[i];
+      if (ch === closeCh) depth++;
+      else if (ch === openCh) {
+        depth--;
+        if (depth === 0) {
+          openIdx = i;
+          break;
+        }
+      }
+    }
+    if (openIdx <= 0) return null;
+    const left = text.slice(0, openIdx).trim();
+    const right = text.slice(openIdx + 1, -1).trim();
+    if (isBilingualPair(left, right)) {
+      return { primary: left, secondary: right };
+    }
+    return null;
+  }
+
+  function splitBilingualLine(text: string): { primary: string; secondary: string } {
+    const trimmed = text.trim();
+    if (!trimmed) return { primary: '', secondary: '' };
+
+    // 1. Handle explicit newline if already split
+    if (trimmed.includes('\n')) {
+      const [first, ...rest] = trimmed.split('\n').map((s) => s.trim()).filter(Boolean);
+      return { primary: first || trimmed, secondary: rest.join(' ') };
+    }
+
+    // 2. Handle trailing halfwidth (...) or fullwidth （...） translation
+    const halfParen = splitTrailingParen(trimmed, '(', ')');
+    if (halfParen) return halfParen;
+
+    const fullParen = splitTrailingParen(trimmed, '（', '）');
+    if (fullParen) return fullParen;
+
+    // 3. Handle bilingual slash separator "English / 中文" or "中文 / English"
+    const slashParts = trimmed.split(/\s+[/／]\s+/);
+    if (slashParts.length === 2) {
+      const left = slashParts[0].trim();
+      const right = slashParts[1].trim();
+      if (isBilingualPair(left, right)) {
+        return { primary: left, secondary: right };
+      }
+    }
+
+    return { primary: trimmed, secondary: '' };
+  }
+
   function parseLrc(raw: string): LrcLine[] {
-    const rawLines: LrcLine[] = [];
-    const regex = /\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]/g;
+    const rawLines: Array<{ time: number; text: string }> = [];
+    // Support [mm:ss.xx], [mm:ss:xx], [mm:ss.xxx], and [mm:ss]
+    const regex = /\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\]/g;
     for (const row of raw.split(/\r?\n/)) {
       const text = row.replace(regex, '').trim();
       if (!text) continue;
+      // Skip NetEase JSON credit rows like {"t":0,"c":[{"tx":"作词: ..."}]}
+      if (text.startsWith('{') && text.endsWith('}')) continue;
       let match: RegExpExecArray | null;
       regex.lastIndex = 0;
       while ((match = regex.exec(row)) !== null) {
@@ -259,16 +365,16 @@ const initialLabel =
     }
     rawLines.sort((a, b) => a.time - b.time);
 
-    // Merge bilingual/translated lines that share the same timestamp (<= 0.08s apart)
     const merged: LrcLine[] = [];
     for (const item of rawLines) {
       const prev = merged[merged.length - 1];
       if (prev && Math.abs(prev.time - item.time) <= 0.08) {
-        if (!prev.text.includes(item.text)) {
-          prev.text = `${prev.text}\n${item.text}`;
+        if (!prev.secondary && item.text !== prev.primary) {
+          prev.secondary = item.text;
         }
       } else {
-        merged.push({ ...item });
+        const split = splitBilingualLine(item.text);
+        merged.push({ time: item.time, primary: split.primary, secondary: split.secondary });
       }
     }
     return merged;
@@ -316,6 +422,9 @@ const initialLabel =
 
     const card = document.getElementById('music-card');
     const pillToggle = document.getElementById('music-pill-toggle');
+    const miniLyricBtn = document.getElementById('music-mini-lyric');
+    const miniLyricPrimary = document.getElementById('mini-lyric-primary');
+    const miniLyricSecondary = document.getElementById('mini-lyric-secondary');
     const collapseBtn = document.getElementById('music-collapse-btn');
     const playBtn = document.getElementById('music-play-btn');
     const prevBtn = document.getElementById('music-prev-btn');
@@ -327,10 +436,10 @@ const initialLabel =
     const coverEl = document.getElementById('music-cover') as HTMLImageElement | null;
     const titleEl = document.getElementById('music-title');
     const artistEl = document.getElementById('music-artist');
-    const lyricEl = document.getElementById('music-lyric-line');
+    const lyricPrimaryEl = document.getElementById('music-lyric-primary');
+    const lyricSecondaryEl = document.getElementById('music-lyric-secondary');
     const lyricBox = document.getElementById('music-lyric-box');
     const statusHintEl = document.getElementById('music-status-hint');
-    const pillLabel = document.getElementById('music-pill-label');
     const playingDot = document.getElementById('music-playing-dot');
     const fabShape = root.querySelector('.music-fab-shape');
     const curEl = document.getElementById('music-time-cur');
@@ -356,13 +465,14 @@ const initialLabel =
 
     let tracks: Track[] = cfg.fallbackTracks || [];
     let currentIdx = 0;
+    let isOpen = false;
     let isPlaying = false;
     let isMuted = savedVolume === 0;
     let lastNonZeroVolume = savedVolume > 0 ? savedVolume : 0.65;
     let isShuffle = false;
     let consecutiveErrors = 0;
     let activeLyrics: LrcLine[] = [];
-    let lastShownLyric = '';
+    let lastLyricKey = '';
     let filterQuery = '';
     let loadedTrackSrc = '';
     let skipTimer: number | null = null;
@@ -379,11 +489,44 @@ const initialLabel =
       if (statusHintEl) statusHintEl.textContent = msg;
     };
 
-    const setLyricText = (text: string) => {
-      if (!lyricEl || text === lastShownLyric) return;
-      lastShownLyric = text;
-      lyricEl.textContent = text;
+    const syncCardOpenState = () => {
+      if (card) {
+        card.dataset.open = isOpen ? 'true' : 'false';
+        card.setAttribute('aria-hidden', isOpen ? 'false' : 'true');
+      }
+      if (pillToggle) {
+        pillToggle.dataset.open = isOpen ? 'true' : 'false';
+        pillToggle.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+      }
+      document.documentElement.dataset.musicOpen = isOpen ? 'true' : 'false';
+      window.dispatchEvent(new CustomEvent('lumina:music-open-changed'));
+      syncMiniLyricVisibility();
+    };
+
+    const syncMiniLyricVisibility = () => {
+      if (!miniLyricBtn) return;
+      const showMini = !isOpen && isPlaying;
+      miniLyricBtn.dataset.visible = showMini ? 'true' : 'false';
+    };
+
+    const setLyricDisplay = (primary: string, secondary: string) => {
+      const key = `${primary}\u0000${secondary}`;
+      if (key === lastLyricKey) return;
+      lastLyricKey = key;
+
+      if (lyricPrimaryEl) lyricPrimaryEl.textContent = primary;
+      if (lyricSecondaryEl) {
+        lyricSecondaryEl.textContent = secondary;
+        lyricSecondaryEl.classList.toggle('hidden', !secondary);
+      }
       if (lyricBox) lyricBox.scrollTop = 0;
+
+      if (miniLyricPrimary) miniLyricPrimary.textContent = primary;
+      if (miniLyricSecondary) {
+        miniLyricSecondary.textContent = secondary;
+        miniLyricSecondary.classList.toggle('hidden', !secondary);
+        miniLyricSecondary.classList.toggle('block', Boolean(secondary));
+      }
     };
 
     const renderPlaylist = () => {
@@ -434,7 +577,7 @@ const initialLabel =
       }
       if (titleEl) titleEl.textContent = t.title;
       if (artistEl) artistEl.textContent = `${t.artist} · ${t.album}`;
-      if (pillLabel) pillLabel.textContent = isPlaying ? `▶ ${t.title}` : t.title;
+      if (pillToggle) pillToggle.title = isPlaying ? `正在播放：${t.title}` : `网易云音乐 · ${t.title}`;
 
       const cur = audio.currentTime || 0;
       const dur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : t.duration || 0;
@@ -449,6 +592,7 @@ const initialLabel =
       }
       playingDot?.classList.toggle('hidden', !isPlaying);
       fabShape?.classList.toggle('m3e-spin-expressive', isPlaying);
+      syncMiniLyricVisibility();
 
       muteBtn?.querySelector('.vol-on')?.classList.toggle('hidden', isMuted || audio.volume === 0);
       muteBtn?.querySelector('.vol-off')?.classList.toggle('hidden', !(isMuted || audio.volume === 0));
@@ -468,35 +612,35 @@ const initialLabel =
         modeBtn.setAttribute('aria-label', isShuffle ? '当前：随机播放（点击切换为顺序循环）' : '当前：顺序循环（点击切换为随机播放）');
       }
 
-      // Sync active lyric line (full text, multi-line supported)
+      // Sync active lyric line (both in expanded card & collapsed floating pill)
       if (activeLyrics.length > 0) {
-        let currentText = activeLyrics[0].text;
+        let activeLine = activeLyrics[0];
         for (let i = 0; i < activeLyrics.length; i++) {
           if (activeLyrics[i].time <= cur + 0.25) {
-            currentText = activeLyrics[i].text;
+            activeLine = activeLyrics[i];
           } else {
             break;
           }
         }
-        setLyricText(currentText);
+        setLyricDisplay(activeLine.primary, activeLine.secondary);
       }
     };
 
-    const loadLyrics = async (lrcUrl?: string) => {
+    const loadLyrics = async (track: Track) => {
       activeLyrics = [];
-      lastShownLyric = '';
-      setLyricText('♪ 纯音乐或暂无歌词');
-      if (!lrcUrl) return;
+      lastLyricKey = '';
+      setLyricDisplay(`♪ ${track.title}`, track.artist);
+      if (!track.lrc) return;
       try {
-        const res = await fetch(lrcUrl, { signal: AbortSignal.timeout(5000) });
+        const res = await fetch(track.lrc, { signal: AbortSignal.timeout(5000) });
         if (!res.ok) return;
         const text = await res.text();
         activeLyrics = parseLrc(text);
         if (activeLyrics.length > 0) {
-          setLyricText(activeLyrics[0].text);
+          setLyricDisplay(activeLyrics[0].primary, activeLyrics[0].secondary);
         }
       } catch {
-        // Lyrics optional
+        // Keep track title/artist fallback in lyric panel
       }
     };
 
@@ -520,7 +664,7 @@ const initialLabel =
       if (loadedTrackSrc !== t.src) {
         loadedTrackSrc = t.src;
         audio.src = t.src;
-        loadLyrics(t.lrc);
+        loadLyrics(t);
       }
       try {
         await audio.play();
@@ -578,8 +722,20 @@ const initialLabel =
       }
     };
 
-    // Audio lifecycle events
+    // Audio lifecycle events (keeps OS media keys & floating lyrics in sync)
     audio.addEventListener('timeupdate', updateUI);
+    audio.addEventListener('play', () => {
+      if (!isPlaying) {
+        isPlaying = true;
+        updateUI();
+      }
+    });
+    audio.addEventListener('pause', () => {
+      if (isPlaying && !audio.ended) {
+        isPlaying = false;
+        updateUI();
+      }
+    });
     audio.addEventListener('loadedmetadata', () => {
       setStatusHint('');
       updateUI();
@@ -591,9 +747,26 @@ const initialLabel =
       if (isPlaying) handleTrackError();
     });
 
-    // Event bindings
-    pillToggle?.addEventListener('click', () => card?.classList.toggle('hidden'));
-    collapseBtn?.addEventListener('click', () => card?.classList.add('hidden'));
+    // Open / Close bindings with smooth M3 Expressive animation
+    pillToggle?.addEventListener('click', () => {
+      isOpen = !isOpen;
+      syncCardOpenState();
+    });
+    miniLyricBtn?.addEventListener('click', () => {
+      isOpen = true;
+      syncCardOpenState();
+    });
+    collapseBtn?.addEventListener('click', () => {
+      isOpen = false;
+      syncCardOpenState();
+    });
+    window.addEventListener('lumina:close-overlays', () => {
+      if (isOpen) {
+        isOpen = false;
+        syncCardOpenState();
+      }
+    });
+
     playBtn?.addEventListener('click', () => (isPlaying ? pausePlayback() : playCurrentTrack()));
     prevBtn?.addEventListener('click', () => selectTrack(getNextIndex(-1), true));
     nextBtn?.addEventListener('click', () => selectTrack(getNextIndex(1), true));
@@ -654,6 +827,7 @@ const initialLabel =
 
     // Load remote NetEase playlist via Meting API
     (async () => {
+      syncCardOpenState();
       if (cfg.mode === 'meting' && cfg.meting?.id) {
         setStatusHint('正在同步网易云歌单...');
         const remoteTracks = await fetchMetingPlaylist(cfg.meting);
@@ -661,6 +835,7 @@ const initialLabel =
           tracks = remoteTracks;
           currentIdx = 0;
           setStatusHint(`网易云已同步 ${tracks.length} 首`);
+          setLyricDisplay(`♪ ${tracks[0].title}`, tracks[0].artist);
           renderPlaylist();
           updateUI();
           window.setTimeout(() => setStatusHint(''), 2500);
@@ -677,45 +852,138 @@ const initialLabel =
 </script>
 
 <style>
+  /* Smooth M3 Expressive Open / Close Transition for Music Card
+     Always position: absolute so opening & closing animate purely on GPU without layout snap */
+  .music-card {
+    position: absolute;
+    bottom: 3.75rem;
+    right: 0;
+    transform-origin: bottom right;
+    will-change: opacity, transform;
+  }
+  .music-card[data-open="false"] {
+    opacity: 0;
+    transform: translateY(16px) scale(0.9);
+    visibility: hidden;
+    pointer-events: none;
+    transition:
+      opacity 180ms var(--md-sys-motion-emphasized),
+      transform 240ms var(--md-sys-motion-emphasized),
+      visibility 0ms linear 240ms;
+  }
+  .music-card[data-open="true"] {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    visibility: visible;
+    pointer-events: auto;
+    transition:
+      opacity 220ms var(--md-sys-motion-emphasized),
+      transform 380ms var(--md-sys-motion-spring-default),
+      visibility 0ms linear 0ms;
+  }
+
+  /* Floating Mini Bilingual Lyric Capsule (visible when collapsed & playing)
+     Always position: absolute to the left of the 48×48 FAB for silky slide-in/out */
+  .music-mini-lyric {
+    position: absolute;
+    right: 3.75rem;
+    bottom: 0;
+    width: max-content;
+    max-width: min(340px, calc(100vw - 6rem));
+    transform-origin: right center;
+    cursor: pointer;
+    will-change: opacity, transform;
+  }
+  .music-mini-lyric[data-visible="false"] {
+    opacity: 0;
+    transform: translateX(14px) scale(0.94);
+    visibility: hidden;
+    pointer-events: none;
+    transition:
+      opacity 180ms var(--md-sys-motion-emphasized),
+      transform 220ms var(--md-sys-motion-emphasized),
+      visibility 0ms linear 220ms;
+  }
+  .music-mini-lyric[data-visible="true"] {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+    visibility: visible;
+    pointer-events: auto;
+    transition:
+      opacity 240ms var(--md-sys-motion-emphasized),
+      transform 340ms var(--md-sys-motion-spring-default),
+      visibility 0ms linear 0ms,
+      background-color 200ms var(--md-sys-motion-emphasized);
+  }
+  .music-mini-lyric[data-visible="true"]:hover {
+    background-color: var(--md-sys-color-surface-container-highest);
+  }
+  .music-mini-lyric[data-visible="true"]:active {
+    transform: translateX(0) scale(0.97);
+  }
+
+  /* Gentle Animated Mini Equalizer Bars inside Floating Lyric Capsule */
+  @keyframes musicEqBounce {
+    0%, 100% { transform: scaleY(0.38); }
+    50% { transform: scaleY(1); }
+  }
+  .music-eq-bar {
+    transform-origin: bottom center;
+    animation: musicEqBounce 1.1s var(--md-sys-motion-emphasized) infinite;
+  }
+  .music-eq-bar:nth-child(2) {
+    animation-delay: -0.35s;
+    animation-duration: 0.92s;
+  }
+  .music-eq-bar:nth-child(3) {
+    animation-delay: -0.68s;
+    animation-duration: 1.24s;
+  }
+  .music-mini-lyric[data-visible="false"] .music-eq-bar {
+    animation-play-state: paused;
+  }
+
+  /* Compact 48×48 M3 Expressive Music FAB (zero ghost width, silky corner morph) */
+  .music-dock-fab {
+    border-radius: 16px;
+    cursor: pointer;
+    transition:
+      border-radius 220ms var(--md-sys-motion-shape),
+      background-color 200ms var(--md-sys-motion-emphasized),
+      transform 200ms var(--md-sys-motion-shape);
+  }
+  .music-dock-fab:active {
+    transform: scale(0.94);
+    border-radius: 12px;
+  }
+  .music-dock-fab[data-open="true"] {
+    border-radius: 24px;
+    background-color: var(--md-sys-color-primary-container);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .music-dock-fab:hover {
+      border-radius: 24px;
+      background-color: var(--md-sys-color-surface-container-highest);
+    }
+    .music-dock-fab[data-open="true"]:hover {
+      background-color: var(--md-sys-color-primary-container);
+    }
+  }
+
   /* M3 Expressive Play/Pause Button Morphing: Circle (paused) ↔ Soft Squircle (playing) */
   .music-play-btn {
     border-radius: 24px;
-    transition: border-radius 220ms var(--md-sys-motion-shape),
-                transform 180ms var(--md-sys-motion-shape),
-                background-color 200ms var(--md-sys-motion-emphasized);
+    cursor: pointer;
+    transition:
+      border-radius 220ms var(--md-sys-motion-shape),
+      transform 180ms var(--md-sys-motion-shape),
+      background-color 200ms var(--md-sys-motion-emphasized);
+  }
+  .music-play-btn:active {
+    transform: scale(0.94);
   }
   .music-play-btn[data-playing="true"] {
     border-radius: 14px;
-  }
-
-  /* Compact Music Dock Trigger: only expands text pill on true mouse hover, never sticks on mobile tap */
-  .music-pill-toggle {
-    gap: 0;
-    border-radius: 16px;
-    transition: border-radius 220ms var(--md-sys-motion-shape),
-                gap 220ms var(--md-sys-motion-shape),
-                padding 220ms var(--md-sys-motion-shape),
-                background-color 200ms var(--md-sys-motion-emphasized),
-                transform 180ms var(--md-sys-motion-shape);
-  }
-  .music-pill-text {
-    max-width: 0;
-    opacity: 0;
-    transition: max-width 240ms var(--md-sys-motion-shape),
-                opacity 200ms var(--md-sys-motion-emphasized);
-  }
-  @media (hover: hover) and (pointer: fine) {
-    .music-pill-toggle:hover {
-      gap: 0.625rem;
-      border-radius: 24px;
-      padding-left: 0.875rem;
-      padding-right: 0.5rem;
-      background-color: var(--md-sys-color-surface-container-highest);
-    }
-    .music-pill-toggle:hover .music-pill-text {
-      max-width: 160px;
-      opacity: 1;
-    }
   }
 
   /* Custom M3 Volume Slider Thumb */
