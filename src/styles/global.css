@@ -663,9 +663,13 @@ h1, h2, h3, .m3e-display {
   z-index: -2;
   background-size: cover;
   background-position: center;
+  background-repeat: no-repeat;
+  filter: blur(var(--md-wallpaper-blur, 0px));
+  transform: scale(1.04);
   opacity: 0;
   pointer-events: none;
-  transition: opacity 420ms var(--md-sys-motion-emphasized);
+  transition: opacity 420ms var(--md-sys-motion-emphasized),
+              filter 240ms var(--md-sys-motion-emphasized);
 }
 #global-wallpaper-scrim {
   position: fixed;
@@ -673,7 +677,13 @@ h1, h2, h3, .m3e-display {
   z-index: -1;
   pointer-events: none;
   opacity: 0;
-  transition: opacity 420ms var(--md-sys-motion-emphasized);
+  transition: opacity 420ms var(--md-sys-motion-emphasized),
+              background-color 240ms var(--md-sys-motion-emphasized);
+}
+
+html[data-wallpaper="fullscreen"] body,
+html[data-wallpaper="translucent"] body {
+  background-color: transparent;
 }
 
 html[data-wallpaper="fullscreen"] #global-wallpaper-backdrop,
@@ -682,17 +692,17 @@ html[data-wallpaper="translucent"] #global-wallpaper-backdrop {
 }
 html[data-wallpaper="fullscreen"] #global-wallpaper-scrim {
   opacity: 1;
-  background: color-mix(in srgb, var(--md-sys-color-surface) 78%, transparent);
+  background: color-mix(in srgb, var(--md-sys-color-surface) var(--md-wallpaper-scrim, 58%), transparent);
 }
 html[data-wallpaper="translucent"] #global-wallpaper-scrim {
   opacity: 1;
-  background: color-mix(in srgb, var(--md-sys-color-surface) 48%, transparent);
+  background: color-mix(in srgb, var(--md-sys-color-surface) var(--md-wallpaper-scrim, 42%), transparent);
 }
 
 html[data-wallpaper="translucent"] .md3-card-elevated,
 html[data-wallpaper="translucent"] .md3-card-filled,
 html[data-wallpaper="translucent"] .md3-card-outlined {
-  background-color: color-mix(in srgb, var(--md-sys-color-surface-container-low) 82%, transparent);
+  background-color: color-mix(in srgb, var(--md-sys-color-surface-container-low) 78%, transparent);
   backdrop-filter: blur(22px) saturate(1.25);
   -webkit-backdrop-filter: blur(22px) saturate(1.25);
 }

@@ -15,6 +15,7 @@ import {
   type ThemeMode,
   type WallpaperMode,
 } from '../config/siteConfig';
+import { wallpaperConfig } from '../config/layoutConfig';
 import { translations } from '../i18n/translations';
 
 export interface UserPrefs {
@@ -25,6 +26,9 @@ export interface UserPrefs {
   contrast: M3ContrastLevel;
   roundness: number; // Google Sans Flex ROND axis 0..100
   wallpaper: WallpaperMode;
+  wallpaperImage: string; // preset URL, custom https/local URL, or '__custom__'
+  wallpaperDim: number; // 0..90 scrim opacity %
+  wallpaperBlur: number; // 0..24 backdrop blur px
   postLayout: PostLayoutMode;
   sidebar: SidebarLayoutMode;
   font: FontPreset;
@@ -34,6 +38,7 @@ export interface UserPrefs {
 // Bumped to v3 so users immediately receive the high-legibility SPEC_2025 palette
 const PREFS_KEY = 'lumina_m3e_prefs_v3';
 const TOKENS_KEY = 'lumina_m3e_tokens_v3';
+const CUSTOM_BG_KEY = 'lumina_m3e_custom_bg_v1';
 
 export function getDefaultPrefs(): UserPrefs {
   return {
@@ -44,6 +49,9 @@ export function getDefaultPrefs(): UserPrefs {
     contrast: siteConfig.theme.defaultContrast,
     roundness: siteConfig.theme.defaultRoundness,
     wallpaper: siteConfig.layout.defaultWallpaperMode,
+    wallpaperImage: wallpaperConfig.fullscreenImage,
+    wallpaperDim: 50,
+    wallpaperBlur: 0,
     postLayout: siteConfig.layout.defaultPostLayout,
     sidebar: siteConfig.layout.defaultSidebarLayout,
     font: siteConfig.layout.defaultFont,
@@ -86,6 +94,23 @@ export function applyLanguage(lang: LanguageCode): void {
   });
 }
 
+export function resolveWallpaperUrl(wallpaperImage?: string): string {
+  const fallback = wallpaperConfig.fullscreenImage;
+  const raw = (wallpaperImage || '').trim();
+  if (!raw) return fallback;
+  if (raw === '__custom__') {
+    try {
+      const saved = localStorage.getItem(CUSTOM_BG_KEY);
+      if (saved && saved.startsWith('data:image/')) return saved;
+    } catch {
+      // Ignore storage access error
+    }
+    return fallback;
+  }
+  if (/^(https?:\/\/|\/)/i.test(raw)) return raw;
+  return fallback;
+}
+
 export function applyPrefs(prefs: UserPrefs, persist = true): void {
   const root = document.documentElement;
   const isDark = resolveIsDark(prefs.mode);
@@ -101,6 +126,22 @@ export function applyPrefs(prefs: UserPrefs, persist = true): void {
   // Google Sans Flex variable ROND axis (when font === 'rounded', push higher)
   const effectiveRond = prefs.font === 'rounded' ? Math.max(85, prefs.roundness) : prefs.roundness;
   root.style.setProperty('--md-font-rond', String(effectiveRond));
+
+  // Wallpaper image, scrim dimness & blur
+  const dim = Math.max(0, Math.min(90, Number.isFinite(prefs.wallpaperDim) ? prefs.wallpaperDim : 50));
+  const blur = Math.max(0, Math.min(24, Number.isFinite(prefs.wallpaperBlur) ? prefs.wallpaperBlur : 0));
+  root.style.setProperty('--md-wallpaper-scrim', `${dim}%`);
+  root.style.setProperty('--md-wallpaper-blur', `${blur}px`);
+
+  const effectiveBgUrl = resolveWallpaperUrl(prefs.wallpaperImage);
+  const backdropEl = document.getElementById('global-wallpaper-backdrop');
+  if (backdropEl) {
+    backdropEl.style.backgroundImage = `url(${JSON.stringify(effectiveBgUrl)})`;
+  }
+  const heroImgEl = document.getElementById('hero-banner-img') as HTMLImageElement | null;
+  if (heroImgEl && heroImgEl.getAttribute('src') !== effectiveBgUrl) {
+    heroImgEl.src = effectiveBgUrl;
+  }
 
   const tokens = generateM3TokensFromHex(prefs.seedHex, isDark, prefs.variant, prefs.contrast);
   applyM3TokensToRoot(tokens);
@@ -146,9 +187,30 @@ export function updatePrefs(partial: Partial<UserPrefs>): UserPrefs {
 }
 
 export function resetPrefs(): UserPrefs {
+  try {
+    localStorage.removeItem(CUSTOM_BG_KEY);
+  } catch {}
   const defaults = getDefaultPrefs();
   applyPrefs(defaults, true);
   return defaults;
+}
+
+export function setCustomWallpaperDataUrl(dataUrl: string): UserPrefs {
+  localStorage.setItem(CUSTOM_BG_KEY, dataUrl);
+  const current = loadPrefs();
+  const nextWallpaper: WallpaperMode = current.wallpaper === 'solid' ? 'translucent' : current.wallpaper;
+  return updatePrefs({ wallpaperImage: '__custom__', wallpaper: nextWallpaper });
+}
+
+export function clearCustomWallpaper(): UserPrefs {
+  try {
+    localStorage.removeItem(CUSTOM_BG_KEY);
+  } catch {}
+  return updatePrefs({
+    wallpaperImage: wallpaperConfig.fullscreenImage,
+    wallpaperDim: 50,
+    wallpaperBlur: 0,
+  });
 }
 
 export function toggleQuickDarkMode(): UserPrefs {
@@ -217,6 +279,9 @@ export function initLuminaRuntime(): void {
       resetPrefs,
       toggleQuickDarkMode,
       applyPrefs,
+      resolveWallpaperUrl,
+      setCustomWallpaperDataUrl,
+      clearCustomWallpaper,
       presets: M3_SEED_PRESETS,
     };
   }

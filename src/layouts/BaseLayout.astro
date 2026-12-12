@@ -123,6 +123,12 @@ const ogImage = new URL(image, siteConfig.url);
               var effRond = prefs.font === 'rounded' ? Math.max(85, prefs.roundness) : prefs.roundness;
               root.style.setProperty('--md-font-rond', String(effRond));
             }
+            if (typeof prefs.wallpaperDim === 'number') {
+              root.style.setProperty('--md-wallpaper-scrim', prefs.wallpaperDim + '%');
+            }
+            if (typeof prefs.wallpaperBlur === 'number') {
+              root.style.setProperty('--md-wallpaper-blur', prefs.wallpaperBlur + 'px');
+            }
           }
 
           if (raw) {
@@ -166,6 +172,21 @@ const ogImage = new URL(image, siteConfig.url);
       aria-hidden="true"
     />
     <div id="global-wallpaper-scrim" aria-hidden="true" />
+    <script is:inline>
+      (function restoreCustomWallpaperImmediate() {
+        try {
+          var prefsRaw = localStorage.getItem('lumina_m3e_prefs_v3');
+          if (!prefsRaw) return;
+          var prefs = JSON.parse(prefsRaw);
+          var img = prefs && typeof prefs.wallpaperImage === 'string' ? prefs.wallpaperImage.trim() : '';
+          if (!img) return;
+          var resolved = img === '__custom__' ? localStorage.getItem('lumina_m3e_custom_bg_v1') || '' : img;
+          if (!resolved || !/^(https?:\/\/|\/|data:image\/)/i.test(resolved)) return;
+          var bg = document.getElementById('global-wallpaper-backdrop');
+          if (bg) bg.style.backgroundImage = 'url(' + JSON.stringify(resolved) + ')';
+        } catch (e) {}
+      })();
+    </script>
 
     <Navbar />
 

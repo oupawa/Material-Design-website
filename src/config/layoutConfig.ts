@@ -9,6 +9,12 @@ export interface AnnouncementConfig {
   };
 }
 
+export interface WallpaperPreset {
+  id: string;
+  name: string;
+  url: string;
+}
+
 export interface WallpaperConfig {
   bannerImage: string;
   bannerTitle: string;
@@ -16,6 +22,7 @@ export interface WallpaperConfig {
   typewriterLines: string[];
   fullscreenImage: string;
   overlayOpacity: number;
+  presets: WallpaperPreset[];
 }
 
 export interface SidebarConfig {
@@ -45,6 +52,11 @@ export const wallpaperConfig: WallpaperConfig = {
   ],
   fullscreenImage: '/images/hero-banner.jpg',
   overlayOpacity: 0.45,
+  presets: [
+    { id: 'default', name: '默认流体', url: '/images/hero-banner.jpg' },
+    { id: 'm3', name: 'M3 质感', url: '/images/cover-m3.jpg' },
+    { id: 'edge', name: '边缘光影', url: '/images/cover-edge.jpg' },
+  ],
 };
 
 export const sidebarConfig: SidebarConfig = {
