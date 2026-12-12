@@ -766,6 +766,16 @@ const initialLabel =
         syncCardOpenState();
       }
     });
+    document.addEventListener('pointerdown', (e) => {
+      if (!isOpen) return;
+      const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
+      const target = e.target as Node | null;
+      const insideMusic = path.includes(root) || (target !== null && root.contains(target));
+      if (!insideMusic) {
+        isOpen = false;
+        syncCardOpenState();
+      }
+    });
 
     playBtn?.addEventListener('click', () => (isPlaying ? pausePlayback() : playCurrentTrack()));
     prevBtn?.addEventListener('click', () => selectTrack(getNextIndex(-1), true));
