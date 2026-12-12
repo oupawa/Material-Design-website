@@ -4,18 +4,37 @@ import Icon from '../components/Icon.astro';
 import { galleryConfig } from '../config';
 
 const categories = Array.from(new Set(galleryConfig.photos.map((p) => p.category)));
+const r1999 = galleryConfig.reverse1999;
 ---
 
 <BaseLayout title={galleryConfig.title} description={galleryConfig.subtitle}>
   <div class="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+    <!-- Top Gallery Header + Dedicated Section Switcher -->
     <header class="md3-card-filled mb-6 p-6 sm:p-8">
-      <div class="inline-flex items-center gap-1.5 rounded-full bg-primary-container px-3 py-1 text-xs font-bold text-on-primary-container">
-        <Icon name="photo_library" size={14} />
-        <span>Gallery · 光影画廊</span>
-      </div>
-      <h1 class="mt-3 text-3xl font-extrabold tracking-tight text-on-surface">{galleryConfig.title}</h1>
-      <p class="mt-1 text-sm text-on-surface-variant">{galleryConfig.subtitle}</p>
+      <div class="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <div class="inline-flex items-center gap-1.5 rounded-full bg-primary-container px-3 py-1 text-xs font-bold text-on-primary-container">
+            <Icon name="photo_library" size={14} />
+            <span>Gallery · 光影画廊</span>
+          </div>
+          <h1 class="mt-3 text-3xl font-extrabold tracking-tight text-on-surface">{galleryConfig.title}</h1>
+          <p class="mt-1 text-sm text-on-surface-variant">{galleryConfig.subtitle}</p>
+        </div>
 
+        <!-- M3 Expressive Section Switcher: 光影画廊 | Reverse 1999 -->
+        <div class="md3-segmented self-start" id="gallery-section-tabs" role="tablist" aria-label="相册板块切换">
+          <button type="button" role="tab" data-section="general" class="active" aria-selected="true">
+            <Icon name="photo_library" size={15} />
+            <span>精选画廊</span>
+          </button>
+          <button type="button" role="tab" data-section="reverse1999" aria-selected="false">
+            <Icon name="auto_awesome" size={15} />
+            <span>Reverse 1999</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- General Gallery Category Filters -->
       <div class="mt-5 flex flex-wrap gap-1.5 border-t border-outline-variant/60 pt-4" id="gallery-cat-filters">
         <button type="button" data-gcat="all" class="md3-chip active">
           全部 ({galleryConfig.photos.length})
@@ -24,52 +43,175 @@ const categories = Array.from(new Set(galleryConfig.photos.map((p) => p.category
           <button type="button" data-gcat={cat} class="md3-chip">{cat}</button>
         ))}
       </div>
+
+      <!-- Reverse 1999 Toolbar (shown when Reverse 1999 section is active) -->
+      <div
+        id="r1999-toolbar"
+        class="mt-5 hidden flex-wrap items-center justify-between gap-3 border-t border-outline-variant/60 pt-4"
+      >
+        <div class="flex flex-wrap items-center gap-1.5" id="r1999-orient-filters">
+          <button type="button" data-orient="all" class="md3-chip active">全部壁纸</button>
+          <button type="button" data-orient="landscape" class="md3-chip">横屏 PC</button>
+          <button type="button" data-orient="portrait" class="md3-chip">竖屏 手机</button>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <span
+            id="r1999-sync-badge"
+            class="rounded-full bg-secondary-container px-2.5 py-1 font-mono text-[11px] font-bold text-on-secondary-container"
+          >
+            官网同步 · {r1999.fallbackWallpapers.length} 张
+          </span>
+          <button
+            id="r1999-refresh-btn"
+            type="button"
+            class="md3-btn md3-btn-tonal md3-ripple px-3 py-1.5 text-xs"
+            title="从《重返未来：1999》官网重新拉取最新壁纸"
+          >
+            <Icon name="restart_alt" size={15} />
+            <span>刷新同步</span>
+          </button>
+          <a
+            href={r1999.officialUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            class="md3-btn md3-btn-outlined px-3 py-1.5 text-xs"
+          >
+            <span>官网原址</span>
+            <Icon name="open_in_new" size={14} />
+          </a>
+        </div>
+      </div>
     </header>
 
-    <!-- Masonry Photo Grid -->
-    <div class="columns-1 gap-5 space-y-5 sm:columns-2 lg:columns-3" id="gallery-grid">
-      {galleryConfig.photos.map((photo, idx) => (
-        <figure
-          class="gallery-item md3-card-elevated interactive break-inside-avoid overflow-hidden"
-          data-category={photo.category}
-          data-photo-idx={idx}
-        >
-          <button
-            type="button"
-            class="gallery-trigger group relative block w-full cursor-zoom-in overflow-hidden bg-surface-container-highest text-left"
-            data-src={photo.src}
-            data-title={photo.title}
-            data-desc={photo.description}
-            data-meta={`${photo.date} · ${photo.location}${photo.camera ? ` · ${photo.camera}` : ''}`}
+    <!-- =================================================================
+         SECTION 1: General Gallery Masonry Grid
+         ================================================================= -->
+    <section id="gallery-section-general" data-gallery-section="general">
+      <div class="columns-1 gap-5 space-y-5 sm:columns-2 lg:columns-3" id="gallery-grid">
+        {galleryConfig.photos.map((photo, idx) => (
+          <figure
+            class="gallery-item md3-card-elevated interactive break-inside-avoid overflow-hidden"
+            data-category={photo.category}
+            data-photo-idx={idx}
           >
-            <img
-              src={photo.src}
-              alt={photo.title}
-              loading="lazy"
-              class="h-auto w-full object-cover transition-transform duration-500 group-hover:scale-105"
-            />
-            <span class="absolute right-3 top-3 rounded-full bg-black/45 px-2.5 py-1 text-[11px] font-semibold text-white backdrop-blur-md">
-              {photo.category}
-            </span>
-          </button>
+            <button
+              type="button"
+              class="gallery-trigger group relative block w-full cursor-zoom-in overflow-hidden bg-surface-container-highest text-left"
+              data-src={photo.src}
+              data-title={photo.title}
+              data-desc={photo.description}
+              data-meta={`${photo.date} · ${photo.location}${photo.camera ? ` · ${photo.camera}` : ''}`}
+            >
+              <img
+                src={photo.src}
+                alt={photo.title}
+                loading="lazy"
+                referrerpolicy="no-referrer"
+                class="h-auto w-full object-cover transition-transform duration-500 group-hover:scale-105"
+              />
+              <span class="absolute right-3 top-3 rounded-full bg-black/45 px-2.5 py-1 text-[11px] font-semibold text-white backdrop-blur-md">
+                {photo.category}
+              </span>
+            </button>
 
-          <figcaption class="p-4">
-            <h2 class="text-sm font-bold text-on-surface">{photo.title}</h2>
-            <p class="mt-1 text-xs leading-relaxed text-on-surface-variant">{photo.description}</p>
-            <div class="mt-3 flex flex-wrap items-center gap-2 text-[11px] text-on-surface-variant">
-              <span class="inline-flex items-center gap-1">
-                <Icon name="calendar_month" size={13} />
-                {photo.date}
+            <figcaption class="p-4">
+              <h2 class="text-sm font-bold text-on-surface">{photo.title}</h2>
+              <p class="mt-1 text-xs leading-relaxed text-on-surface-variant">{photo.description}</p>
+              <div class="mt-3 flex flex-wrap items-center gap-2 text-[11px] text-on-surface-variant">
+                <span class="inline-flex items-center gap-1">
+                  <Icon name="calendar_month" size={13} />
+                  {photo.date}
+                </span>
+                <span class="inline-flex items-center gap-1">
+                  <Icon name="location_on" size={13} class="text-primary" />
+                  {photo.location}
+                </span>
+              </div>
+            </figcaption>
+          </figure>
+        ))}
+      </div>
+    </section>
+
+    <!-- =================================================================
+         SECTION 2: Reverse 1999 Official Wallpaper Gallery (Synced from re.bluepoch.com)
+         ================================================================= -->
+    <section
+      id="gallery-section-r1999"
+      data-gallery-section="reverse1999"
+      data-fallback={JSON.stringify(r1999.fallbackWallpapers)}
+      class="hidden space-y-6"
+    >
+      <!-- Feature Banner Note -->
+      <div class="md3-card-outlined flex flex-wrap items-center justify-between gap-3 px-5 py-4">
+        <div class="flex items-center gap-3">
+          <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-tertiary-container text-on-tertiary-container">
+            <Icon name="auto_awesome" size={20} />
+          </span>
+          <div>
+            <h2 class="text-sm font-extrabold text-on-surface">Reverse 1999 · 《重返未来：1999》官方壁纸</h2>
+            <p class="mt-0.5 text-xs text-on-surface-variant">{r1999.subtitle}</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Masonry Wallpaper Grid (SSR-seeded with verified official wallpapers, live-synced via Worker) -->
+      <div class="columns-1 gap-5 space-y-5 sm:columns-2 lg:columns-3" id="r1999-grid">
+        {r1999.fallbackWallpapers.map((wp) => (
+          <figure
+            class="r1999-item md3-card-elevated interactive break-inside-avoid overflow-hidden"
+            data-orientation={wp.orientation}
+          >
+            <button
+              type="button"
+              class="gallery-trigger group relative block w-full cursor-zoom-in overflow-hidden bg-surface-container-highest text-left"
+              data-src={wp.url}
+              data-title={wp.title}
+              data-desc={wp.orientation === 'portrait' ? '《重返未来：1999》官方高清竖屏手机壁纸' : '《重返未来：1999》官方高清横屏桌面壁纸'}
+              data-meta={`${wp.resolution}${wp.date ? ` · ${wp.date}` : ''} · re.bluepoch.com`}
+            >
+              <img
+                src={wp.url}
+                alt={wp.title}
+                loading="lazy"
+                referrerpolicy="no-referrer"
+                class="h-auto w-full object-cover transition-transform duration-500 group-hover:scale-105"
+              />
+              <span class="r1999-dim-badge absolute right-3 top-3 rounded-full bg-black/55 px-2.5 py-1 font-mono text-[10px] font-bold text-white backdrop-blur-md">
+                {wp.orientation === 'portrait' ? '竖屏' : '横屏'} · {wp.resolution}
               </span>
-              <span class="inline-flex items-center gap-1">
-                <Icon name="location_on" size={13} class="text-primary" />
-                {photo.location}
-              </span>
-            </div>
-          </figcaption>
-        </figure>
-      ))}
-    </div>
+            </button>
+
+            <figcaption class="flex items-center justify-between gap-2 px-4 py-3">
+              <div class="min-w-0">
+                <h3 class="truncate text-xs font-bold text-on-surface">{wp.title}</h3>
+                {wp.date && <p class="mt-0.5 font-mono text-[11px] text-on-surface-variant">{wp.date}</p>}
+              </div>
+              <button
+                type="button"
+                class="set-as-bg-btn md3-btn md3-btn-tonal shrink-0 px-2.5 py-1 text-[11px]"
+                data-bg-src={wp.url}
+                title="设为本站背景图并锁定"
+              >
+                设为背景
+              </button>
+            </figcaption>
+          </figure>
+        ))}
+      </div>
+
+      <!-- Pagination Load More -->
+      <div class="flex justify-center pt-2">
+        <button
+          id="r1999-load-more"
+          type="button"
+          class="md3-btn md3-btn-filled md3-ripple hidden px-6 py-2.5 text-sm"
+        >
+          <span>加载更多官网壁纸</span>
+        </button>
+      </div>
+    </section>
   </div>
 
   <!-- M3 Fullscreen Lightbox Dialog -->
@@ -82,33 +224,314 @@ const categories = Array.from(new Set(galleryConfig.photos.map((p) => p.category
     <button
       id="lightbox-close"
       type="button"
-      class="absolute right-5 top-5 flex h-11 w-11 items-center justify-center rounded-full bg-white/15 text-white transition-colors hover:bg-white/25"
+      class="absolute right-5 top-5 flex h-11 w-11 items-center justify-center rounded-full bg-white/15 text-white transition-colors hover:bg-white/25 cursor-pointer"
       aria-label="关闭大图预览"
     >
       <Icon name="close" size={22} />
     </button>
 
-    <div class="flex max-h-[82vh] max-w-5xl flex-col items-center">
-      <img id="lightbox-img" src="" alt="" class="max-h-[70vh] w-auto rounded-3xl object-contain shadow-2xl" />
+    <div class="flex max-h-[88vh] max-w-5xl flex-col items-center">
+      <img
+        id="lightbox-img"
+        src=""
+        alt=""
+        referrerpolicy="no-referrer"
+        class="max-h-[70vh] w-auto rounded-3xl object-contain shadow-2xl"
+      />
       <div class="mt-4 max-w-2xl text-center text-white">
         <h3 id="lightbox-title" class="text-lg font-bold" />
         <p id="lightbox-desc" class="mt-1 text-sm text-white/80" />
         <p id="lightbox-meta" class="mt-1 font-mono text-xs text-white/60" />
+        <div class="mt-3.5 flex flex-wrap items-center justify-center gap-2.5">
+          <button
+            id="lightbox-set-bg-btn"
+            type="button"
+            class="md3-btn md3-btn-filled px-4 py-2 text-xs"
+          >
+            <Icon name="palette" size={15} />
+            <span id="lightbox-set-bg-label">设为本站背景</span>
+          </button>
+          <a
+            id="lightbox-open-raw"
+            href="#"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-4 py-2 text-xs font-bold text-white transition-colors hover:bg-white/20"
+          >
+            <span>查看原图</span>
+            <Icon name="open_in_new" size={14} />
+          </a>
+        </div>
       </div>
     </div>
   </div>
 </BaseLayout>
 
 <script>
+  interface R1999Wallpaper {
+    id: number;
+    title: string;
+    resolution: string;
+    orientation: 'landscape' | 'portrait';
+    date: string;
+    url: string;
+  }
+
+  function escapeHtml(str: string): string {
+    return str
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function renderR1999Card(wp: R1999Wallpaper, currentOrient: string): string {
+    const hiddenCls = currentOrient !== 'all' && wp.orientation !== currentOrient ? ' hidden' : '';
+    const orientLabel = wp.orientation === 'portrait' ? '竖屏' : '横屏';
+    const desc =
+      wp.orientation === 'portrait'
+        ? '《重返未来：1999》官方高清竖屏手机壁纸'
+        : '《重返未来：1999》官方高清横屏桌面壁纸';
+    const meta = `${wp.resolution}${wp.date ? ` · ${wp.date}` : ''} · re.bluepoch.com`;
+
+    return `
+      <figure
+        class="r1999-item md3-card-elevated interactive break-inside-avoid overflow-hidden${hiddenCls}"
+        data-orientation="${escapeHtml(wp.orientation)}"
+      >
+        <button
+          type="button"
+          class="gallery-trigger group relative block w-full cursor-zoom-in overflow-hidden bg-surface-container-highest text-left"
+          data-src="${escapeHtml(wp.url)}"
+          data-title="${escapeHtml(wp.title)}"
+          data-desc="${escapeHtml(desc)}"
+          data-meta="${escapeHtml(meta)}"
+        >
+          <img
+            src="${escapeHtml(wp.url)}"
+            alt="${escapeHtml(wp.title)}"
+            loading="lazy"
+            referrerpolicy="no-referrer"
+            class="h-auto w-full object-cover transition-transform duration-500 group-hover:scale-105"
+          />
+          <span class="r1999-dim-badge absolute right-3 top-3 rounded-full bg-black/55 px-2.5 py-1 font-mono text-[10px] font-bold text-white backdrop-blur-md">
+            ${orientLabel} · ${escapeHtml(wp.resolution)}
+          </span>
+        </button>
+
+        <figcaption class="flex items-center justify-between gap-2 px-4 py-3">
+          <div class="min-w-0">
+            <h3 class="truncate text-xs font-bold text-on-surface">${escapeHtml(wp.title)}</h3>
+            ${wp.date ? `<p class="mt-0.5 font-mono text-[11px] text-on-surface-variant">${escapeHtml(wp.date)}</p>` : ''}
+          </div>
+          <button
+            type="button"
+            class="set-as-bg-btn md3-btn md3-btn-tonal shrink-0 px-2.5 py-1 text-[11px]"
+            data-bg-src="${escapeHtml(wp.url)}"
+            title="设为本站背景图并锁定"
+          >
+            设为背景
+          </button>
+        </figcaption>
+      </figure>
+    `;
+  }
+
   function setupGallery() {
+    const sectionTabs = Array.from(document.querySelectorAll<HTMLButtonElement>('#gallery-section-tabs [data-section]'));
+    const generalSection = document.getElementById('gallery-section-general');
+    const r1999Section = document.getElementById('gallery-section-r1999');
+    if (!generalSection || !r1999Section || r1999Section.dataset.bound === 'true') return;
+    r1999Section.dataset.bound = 'true';
+
+    const generalFiltersBar = document.getElementById('gallery-cat-filters');
+    const r1999Toolbar = document.getElementById('r1999-toolbar');
+    const r1999Grid = document.getElementById('r1999-grid');
+    const r1999SyncBadge = document.getElementById('r1999-sync-badge');
+    const r1999RefreshBtn = document.getElementById('r1999-refresh-btn') as HTMLButtonElement | null;
+    const r1999LoadMoreBtn = document.getElementById('r1999-load-more') as HTMLButtonElement | null;
+
     const filters = Array.from(document.querySelectorAll<HTMLButtonElement>('#gallery-cat-filters [data-gcat]'));
     const items = Array.from(document.querySelectorAll<HTMLElement>('.gallery-item'));
+    const orientFilters = Array.from(document.querySelectorAll<HTMLButtonElement>('#r1999-orient-filters [data-orient]'));
+
     const lightbox = document.getElementById('gallery-lightbox');
     const lbImg = document.getElementById('lightbox-img') as HTMLImageElement | null;
     const lbTitle = document.getElementById('lightbox-title');
     const lbDesc = document.getElementById('lightbox-desc');
     const lbMeta = document.getElementById('lightbox-meta');
     const lbClose = document.getElementById('lightbox-close');
+    const lbSetBgBtn = document.getElementById('lightbox-set-bg-btn');
+    const lbSetBgLabel = document.getElementById('lightbox-set-bg-label');
+    const lbOpenRaw = document.getElementById('lightbox-open-raw') as HTMLAnchorElement | null;
+
+    let currentOrient = 'all';
+    let r1999SyncedOnce = false;
+    let r1999CurrentPage = 1;
+    let r1999Total = 0;
+    let r1999Loading = false;
+    let r1999LoadedItems: R1999Wallpaper[] = [];
+    let currentLightboxSrc = '';
+    const ac = new AbortController();
+    const { signal } = ac;
+    document.addEventListener('astro:before-swap', () => ac.abort(), { once: true });
+
+    const applyAsSiteBackground = (url: string, feedbackBtn?: HTMLElement | null) => {
+      const api = (window as unknown as Record<string, any>).__LUMINA__;
+      if (!api || !url) return;
+      const cur = api.loadPrefs();
+      const nextWp = cur.wallpaper === 'solid' || cur.wallpaper === 'banner' ? 'translucent' : cur.wallpaper;
+      api.updatePrefs({
+        wallpaperImage: url,
+        wallpaperLocked: true,
+        wallpaper: nextWp,
+      });
+      if (feedbackBtn) {
+        const orig = feedbackBtn.textContent || '设为背景';
+        feedbackBtn.textContent = '已设为背景 ✓';
+        window.setTimeout(() => {
+          feedbackBtn.textContent = orig;
+        }, 1800);
+      }
+    };
+
+    const applyOrientFilter = () => {
+      r1999Grid?.querySelectorAll<HTMLElement>('.r1999-item').forEach((card) => {
+        const hide = currentOrient !== 'all' && card.dataset.orientation !== currentOrient;
+        card.classList.toggle('hidden', hide);
+      });
+    };
+
+    /** Auto-calibrate orientation & pixel resolution from actual loaded image dimensions */
+    const bindImageDimCalibration = () => {
+      r1999Grid?.querySelectorAll<HTMLImageElement>('.r1999-item img').forEach((img) => {
+        if (img.dataset.dimCalibrated === 'true') return;
+        img.dataset.dimCalibrated = 'true';
+        const calibrate = () => {
+          if (!img.naturalWidth || !img.naturalHeight) return;
+          const card = img.closest<HTMLElement>('.r1999-item');
+          const trigger = img.closest<HTMLButtonElement>('.gallery-trigger');
+          const badge = card?.querySelector<HTMLElement>('.r1999-dim-badge');
+          const orient = img.naturalHeight > img.naturalWidth ? 'portrait' : 'landscape';
+          const orientLabel = orient === 'portrait' ? '竖屏' : '横屏';
+          const resText = `${img.naturalWidth} × ${img.naturalHeight}`;
+          if (card) card.dataset.orientation = orient;
+          if (badge) badge.textContent = `${orientLabel} · ${resText}`;
+          if (trigger) {
+            trigger.dataset.desc =
+              orient === 'portrait'
+                ? '《重返未来：1999》官方高清竖屏手机壁纸'
+                : '《重返未来：1999》官方高清横屏桌面壁纸';
+          }
+          if (currentOrient !== 'all') applyOrientFilter();
+        };
+        if (img.complete && img.naturalWidth > 0) calibrate();
+        else img.addEventListener('load', calibrate, { once: true });
+      });
+    };
+    bindImageDimCalibration();
+
+    const fetchR1999Page = async (page: number, append: boolean, forceRefresh = false) => {
+      if (r1999Loading) return;
+      r1999Loading = true;
+      if (r1999RefreshBtn) r1999RefreshBtn.disabled = true;
+      if (r1999LoadMoreBtn) {
+        r1999LoadMoreBtn.disabled = true;
+        r1999LoadMoreBtn.textContent = '正在同步官网壁纸...';
+      }
+      if (!append && r1999SyncBadge) {
+        r1999SyncBadge.textContent = '正在同步官网壁纸...';
+      }
+
+      try {
+        const res = await fetch(
+          `/api/reverse1999-wallpapers?page=${page}&pageSize=18${forceRefresh ? '&refresh=1' : ''}`,
+          { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(9000) }
+        );
+        if (!res.ok || !(res.headers.get('content-type') || '').includes('application/json')) {
+          throw new Error('Worker endpoint unavailable');
+        }
+        const data = (await res.json()) as {
+          ok?: boolean;
+          page?: number;
+          total?: number;
+          hasMore?: boolean;
+          items?: R1999Wallpaper[];
+        };
+        if (!data.ok || !Array.isArray(data.items) || data.items.length === 0) {
+          throw new Error('Empty upstream list');
+        }
+
+        r1999SyncedOnce = true;
+        r1999CurrentPage = data.page || page;
+        r1999Total = data.total || data.items.length;
+
+        if (append) {
+          const existingIds = new Set(r1999LoadedItems.map((i) => i.id));
+          const freshOnly = data.items.filter((i) => !existingIds.has(i.id));
+          r1999LoadedItems = [...r1999LoadedItems, ...freshOnly];
+          if (r1999Grid && freshOnly.length > 0) {
+            r1999Grid.insertAdjacentHTML(
+              'beforeend',
+              freshOnly.map((wp) => renderR1999Card(wp, currentOrient)).join('')
+            );
+          }
+        } else {
+          r1999LoadedItems = data.items;
+          if (r1999Grid) {
+            r1999Grid.innerHTML = r1999LoadedItems.map((wp) => renderR1999Card(wp, currentOrient)).join('');
+          }
+        }
+        bindImageDimCalibration();
+
+        if (r1999SyncBadge) {
+          r1999SyncBadge.textContent = `官网实时同步 · 已加载 ${r1999LoadedItems.length} / ${r1999Total} 张`;
+        }
+        if (r1999LoadMoreBtn) {
+          r1999LoadMoreBtn.classList.toggle('hidden', !data.hasMore);
+          r1999LoadMoreBtn.textContent = `加载更多官网壁纸（剩余 ${Math.max(0, r1999Total - r1999LoadedItems.length)} 张）`;
+        }
+      } catch {
+        // Keep SSR-seeded official wallpapers cleanly visible
+        if (r1999SyncBadge && !r1999SyncedOnce) {
+          const fallbackCount = r1999Grid?.querySelectorAll('.r1999-item').length || 0;
+          r1999SyncBadge.textContent = `官网精选缓存 · ${fallbackCount} 张`;
+        }
+        if (r1999LoadMoreBtn && !r1999SyncedOnce) {
+          r1999LoadMoreBtn.classList.add('hidden');
+        }
+      } finally {
+        r1999Loading = false;
+        if (r1999RefreshBtn) r1999RefreshBtn.disabled = false;
+        if (r1999LoadMoreBtn) r1999LoadMoreBtn.disabled = false;
+      }
+    };
+
+    const switchSection = (sec: 'general' | 'reverse1999') => {
+      const isR1999 = sec === 'reverse1999';
+      sectionTabs.forEach((t) => {
+        const active = t.dataset.section === sec;
+        t.classList.toggle('active', active);
+        t.setAttribute('aria-selected', active ? 'true' : 'false');
+      });
+      generalSection.classList.toggle('hidden', isR1999);
+      r1999Section.classList.toggle('hidden', !isR1999);
+      generalFiltersBar?.classList.toggle('hidden', isR1999);
+      if (r1999Toolbar) {
+        r1999Toolbar.classList.toggle('hidden', !isR1999);
+        r1999Toolbar.classList.toggle('flex', isR1999);
+      }
+      if (isR1999 && !r1999SyncedOnce) {
+        fetchR1999Page(1, false, false);
+      }
+    };
+
+    sectionTabs.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const target = btn.dataset.section === 'reverse1999' ? 'reverse1999' : 'general';
+        switchSection(target);
+      });
+    });
 
     filters.forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -120,29 +543,69 @@ const categories = Array.from(new Set(galleryConfig.photos.map((p) => p.category
       });
     });
 
+    orientFilters.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        currentOrient = btn.dataset.orient || 'all';
+        orientFilters.forEach((b) => b.classList.toggle('active', b === btn));
+        applyOrientFilter();
+      });
+    });
+
+    r1999RefreshBtn?.addEventListener('click', () => fetchR1999Page(1, false, true));
+    r1999LoadMoreBtn?.addEventListener('click', () => fetchR1999Page(r1999CurrentPage + 1, true, false));
+
+    // Lightbox & delegated click handlers (covers both static & dynamically loaded Reverse 1999 cards)
     const closeLightbox = () => {
       lightbox?.classList.add('hidden');
       lightbox?.classList.remove('flex');
     };
 
-    document.querySelectorAll<HTMLButtonElement>('.gallery-trigger').forEach((trigger) => {
-      trigger.addEventListener('click', () => {
-        if (!lightbox || !lbImg) return;
-        lbImg.src = trigger.dataset.src || '';
-        lbImg.alt = trigger.dataset.title || '';
-        if (lbTitle) lbTitle.textContent = trigger.dataset.title || '';
-        if (lbDesc) lbDesc.textContent = trigger.dataset.desc || '';
-        if (lbMeta) lbMeta.textContent = trigger.dataset.meta || '';
-        lightbox.classList.remove('hidden');
-        lightbox.classList.add('flex');
-      });
+    document.addEventListener(
+      'click',
+      (e) => {
+        const target = e.target as HTMLElement | null;
+        if (!target) return;
+
+        const setBgBtn = target.closest<HTMLButtonElement>('.set-as-bg-btn');
+        if (setBgBtn && r1999Section.contains(setBgBtn)) {
+          applyAsSiteBackground(setBgBtn.dataset.bgSrc || '', setBgBtn);
+          return;
+        }
+
+        const trigger = target.closest<HTMLButtonElement>('.gallery-trigger');
+        if (trigger && (generalSection.contains(trigger) || r1999Section.contains(trigger))) {
+          if (!lightbox || !lbImg) return;
+          currentLightboxSrc = trigger.dataset.src || '';
+          lbImg.src = currentLightboxSrc;
+          lbImg.alt = trigger.dataset.title || '';
+          if (lbTitle) lbTitle.textContent = trigger.dataset.title || '';
+          if (lbDesc) lbDesc.textContent = trigger.dataset.desc || '';
+          if (lbMeta) lbMeta.textContent = trigger.dataset.meta || '';
+          if (lbOpenRaw) lbOpenRaw.href = currentLightboxSrc;
+          if (lbSetBgLabel) lbSetBgLabel.textContent = '设为本站背景';
+          lightbox.classList.remove('hidden');
+          lightbox.classList.add('flex');
+        }
+      },
+      { signal }
+    );
+
+    lbSetBgBtn?.addEventListener('click', () => {
+      if (currentLightboxSrc) {
+        applyAsSiteBackground(currentLightboxSrc, lbSetBgLabel);
+      }
     });
 
     lbClose?.addEventListener('click', closeLightbox);
     lightbox?.addEventListener('click', (e) => {
       if (e.target === lightbox) closeLightbox();
     });
-    window.addEventListener('lumina:close-overlays', closeLightbox);
+    window.addEventListener('lumina:close-overlays', closeLightbox, { signal });
+
+    // Support direct hash navigation: /gallery#reverse-1999
+    if (window.location.hash.toLowerCase().includes('reverse')) {
+      switchSection('reverse1999');
+    }
   }
 
   document.addEventListener('astro:page-load', setupGallery);

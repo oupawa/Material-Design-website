@@ -73,6 +73,8 @@ interface SponsorsPayload {
 }
 
 const AFDIAN_QUERY_SPONSOR_URL = 'https://afdian.com/api/open/query-sponsor';
+const REVERSE1999_WALLPAPER_API = 'https://re.bluepoch.com/activity/official/websites/picture/query';
+const REVERSE1999_CACHE_TTL_SEC = 600;
 const BUILTIN_RANDOM_WALLPAPER_APIS: Record<string, { pc: string; mobile: string }> = {
   alcy: {
     pc: 'https://t.alcy.cc/pc',
@@ -1320,6 +1322,197 @@ async function handleRandomWallpaperRoute(request: Request, url: URL): Promise<R
 }
 
 /* ============================================================================
+   Reverse: 1999 Official Wallpaper Sync API (re.bluepoch.com)
+   ============================================================================ */
+export interface Reverse1999WallpaperItem {
+  id: number;
+  title: string;
+  resolution: string;
+  orientation: 'landscape' | 'portrait';
+  date: string;
+  url: string;
+}
+
+interface Reverse1999WallpapersPayload {
+  ok: boolean;
+  source: 'bluepoch';
+  page: number;
+  pageSize: number;
+  total: number;
+  hasMore: boolean;
+  syncedAt: string;
+  items: Reverse1999WallpaperItem[];
+}
+
+export function parseReverse1999WallpaperRecord(rec: Record<string, unknown>): Reverse1999WallpaperItem | null {
+  const url = toHttpsUrl(rec.pictureUrl);
+  if (!url || !/^https:\/\//i.test(url)) return null;
+
+  const id = Number(rec.id || 0);
+  const rawTitle = typeof rec.title === 'string' ? rec.title.trim() : '';
+  let decodedUrl = url;
+  try {
+    decodedUrl = decodeURIComponent(url);
+  } catch {}
+
+  const dimMatch =
+    rawTitle.match(/(\d{3,4})\s*[x×*]\s*(\d{3,4})/i) || decodedUrl.match(/(\d{3,4})\s*[x×]\s*(\d{3,4})/i);
+  const d1 = dimMatch ? Number(dimMatch[1]) : 2560;
+  const d2 = dimMatch ? Number(dimMatch[2]) : 1440;
+
+  // Bluepoch CMS filenames accurately indicate 横版 (landscape) vs 竖版 (portrait),
+  // while `title` often lists dimensions in swapped order (e.g. "横版-1125x2436" is 2436x1125 landscape).
+  let orientation: 'landscape' | 'portrait';
+  if (/横版|横屏/.test(decodedUrl)) {
+    orientation = 'landscape';
+  } else if (/竖版|竖屏/.test(decodedUrl)) {
+    orientation = 'portrait';
+  } else {
+    orientation = d2 > d1 ? 'portrait' : 'landscape';
+  }
+
+  const width = orientation === 'landscape' ? Math.max(d1, d2) : Math.min(d1, d2);
+  const height = orientation === 'landscape' ? Math.min(d1, d2) : Math.max(d1, d2);
+  const resolution = dimMatch ? `${width} × ${height}` : rawTitle || '高清壁纸';
+
+  const rawDate = String(rec.onlineTime || rec.updateTime || '').trim();
+  const dateMatch = rawDate.match(/^(\d{4}-\d{2}-\d{2})/);
+  const date = dateMatch ? dateMatch[1] : '';
+
+  const label = orientation === 'portrait' ? `竖屏手机壁纸 · ${resolution}` : `横屏桌面壁纸 · ${resolution}`;
+  return {
+    id,
+    title: id > 0 ? `重返未来：1999 #${id}` : label,
+    resolution,
+    orientation,
+    date,
+    url,
+  };
+}
+
+async function fetchReverse1999WallpapersPage(page: number, pageSize: number): Promise<Reverse1999WallpapersPayload> {
+  const res = await fetch(REVERSE1999_WALLPAPER_API, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json; charset=UTF-8',
+      Accept: 'application/json, text/javascript, */*; q=0.01',
+      'X-Requested-With': 'XMLHttpRequest',
+      Origin: 'https://re.bluepoch.com',
+      Referer: 'https://re.bluepoch.com/home/detail.html',
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+    },
+    body: JSON.stringify({ current: page, pageSize }),
+  });
+
+  if (!res.ok) {
+    throw new Error(`Bluepoch HTTP ${res.status}`);
+  }
+  const raw = (await res.json()) as {
+    code?: number;
+    msg?: string;
+    data?: {
+      pageData?: Array<Record<string, unknown>>;
+      total?: number;
+      current?: number;
+      pageSize?: number;
+    };
+  };
+  if (raw.code !== 200 || !raw.data || !Array.isArray(raw.data.pageData)) {
+    throw new Error(`Bluepoch API code=${String(raw.code)}`);
+  }
+
+  const items = raw.data.pageData
+    .map(parseReverse1999WallpaperRecord)
+    .filter((item): item is Reverse1999WallpaperItem => item !== null);
+  const total = Number(raw.data.total || items.length);
+  const current = Number(raw.data.current || page);
+  const size = Number(raw.data.pageSize || pageSize);
+
+  return {
+    ok: true,
+    source: 'bluepoch',
+    page: current,
+    pageSize: size,
+    total,
+    hasMore: current * size < total && items.length > 0,
+    syncedAt: new Date().toISOString(),
+    items,
+  };
+}
+
+async function handleReverse1999WallpapersRoute(request: Request, env: Env, url: URL): Promise<Response> {
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    return jsonResponse({ error: 'Method Not Allowed' }, 405);
+  }
+  const page = Math.max(1, Math.min(50, Math.floor(Number(url.searchParams.get('page') || '1') || 1)));
+  const pageSize = Math.max(6, Math.min(30, Math.floor(Number(url.searchParams.get('pageSize') || '18') || 18)));
+  const forceRefresh = url.searchParams.get('refresh') === '1';
+
+  const kvKey = `r1999_wp_v1:p${page}_s${pageSize}`;
+  const cacheUrl = `https://r1999-cache.sonetto.internal/v1/p${page}_s${pageSize}`;
+  const kv = getSiteKv(env);
+  const edgeCache = getEdgeCache();
+
+  if (!forceRefresh) {
+    if (kv) {
+      try {
+        const cached = await kv.get(kvKey);
+        if (cached) {
+          return jsonResponse(JSON.parse(cached), 200, 'public, max-age=120, s-maxage=600');
+        }
+      } catch {}
+    }
+    if (edgeCache) {
+      try {
+        const hit = await edgeCache.match(cacheUrl);
+        if (hit) {
+          return jsonResponse(await hit.json(), 200, 'public, max-age=120, s-maxage=600');
+        }
+      } catch {}
+    }
+  }
+
+  try {
+    const fresh = await fetchReverse1999WallpapersPage(page, pageSize);
+    const serialized = JSON.stringify(fresh);
+    if (kv) {
+      try {
+        await kv.put(kvKey, serialized, { expirationTtl: REVERSE1999_CACHE_TTL_SEC });
+      } catch {}
+    }
+    if (edgeCache) {
+      try {
+        await edgeCache.put(
+          cacheUrl,
+          new Response(serialized, {
+            headers: {
+              'Content-Type': 'application/json; charset=utf-8',
+              'Cache-Control': `public, max-age=${REVERSE1999_CACHE_TTL_SEC}`,
+            },
+          })
+        );
+      } catch {}
+    }
+    return jsonResponse(fresh, 200, 'public, max-age=120, s-maxage=600');
+  } catch {
+    return jsonResponse(
+      {
+        ok: false,
+        source: 'bluepoch',
+        page,
+        pageSize,
+        total: 0,
+        hasMore: false,
+        syncedAt: new Date().toISOString(),
+        items: [],
+      } satisfies Reverse1999WallpapersPayload,
+      200,
+      'no-store'
+    );
+  }
+}
+
+/* ============================================================================
    Cloudflare Worker Fetch Handler
    ============================================================================ */
 export default {
@@ -1341,7 +1534,12 @@ export default {
       return handleRandomWallpaperRoute(request, url);
     }
 
-    // 4. Live Sponsors Endpoint
+    // 4. Reverse: 1999 Official Wallpaper Sync API (re.bluepoch.com)
+    if (url.pathname === '/api/reverse1999-wallpapers' || url.pathname === '/api/reverse1999-wallpapers/') {
+      return handleReverse1999WallpapersRoute(request, env, url);
+    }
+
+    // 5. Live Sponsors Endpoint
     if (url.pathname === '/api/sponsors' || url.pathname === '/api/sponsors/') {
       if (request.method !== 'GET' && request.method !== 'HEAD') {
         return jsonResponse({ error: 'Method Not Allowed' }, 405);
