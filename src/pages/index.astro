@@ -33,16 +33,6 @@ const categories = getCategoriesMap(posts);
               if (el && active && /^(https?:\/\/|\/|data:image\/)/i.test(active)) {
                 el.setAttribute('src', active);
               }
-              if (active) {
-                var accentRaw = sessionStorage.getItem('sonetto_wallpaper_accent_map_v2');
-                if (accentRaw) {
-                  var accentMap = JSON.parse(accentRaw);
-                  if (accentMap && typeof accentMap[active] === 'string') {
-                    document.documentElement.style.setProperty('--md-wallpaper-accent', accentMap[active]);
-                    document.documentElement.dataset.wallpaperAccent = accentMap[active];
-                  }
-                }
-              }
             } catch (e) {}
           })();
         </script>
@@ -50,40 +40,18 @@ const categories = getCategoriesMap(posts);
         <div class="absolute inset-x-0 bottom-0 p-6 text-white sm:p-10">
           <div
             id="resonance-pill"
-            class="mb-2.5 inline-flex items-center gap-2 rounded-full bg-white/18 px-3.5 py-1 text-xs font-bold backdrop-blur-md"
+            class="mb-2.5 inline-flex items-center gap-1.5 rounded-full bg-white/18 px-3.5 py-1 text-xs font-bold backdrop-blur-md"
           >
-            <svg
-              id="resonance-brain-icon"
-              xmlns="http://www.w3.org/2000/svg"
-              width="18"
-              height="18"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.95"
-              stroke-linecap="round"
-              stroke-linejoin="round"
+            <img
+              id="resonance-icon"
+              src="/images/resonance-icon.png"
+              alt=""
+              width="15"
+              height="22"
               aria-hidden="true"
-              class="resonance-brain-icon inline-block shrink-0 align-middle"
-            >
-              <path
-                d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"
-                fill="currentColor"
-                fill-opacity="0.3"
-              />
-              <path
-                d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"
-                fill="currentColor"
-                fill-opacity="0.3"
-              />
-              <path d="M15 13a4.5 4.5 0 0 1-3-4 4.5 4.5 0 0 1-3 4" />
-              <path d="M17.599 6.5a3 3 0 0 0 .399-1.375" />
-              <path d="M6.003 5.125A3 3 0 0 0 6.401 6.5" />
-              <path d="M3.477 10.896a4 4 0 0 1 .585-.396" />
-              <path d="M19.938 10.5a4 4 0 0 1 .585.396" />
-              <path d="M6 18a4 4 0 0 1-1.967-.516" />
-              <path d="M19.967 17.484A4 4 0 0 1 18 18" />
-            </svg>
+              decoding="async"
+              class="resonance-wand-icon -my-0.5 inline-block h-[22px] w-auto shrink-0 select-none object-contain align-middle"
+            />
             <span>Resonance</span>
           </div>
           <h1 class="m3e-display-hero text-3xl sm:text-5xl">
@@ -311,13 +279,7 @@ const categories = getCategoriesMap(posts);
 </script>
 
 <style>
-  .resonance-brain-icon {
-    color: var(--md-wallpaper-accent, var(--md-sys-color-tertiary-fixed));
-    filter: drop-shadow(
-      0 0 6px color-mix(in srgb, var(--md-wallpaper-accent, var(--md-sys-color-tertiary-fixed)) 52%, transparent)
-    );
-    transition:
-      color 360ms cubic-bezier(0.2, 0, 0, 1),
-      filter 360ms cubic-bezier(0.2, 0, 0, 1);
+  .resonance-wand-icon {
+    filter: drop-shadow(0 0 3px rgba(255, 255, 255, 0.38)) drop-shadow(0 1px 2px rgba(0, 0, 0, 0.45));
   }
 </style>
