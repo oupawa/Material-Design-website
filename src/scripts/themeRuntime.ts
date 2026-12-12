@@ -854,9 +854,65 @@ export function attachMaterialRipples(): void {
   });
 }
 
+const scrollLockOwners = new Set<string>();
+const scrollUnlockTimers = new Map<string, number>();
+
+export function lockPageScroll(ownerId: string): void {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  const pending = scrollUnlockTimers.get(ownerId);
+  if (pending !== undefined) {
+    window.clearTimeout(pending);
+    scrollUnlockTimers.delete(ownerId);
+  }
+  const wasEmpty = scrollLockOwners.size === 0;
+  scrollLockOwners.add(ownerId);
+  if (wasEmpty) {
+    const root = document.documentElement;
+    const scrollbarWidth = Math.max(0, window.innerWidth - root.clientWidth);
+    root.style.setProperty('--md-scroll-lock-pad', `${scrollbarWidth}px`);
+    root.classList.add('md3-scroll-locked');
+  }
+}
+
+export function unlockPageScroll(ownerId: string, delayMs = 0): void {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  const existing = scrollUnlockTimers.get(ownerId);
+  if (existing !== undefined) {
+    window.clearTimeout(existing);
+    scrollUnlockTimers.delete(ownerId);
+  }
+
+  const doUnlock = () => {
+    scrollUnlockTimers.delete(ownerId);
+    scrollLockOwners.delete(ownerId);
+    if (scrollLockOwners.size === 0) {
+      const root = document.documentElement;
+      root.classList.remove('md3-scroll-locked');
+      root.style.removeProperty('--md-scroll-lock-pad');
+    }
+  };
+
+  if (delayMs > 0) {
+    scrollUnlockTimers.set(ownerId, window.setTimeout(doUnlock, delayMs));
+  } else {
+    doUnlock();
+  }
+}
+
+export function releaseAllScrollLocks(): void {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  scrollUnlockTimers.forEach((id) => window.clearTimeout(id));
+  scrollUnlockTimers.clear();
+  scrollLockOwners.clear();
+  const root = document.documentElement;
+  root.classList.remove('md3-scroll-locked');
+  root.style.removeProperty('--md-scroll-lock-pad');
+}
+
 let initialized = false;
 
 export function initLuminaRuntime(): void {
+  releaseAllScrollLocks();
   let prefs = loadPrefs();
   // On every fresh page load (when not locked), keep external random APIs disabled by default
   // and always launch with Reverse: 1999 official wallpapers.
@@ -880,6 +936,7 @@ export function initLuminaRuntime(): void {
   if (!initialized) {
     initialized = true;
     attachMaterialRipples();
+    document.addEventListener('astro:before-swap', releaseAllScrollLocks);
 
     window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
       const latest = loadPrefs();
@@ -936,6 +993,9 @@ export function initLuminaRuntime(): void {
       addCustomWallpaperApi,
       removeCustomWallpaperApi,
       isMobileViewport,
+      lockPageScroll,
+      unlockPageScroll,
+      releaseAllScrollLocks,
       presets: M3_SEED_PRESETS,
     };
   }

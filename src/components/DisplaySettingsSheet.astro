@@ -42,7 +42,7 @@ import { wallpaperConfig } from '../config';
     </div>
 
     <!-- Scrollable Controls -->
-    <div class="settings-sheet-body flex-1 space-y-6 overflow-y-auto px-6 py-5">
+    <div class="settings-sheet-body flex-1 space-y-6 overflow-y-auto overscroll-contain px-6 py-5">
       <!-- 1. Color Mode -->
       <section>
         <h3 class="mb-2.5 text-xs font-bold uppercase tracking-wider text-on-surface-variant" data-i18n="settings.colorMode">
@@ -1164,6 +1164,7 @@ import { wallpaperConfig } from '../config';
 
     const openSheet = (e?: Event) => {
       syncUI();
+      getApi()?.lockPageScroll?.('settings-sheet');
       backdrop.dataset.open = 'true';
       backdrop.setAttribute('aria-hidden', 'false');
       const detail = (e as CustomEvent<{ section?: string }> | undefined)?.detail;
@@ -1174,8 +1175,10 @@ import { wallpaperConfig } from '../config';
       }
     };
     const closeSheet = () => {
+      if (backdrop.dataset.open !== 'true') return;
       backdrop.dataset.open = 'false';
       backdrop.setAttribute('aria-hidden', 'true');
+      getApi()?.unlockPageScroll?.('settings-sheet', 260);
     };
 
     window.addEventListener('lumina:open-settings', openSheet, { signal });

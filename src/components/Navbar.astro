@@ -170,7 +170,7 @@ function isActive(href?: string): boolean {
 <div
   id="mobile-drawer-overlay"
   data-open="false"
-  class="mobile-drawer-backdrop fixed inset-0 z-50 bg-black/45 backdrop-blur-[3px] lg:hidden"
+  class="mobile-drawer-backdrop fixed inset-0 z-50 overflow-hidden bg-black/45 backdrop-blur-[3px] lg:hidden"
   aria-hidden="true"
 >
   <aside
@@ -201,7 +201,7 @@ function isActive(href?: string): boolean {
       </button>
     </div>
 
-    <div class="mobile-drawer-body flex-1 space-y-1 overflow-y-auto px-1">
+    <div class="mobile-drawer-body flex-1 space-y-1 overflow-y-auto overscroll-contain px-1">
       {navBarConfig.items.map((item) => {
         if (item.children) {
           return (
@@ -389,17 +389,26 @@ function isActive(href?: string): boolean {
     const closeBtn = document.getElementById('mobile-menu-close');
     const overlay = document.getElementById('mobile-drawer-overlay');
 
+    const getLuminaApi = () =>
+      (window as unknown as Record<string, {
+        toggleQuickDarkMode?: () => void;
+        lockPageScroll?: (ownerId: string) => void;
+        unlockPageScroll?: (ownerId: string, delayMs?: number) => void;
+      }>).__LUMINA__;
+
     const openDrawer = () => {
       if (!overlay) return;
+      getLuminaApi()?.lockPageScroll?.('mobile-drawer');
       overlay.dataset.open = 'true';
       overlay.setAttribute('aria-hidden', 'false');
       openBtn?.setAttribute('aria-expanded', 'true');
     };
     const closeDrawer = () => {
-      if (!overlay) return;
+      if (!overlay || overlay.dataset.open !== 'true') return;
       overlay.dataset.open = 'false';
       overlay.setAttribute('aria-hidden', 'true');
       openBtn?.setAttribute('aria-expanded', 'false');
+      getLuminaApi()?.unlockPageScroll?.('mobile-drawer', 260);
     };
 
     openBtn?.addEventListener('click', openDrawer, { signal });

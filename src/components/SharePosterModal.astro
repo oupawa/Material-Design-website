@@ -193,14 +193,23 @@ const { title, description, category, date } = Astro.props;
       ctx.globalAlpha = 1;
     };
 
+    const getApi = () =>
+      (window as unknown as Record<string, {
+        lockPageScroll?: (ownerId: string) => void;
+        unlockPageScroll?: (ownerId: string, delayMs?: number) => void;
+      }>).__LUMINA__;
+
     const open = () => {
       drawPoster();
+      getApi()?.lockPageScroll?.('poster-modal');
       backdrop.classList.remove('hidden');
       backdrop.classList.add('flex');
     };
     const close = () => {
+      if (backdrop.classList.contains('hidden')) return;
       backdrop.classList.add('hidden');
       backdrop.classList.remove('flex');
+      getApi()?.unlockPageScroll?.('poster-modal');
     };
 
     window.addEventListener('lumina:open-poster', open);

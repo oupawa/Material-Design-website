@@ -555,9 +555,17 @@ const r1999 = galleryConfig.reverse1999;
     r1999LoadMoreBtn?.addEventListener('click', () => fetchR1999Page(r1999CurrentPage + 1, true, false));
 
     // Lightbox & delegated click handlers (covers both static & dynamically loaded Reverse 1999 cards)
+    const getScrollApi = () =>
+      (window as unknown as Record<string, {
+        lockPageScroll?: (ownerId: string) => void;
+        unlockPageScroll?: (ownerId: string, delayMs?: number) => void;
+      }>).__LUMINA__;
+
     const closeLightbox = () => {
-      lightbox?.classList.add('hidden');
-      lightbox?.classList.remove('flex');
+      if (!lightbox || lightbox.classList.contains('hidden')) return;
+      lightbox.classList.add('hidden');
+      lightbox.classList.remove('flex');
+      getScrollApi()?.unlockPageScroll?.('gallery-lightbox');
     };
 
     document.addEventListener(
@@ -583,6 +591,7 @@ const r1999 = galleryConfig.reverse1999;
           if (lbMeta) lbMeta.textContent = trigger.dataset.meta || '';
           if (lbOpenRaw) lbOpenRaw.href = currentLightboxSrc;
           if (lbSetBgLabel) lbSetBgLabel.textContent = '设为本站背景';
+          getScrollApi()?.lockPageScroll?.('gallery-lightbox');
           lightbox.classList.remove('hidden');
           lightbox.classList.add('flex');
         }

@@ -30,7 +30,7 @@ import Icon from './Icon.astro';
     </div>
 
     <!-- Results Area -->
-    <div id="lumina-search-results" class="max-h-[60vh] overflow-y-auto p-3">
+    <div id="lumina-search-results" class="max-h-[60vh] overflow-y-auto overscroll-contain p-3">
       <div class="px-4 py-10 text-center text-sm text-on-surface-variant">
         输入关键词以通过 Pagefind 索引检索全站内容
       </div>
@@ -97,7 +97,14 @@ import Icon from './Icon.astro';
     const input = document.getElementById('lumina-search-input') as HTMLInputElement | null;
     const resultsEl = document.getElementById('lumina-search-results');
 
+    const getApi = () =>
+      (window as unknown as Record<string, {
+        lockPageScroll?: (ownerId: string) => void;
+        unlockPageScroll?: (ownerId: string, delayMs?: number) => void;
+      }>).__LUMINA__;
+
     const openModal = async () => {
+      getApi()?.lockPageScroll?.('search-modal');
       backdrop?.classList.remove('hidden');
       backdrop?.classList.add('flex');
       await ensureSearchEngine();
@@ -105,8 +112,10 @@ import Icon from './Icon.astro';
     };
 
     const closeModal = () => {
-      backdrop?.classList.add('hidden');
-      backdrop?.classList.remove('flex');
+      if (!backdrop || backdrop.classList.contains('hidden')) return;
+      backdrop.classList.add('hidden');
+      backdrop.classList.remove('flex');
+      getApi()?.unlockPageScroll?.('search-modal');
     };
 
     window.addEventListener('lumina:open-search', openModal);

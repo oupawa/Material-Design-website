@@ -231,6 +231,17 @@ body {
   overflow-x: clip;
 }
 
+/* Zero-layout-shift page scroll lock when any drawer/sheet/modal is open
+   (eliminates overlapping double scrollbars at the browser edge) */
+html.md3-scroll-locked {
+  overflow: hidden !important;
+  overscroll-behavior: none;
+}
+html.md3-scroll-locked body {
+  overflow: hidden !important;
+  padding-right: var(--md-scroll-lock-pad, 0px);
+}
+
 h1, h2, h3, .m3e-display {
   font-variation-settings: "ROND" var(--md-font-rond), "opsz" 48;
   letter-spacing: -0.024em;
