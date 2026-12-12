@@ -38,12 +38,6 @@ const initialLabel =
             referrerpolicy="no-referrer"
             class="h-full w-full object-cover"
           />
-          <span
-            id="music-playing-dot"
-            class="absolute bottom-1 right-1 hidden text-primary drop-shadow-xs"
-          >
-            <ExpressiveShape variant="flower-12" size={18} class="m3e-spin-expressive" />
-          </span>
         </div>
         <div class="min-w-0 flex-1">
           <div id="music-title" class="truncate text-sm font-extrabold text-on-surface">
@@ -440,7 +434,6 @@ const initialLabel =
     const lyricSecondaryEl = document.getElementById('music-lyric-secondary');
     const lyricBox = document.getElementById('music-lyric-box');
     const statusHintEl = document.getElementById('music-status-hint');
-    const playingDot = document.getElementById('music-playing-dot');
     const fabShape = root.querySelector('.music-fab-shape');
     const curEl = document.getElementById('music-time-cur');
     const durEl = document.getElementById('music-time-dur');
@@ -590,7 +583,6 @@ const initialLabel =
         playBtn.querySelector('.icon-play')?.classList.toggle('hidden', isPlaying);
         playBtn.querySelector('.icon-pause')?.classList.toggle('hidden', !isPlaying);
       }
-      playingDot?.classList.toggle('hidden', !isPlaying);
       fabShape?.classList.toggle('m3e-spin-expressive', isPlaying);
       syncMiniLyricVisibility();
 
