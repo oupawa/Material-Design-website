@@ -32,9 +32,9 @@ export const commentConfig: CommentConfig = {
   provider: 'giscus',
   giscus: {
     repo: 'oupawa/Material-Design-website',
-    repoId: '', // 在 https://giscus.app/zh-CN 生成后填入 data-repo-id
+    repoId: 'R_kgDOWQPD2w',
     category: 'Announcements',
-    categoryId: '', // 在 https://giscus.app/zh-CN 生成后填入 data-category-id
+    categoryId: 'DIC_kwDOWQPD284DNRit',
     mapping: 'pathname',
     lang: 'zh-CN',
   },
