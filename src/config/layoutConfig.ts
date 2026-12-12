@@ -15,6 +15,15 @@ export interface WallpaperPreset {
   url: string;
 }
 
+export interface RandomWallpaperApiSource {
+  id: string;
+  name: string;
+  description: string;
+  pc: string;
+  mobile: string;
+  builtin?: boolean;
+}
+
 export interface WallpaperConfig {
   bannerImage: string;
   bannerTitle: string;
@@ -27,6 +36,7 @@ export interface WallpaperConfig {
     pc: string;
     mobile: string;
   };
+  randomApis: RandomWallpaperApiSource[];
 }
 
 export interface SidebarConfig {
@@ -65,6 +75,32 @@ export const wallpaperConfig: WallpaperConfig = {
     pc: 'https://t.alcy.cc/pc',
     mobile: 'https://t.alcy.cc/mp',
   },
+  randomApis: [
+    {
+      id: 'alcy',
+      name: '栗次元 Alcy',
+      description: 'PC 横屏 / 手机竖屏自动区分',
+      pc: 'https://t.alcy.cc/pc',
+      mobile: 'https://t.alcy.cc/mp',
+      builtin: true,
+    },
+    {
+      id: 'loliapi',
+      name: 'LoliAPI 二次元',
+      description: 'docs.loliapi.com · acg/pc 与 acg/pe 双端适配',
+      pc: 'https://www.loliapi.com/acg/pc/',
+      mobile: 'https://www.loliapi.com/acg/pe/',
+      builtin: true,
+    },
+    {
+      id: 'likefirefly',
+      name: 'LikeFirefly 流萤图库',
+      description: 'img.likefirefly.com · 安全分级直链 (limit=safe)',
+      pc: 'https://img.likefirefly.com/like.Firefly?type=url&limit=safe',
+      mobile: 'https://img.likefirefly.com/like.Firefly?type=url&limit=safe',
+      builtin: true,
+    },
+  ],
 };
 
 export const sidebarConfig: SidebarConfig = {

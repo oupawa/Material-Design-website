@@ -73,8 +73,20 @@ interface SponsorsPayload {
 }
 
 const AFDIAN_QUERY_SPONSOR_URL = 'https://afdian.com/api/open/query-sponsor';
-const RANDOM_WALLPAPER_PC_URL = 'https://t.alcy.cc/pc';
-const RANDOM_WALLPAPER_MOBILE_URL = 'https://t.alcy.cc/mp';
+const BUILTIN_RANDOM_WALLPAPER_APIS: Record<string, { pc: string; mobile: string }> = {
+  alcy: {
+    pc: 'https://t.alcy.cc/pc',
+    mobile: 'https://t.alcy.cc/mp',
+  },
+  loliapi: {
+    pc: 'https://www.loliapi.com/acg/pc/',
+    mobile: 'https://www.loliapi.com/acg/pe/',
+  },
+  likefirefly: {
+    pc: 'https://img.likefirefly.com/like.Firefly?type=url&limit=safe',
+    mobile: 'https://img.likefirefly.com/like.Firefly?type=url&limit=safe',
+  },
+};
 const CACHE_TTL_SECONDS = 300;
 const KV_CACHE_KEY = 'afdian_sponsors_v1';
 const EDGE_CACHE_URL = 'https://sponsors-cache.sonetto.internal/v1/afdian';
@@ -1177,28 +1189,107 @@ async function handleLikesRoute(request: Request, env: Env, url: URL): Promise<R
 }
 
 /* ============================================================================
-   Random Wallpaper Resolver (follows 302 Location so client can lock exact image)
+   Universal Random Wallpaper Resolver (302 Redirect / Plain-text URL / JSON)
+   Resolves exact permanent image URL so the client can lock any random wallpaper.
    ============================================================================ */
-async function resolveRedirectedImageUrl(startUrl: string): Promise<{ url: string; resolved: boolean }> {
+export function isSafePublicHttpsUrl(raw: string): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== 'https:') return false;
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (!host || !host.includes('.')) return false;
+  if (
+    host === 'localhost' ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal') ||
+    host.endsWith('.localhost')
+  ) {
+    return false;
+  }
+  // Reject raw IPv4 / IPv6 literals to prevent SSRF to private or metadata endpoints
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.includes(':')) return false;
+  return true;
+}
+
+function extractImageUrlFromJson(data: unknown): string {
+  if (!data || typeof data !== 'object') return '';
+  const obj = data as Record<string, unknown>;
+  const candidates: unknown[] = [
+    obj.url,
+    obj.imgurl,
+    obj.img,
+    obj.pic,
+    obj.image,
+    obj.link,
+    (obj.data as Record<string, unknown> | undefined)?.url,
+    (obj.data as Record<string, unknown> | undefined)?.imgurl,
+    (obj.data as Record<string, unknown> | undefined)?.pic,
+  ];
+  for (const val of candidates) {
+    if (typeof val === 'string' && /^https?:\/\//i.test(val.trim())) {
+      return toHttpsUrl(val.trim());
+    }
+  }
+  return '';
+}
+
+async function resolveWallpaperEndpoint(startUrl: string): Promise<{ url: string; resolved: boolean }> {
   let current = startUrl;
+  let hopped = false;
+
   for (let hop = 0; hop < 5; hop++) {
+    if (!isSafePublicHttpsUrl(current)) {
+      throw new Error('Blocked unsafe upstream URL');
+    }
     const res = await fetch(current, {
       method: 'GET',
       redirect: 'manual',
       headers: {
         'User-Agent': 'Mozilla/5.0 (compatible; Sonetto-Library-Wallpaper/1.0)',
-        Accept: 'image/avif,image/webp,image/*,*/*;q=0.8',
+        Accept: 'application/json, text/plain, image/avif, image/webp, image/*;q=0.9, */*;q=0.8',
       },
     });
+
     const loc = res.headers.get('location');
     if (res.status >= 300 && res.status < 400 && loc) {
-      current = new URL(loc, current).toString();
+      const nextUrl = toHttpsUrl(new URL(loc, current).toString());
+      if (!isSafePublicHttpsUrl(nextUrl)) {
+        throw new Error('Blocked unsafe redirect target');
+      }
+      current = nextUrl;
+      hopped = true;
       continue;
+    }
+
+    const ct = (res.headers.get('content-type') || '').toLowerCase();
+    if (res.ok && ct.includes('application/json')) {
+      const json = await res.json();
+      const extracted = extractImageUrlFromJson(json);
+      if (extracted) return { url: extracted, resolved: true };
+    } else if (res.ok && (ct.startsWith('text/plain') || ct.startsWith('text/html'))) {
+      const text = (await res.text()).trim();
+      const firstLine = text.split(/\r?\n/)[0]?.trim() || '';
+      if (firstLine.length <= 1024 && /^https?:\/\/\S+$/i.test(firstLine)) {
+        return { url: toHttpsUrl(firstLine), resolved: true };
+      }
+      if (text.startsWith('{') && text.endsWith('}')) {
+        try {
+          const extracted = extractImageUrlFromJson(JSON.parse(text));
+          if (extracted) return { url: extracted, resolved: true };
+        } catch {
+          // Not JSON
+        }
+      }
     }
     break;
   }
+
   const normalized = toHttpsUrl(current) || current;
-  return { url: normalized, resolved: normalized !== startUrl };
+  return { url: normalized, resolved: hopped && normalized !== startUrl };
 }
 
 async function handleRandomWallpaperRoute(request: Request, url: URL): Promise<Response> {
@@ -1206,12 +1297,25 @@ async function handleRandomWallpaperRoute(request: Request, url: URL): Promise<R
     return jsonResponse({ error: 'Method Not Allowed' }, 405);
   }
   const device = url.searchParams.get('device') === 'mobile' ? 'mobile' : 'pc';
-  const startUrl = device === 'mobile' ? RANDOM_WALLPAPER_MOBILE_URL : RANDOM_WALLPAPER_PC_URL;
+  const sourceId = (url.searchParams.get('source') || 'alcy').trim().toLowerCase();
+  const customUrl = (url.searchParams.get('url') || '').trim();
+
+  let startUrl: string;
+  if (customUrl) {
+    if (!isSafePublicHttpsUrl(customUrl)) {
+      return jsonResponse({ ok: false, error: '仅支持公网 HTTPS 图片 API 地址' }, 400);
+    }
+    startUrl = customUrl;
+  } else {
+    const builtin = BUILTIN_RANDOM_WALLPAPER_APIS[sourceId] || BUILTIN_RANDOM_WALLPAPER_APIS.alcy;
+    startUrl = device === 'mobile' ? builtin.mobile : builtin.pc;
+  }
+
   try {
-    const { url: finalUrl, resolved } = await resolveRedirectedImageUrl(startUrl);
-    return jsonResponse({ ok: true, device, resolved, url: finalUrl }, 200, 'no-store');
+    const { url: finalUrl, resolved } = await resolveWallpaperEndpoint(startUrl);
+    return jsonResponse({ ok: true, source: customUrl ? 'custom' : sourceId, device, resolved, url: finalUrl }, 200, 'no-store');
   } catch {
-    return jsonResponse({ ok: false, device, resolved: false, url: startUrl }, 200, 'no-store');
+    return jsonResponse({ ok: false, source: customUrl ? 'custom' : sourceId, device, resolved: false, url: startUrl }, 200, 'no-store');
   }
 }
 

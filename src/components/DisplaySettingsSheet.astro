@@ -229,26 +229,82 @@ import { wallpaperConfig } from '../config';
             ))}
           </div>
 
-          <!-- Random Wallpaper API (PC: t.alcy.cc/pc · Mobile: t.alcy.cc/mp) + Lock Current Image -->
+          <!-- Random Wallpaper API Manager (Alcy · LoliAPI · LikeFirefly · Custom) + Lock -->
           <div class="space-y-2">
-            <div class="flex items-center gap-2">
+            <div class="flex items-center gap-1.5">
               <button
                 id="use-random-bg-btn"
                 type="button"
-                class="random-bg-btn md3-ripple flex flex-1 items-center justify-center gap-1.5 rounded-2xl border border-outline-variant/80 bg-surface-container-lowest px-3 py-2 text-xs font-bold text-on-surface cursor-pointer"
+                class="random-bg-btn md3-ripple flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-2xl border border-outline-variant/80 bg-surface-container-lowest px-2.5 py-2 text-xs font-bold text-on-surface cursor-pointer"
               >
-                <Icon name="auto_awesome" size={15} class="text-primary" />
-                <span>随机壁纸 API</span>
+                <Icon name="auto_awesome" size={14} class="shrink-0 text-primary" />
+                <span id="random-bg-btn-label" class="truncate">随机壁纸</span>
               </button>
               <button
                 id="reroll-random-bg-btn"
                 type="button"
-                class="md3-btn md3-btn-tonal md3-ripple shrink-0 px-3 py-2 text-xs"
+                class="md3-btn md3-btn-tonal md3-ripple shrink-0 px-2.5 py-2 text-xs"
                 title="立即刷新一张新的随机壁纸"
               >
-                <Icon name="restart_alt" size={15} />
+                <Icon name="restart_alt" size={14} />
                 <span>换一张</span>
               </button>
+              <button
+                id="toggle-api-mgr-btn"
+                type="button"
+                aria-expanded="false"
+                class="md3-btn md3-btn-outlined md3-ripple shrink-0 px-2.5 py-2 text-xs"
+                title="打开图片 API 管理器，切换或添加自定义随机图接口"
+              >
+                <Icon name="tune" size={14} />
+                <span>API 管理</span>
+              </button>
+            </div>
+
+            <!-- Collapsible Image API Manager Panel -->
+            <div
+              id="bg-api-manager-panel"
+              class="hidden space-y-3 rounded-2xl border border-outline-variant/75 bg-surface-container-lowest p-3"
+            >
+              <div class="flex items-center justify-between">
+                <span class="text-[11px] font-extrabold text-on-surface">图片 API 管理器（点击随时切换）</span>
+                <span id="bg-api-count-badge" class="rounded-full bg-secondary-container px-2 py-0.5 font-mono text-[10px] font-bold text-on-secondary-container">
+                  3 个源
+                </span>
+              </div>
+
+              <div id="bg-api-list" class="space-y-1.5"></div>
+
+              <!-- Add Custom Random Image API -->
+              <div class="space-y-2 border-t border-outline-variant/45 pt-2.5">
+                <span class="block text-[11px] font-bold text-on-surface-variant">+ 添加自定义随机图 API</span>
+                <input
+                  id="new-api-name"
+                  type="text"
+                  placeholder="名称（如：自定义图床）"
+                  class="w-full rounded-xl border border-outline-variant/80 bg-surface-container px-2.5 py-1.5 text-xs text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
+                />
+                <input
+                  id="new-api-pc"
+                  type="url"
+                  placeholder="PC 端 API（必填，https://...）"
+                  class="w-full rounded-xl border border-outline-variant/80 bg-surface-container px-2.5 py-1.5 font-mono text-[11px] text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
+                />
+                <input
+                  id="new-api-mobile"
+                  type="url"
+                  placeholder="移动端 API（可选，留空同 PC 端）"
+                  class="w-full rounded-xl border border-outline-variant/80 bg-surface-container px-2.5 py-1.5 font-mono text-[11px] text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
+                />
+                <p id="new-api-error" class="hidden text-[11px] font-semibold text-error"></p>
+                <button
+                  id="add-custom-api-btn"
+                  type="button"
+                  class="md3-btn md3-btn-filled md3-ripple w-full justify-center py-1.5 text-xs"
+                >
+                  添加并切换使用
+                </button>
+              </div>
             </div>
 
             <button
@@ -625,7 +681,17 @@ import { wallpaperConfig } from '../config';
     const applyBgUrlBtn = document.getElementById('apply-bg-url-btn');
     const bgFileInput = document.getElementById('custom-bg-file-input') as HTMLInputElement | null;
     const useRandomBgBtn = document.getElementById('use-random-bg-btn');
+    const randomBgBtnLabel = document.getElementById('random-bg-btn-label');
     const rerollRandomBgBtn = document.getElementById('reroll-random-bg-btn');
+    const toggleApiMgrBtn = document.getElementById('toggle-api-mgr-btn');
+    const apiMgrPanel = document.getElementById('bg-api-manager-panel');
+    const apiListEl = document.getElementById('bg-api-list');
+    const apiCountBadge = document.getElementById('bg-api-count-badge');
+    const newApiNameInput = document.getElementById('new-api-name') as HTMLInputElement | null;
+    const newApiPcInput = document.getElementById('new-api-pc') as HTMLInputElement | null;
+    const newApiMobileInput = document.getElementById('new-api-mobile') as HTMLInputElement | null;
+    const newApiErrorEl = document.getElementById('new-api-error');
+    const addCustomApiBtn = document.getElementById('add-custom-api-btn');
     const lockBgBtn = document.getElementById('lock-bg-btn');
     const lockBgLabel = document.getElementById('lock-bg-label');
     const resetBgBtn = document.getElementById('reset-bg-btn');
@@ -647,6 +713,71 @@ import { wallpaperConfig } from '../config';
     const { signal } = ac;
 
     const getApi = () => (window as unknown as Record<string, any>).__LUMINA__;
+
+    const escHtml = (str: string): string =>
+      str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+    const renderApiManagerList = () => {
+      const api = getApi();
+      if (!api || !apiListEl) return;
+      const prefs = api.loadPrefs();
+      const sources = (api.getRandomWallpaperApis?.() || []) as Array<{
+        id: string;
+        name: string;
+        description: string;
+        pc: string;
+        mobile: string;
+        builtin?: boolean;
+      }>;
+      const activeSource = api.getActiveRandomWallpaperApi?.(prefs.wallpaperRandomSource);
+      const isRandomActive = prefs.wallpaperImage === '__random__';
+
+      if (apiCountBadge) apiCountBadge.textContent = `${sources.length} 个源`;
+      if (randomBgBtnLabel && activeSource) {
+        randomBgBtnLabel.textContent = `随机 · ${activeSource.name}`;
+      }
+
+      apiListEl.innerHTML = sources
+        .map((src) => {
+          const isSelected = activeSource?.id === src.id;
+          const badgeText = isSelected && isRandomActive ? '使用中' : isSelected ? '已选中' : src.builtin ? '内置' : '自定义';
+          const badgeCls = isSelected
+            ? 'bg-primary text-on-primary'
+            : 'bg-surface-container-highest text-on-surface-variant';
+          const cardCls = isSelected
+            ? 'border-primary bg-secondary-container/60'
+            : 'border-outline-variant/60 bg-surface-container hover:bg-surface-container-high';
+          const shortPc = src.pc.replace(/^https?:\/\//i, '');
+          const shortMob = src.mobile !== src.pc ? ` · 移动: ${src.mobile.replace(/^https?:\/\//i, '')}` : '';
+
+          return `
+            <div class="flex items-center gap-1.5 rounded-xl border px-2.5 py-2 transition-colors ${cardCls}">
+              <button
+                type="button"
+                data-select-api-id="${escHtml(src.id)}"
+                class="min-w-0 flex-1 text-left cursor-pointer"
+              >
+                <div class="flex items-center gap-1.5">
+                  <span class="truncate text-xs font-bold text-on-surface">${escHtml(src.name)}</span>
+                  <span class="shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-extrabold ${badgeCls}">${badgeText}</span>
+                </div>
+                <div class="mt-0.5 truncate font-mono text-[10px] text-on-surface-variant">${escHtml(shortPc + shortMob)}</div>
+              </button>
+              ${
+                src.builtin
+                  ? ''
+                  : `<button
+                      type="button"
+                      data-remove-api-id="${escHtml(src.id)}"
+                      class="shrink-0 rounded-lg px-1.5 py-1 text-[11px] font-bold text-error cursor-pointer hover:bg-error-container"
+                      title="删除该自定义 API"
+                    >删除</button>`
+              }
+            </div>
+          `;
+        })
+        .join('');
+    };
 
     const syncUI = () => {
       const api = getApi();
@@ -714,9 +845,8 @@ import { wallpaperConfig } from '../config';
           bgStatusHint.textContent = '已锁定当前背景图，刷新页面不会更换';
         } else if (isRandom) {
           const isMob = api.isMobileViewport?.() ?? window.matchMedia('(max-width: 768px)').matches;
-          bgStatusHint.textContent = isMob
-            ? '当前：随机壁纸 API（移动端 t.alcy.cc/mp）'
-            : '当前：随机壁纸 API（PC 端 t.alcy.cc/pc）';
+          const activeSource = api.getActiveRandomWallpaperApi?.(prefs.wallpaperRandomSource);
+          bgStatusHint.textContent = `当前：${activeSource?.name || '随机壁纸'}（${isMob ? '移动端' : 'PC 端'}）`;
         } else if (currentBg === '__custom__') {
           bgStatusHint.textContent = '当前：本地自定义背景图';
         } else if (!matchedPreset && currentBg) {
@@ -725,6 +855,8 @@ import { wallpaperConfig } from '../config';
           bgStatusHint.textContent = '在全屏/毛玻璃/横幅模式下生效';
         }
       }
+
+      renderApiManagerList();
 
       document.querySelectorAll<HTMLElement>('.m3-swatch').forEach((btn) => {
         const isMatch = btn.dataset.seedHex?.toLowerCase() === prefs.seedHex.toLowerCase();
@@ -892,6 +1024,56 @@ import { wallpaperConfig } from '../config';
 
     rerollRandomBgBtn?.addEventListener('click', () => {
       getApi()?.enableRandomWallpaper(true);
+    });
+
+    toggleApiMgrBtn?.addEventListener('click', () => {
+      if (!apiMgrPanel) return;
+      const willOpen = apiMgrPanel.classList.contains('hidden');
+      apiMgrPanel.classList.toggle('hidden', !willOpen);
+      toggleApiMgrBtn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+      if (willOpen) renderApiManagerList();
+    });
+
+    apiListEl?.addEventListener('click', (e) => {
+      const target = e.target as HTMLElement | null;
+      const removeBtn = target?.closest<HTMLButtonElement>('[data-remove-api-id]');
+      if (removeBtn) {
+        const id = removeBtn.dataset.removeApiId;
+        if (id) {
+          getApi()?.removeCustomWallpaperApi(id);
+          renderApiManagerList();
+        }
+        return;
+      }
+      const selectBtn = target?.closest<HTMLButtonElement>('[data-select-api-id]');
+      if (selectBtn) {
+        const id = selectBtn.dataset.selectApiId;
+        if (id) {
+          getApi()?.selectRandomWallpaperApi(id);
+        }
+      }
+    });
+
+    addCustomApiBtn?.addEventListener('click', () => {
+      const api = getApi();
+      if (!api) return;
+      newApiErrorEl?.classList.add('hidden');
+      try {
+        const created = api.addCustomWallpaperApi({
+          name: newApiNameInput?.value || '',
+          pc: newApiPcInput?.value || '',
+          mobile: newApiMobileInput?.value || '',
+        });
+        if (newApiNameInput) newApiNameInput.value = '';
+        if (newApiPcInput) newApiPcInput.value = '';
+        if (newApiMobileInput) newApiMobileInput.value = '';
+        api.selectRandomWallpaperApi(created.id);
+      } catch (err) {
+        if (newApiErrorEl) {
+          newApiErrorEl.textContent = err instanceof Error ? err.message : '添加失败，请检查地址格式';
+          newApiErrorEl.classList.remove('hidden');
+        }
+      }
     });
 
     lockBgBtn?.addEventListener('click', () => {

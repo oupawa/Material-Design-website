@@ -15,7 +15,7 @@ import {
   type ThemeMode,
   type WallpaperMode,
 } from '../config/siteConfig';
-import { wallpaperConfig } from '../config/layoutConfig';
+import { wallpaperConfig, type RandomWallpaperApiSource } from '../config/layoutConfig';
 import { translations } from '../i18n/translations';
 
 export interface UserPrefs {
@@ -27,6 +27,7 @@ export interface UserPrefs {
   roundness: number; // Google Sans Flex ROND axis 0..100
   wallpaper: WallpaperMode;
   wallpaperImage: string; // preset URL, custom https/local URL, '__custom__', or '__random__'
+  wallpaperRandomSource: string; // builtin API id ('alcy' | 'loliapi' | 'likefirefly') or custom API id
   wallpaperDim: number; // 0..90 scrim opacity %
   wallpaperBlur: number; // 0..24 backdrop blur px
   wallpaperPosX: number; // 0..100 horizontal focal position %
@@ -42,6 +43,7 @@ export interface UserPrefs {
 const PREFS_KEY = 'lumina_m3e_prefs_v3';
 const TOKENS_KEY = 'lumina_m3e_tokens_v3';
 const CUSTOM_BG_KEY = 'lumina_m3e_custom_bg_v1';
+const CUSTOM_APIS_KEY = 'lumina_m3e_random_apis_v1';
 
 export function getDefaultPrefs(): UserPrefs {
   return {
@@ -53,6 +55,7 @@ export function getDefaultPrefs(): UserPrefs {
     roundness: siteConfig.theme.defaultRoundness,
     wallpaper: siteConfig.layout.defaultWallpaperMode,
     wallpaperImage: wallpaperConfig.fullscreenImage,
+    wallpaperRandomSource: wallpaperConfig.randomApis[0]?.id || 'alcy',
     wallpaperDim: 50,
     wallpaperBlur: 0,
     wallpaperPosX: 50,
@@ -108,6 +111,78 @@ interface RandomBgWindow {
   __SONETTO_BG_SEED__?: number;
   __SONETTO_RANDOM_BG__?: string;
   __SONETTO_RANDOM_DEVICE__?: 'pc' | 'mobile';
+  __SONETTO_RANDOM_SOURCE__?: string;
+}
+
+export function loadCustomWallpaperApis(): RandomWallpaperApiSource[] {
+  try {
+    const raw = localStorage.getItem(CUSTOM_APIS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (item): item is RandomWallpaperApiSource =>
+          Boolean(item && typeof item.id === 'string' && typeof item.name === 'string' && typeof item.pc === 'string')
+      )
+      .map((item) => ({
+        id: item.id,
+        name: item.name.trim(),
+        description: String(item.description || '自定义随机图接口').trim(),
+        pc: item.pc.trim(),
+        mobile: (item.mobile || item.pc).trim(),
+        builtin: false,
+      }));
+  } catch {
+    return [];
+  }
+}
+
+export function getRandomWallpaperApis(): RandomWallpaperApiSource[] {
+  return [...wallpaperConfig.randomApis, ...loadCustomWallpaperApis()];
+}
+
+export function getActiveRandomWallpaperApi(sourceId?: string): RandomWallpaperApiSource {
+  const all = getRandomWallpaperApis();
+  const targetId = sourceId || loadPrefs().wallpaperRandomSource || 'alcy';
+  return all.find((item) => item.id === targetId) || wallpaperConfig.randomApis[0];
+}
+
+export function addCustomWallpaperApi(input: {
+  name: string;
+  pc: string;
+  mobile?: string;
+  description?: string;
+}): RandomWallpaperApiSource {
+  const name = input.name.trim();
+  const pc = input.pc.trim();
+  const mobile = (input.mobile || '').trim() || pc;
+  if (!name) throw new Error('请输入 API 名称');
+  if (!/^https:\/\/\S+$/i.test(pc)) throw new Error('PC 端地址须以 https:// 开头');
+  if (!/^https:\/\/\S+$/i.test(mobile)) throw new Error('移动端地址须以 https:// 开头');
+
+  const newSource: RandomWallpaperApiSource = {
+    id: `custom-${Date.now()}`,
+    name,
+    description: (input.description || '').trim() || (mobile !== pc ? 'PC / 移动端双地址自定义接口' : '通用自定义随机图接口'),
+    pc,
+    mobile,
+    builtin: false,
+  };
+  const existing = loadCustomWallpaperApis();
+  localStorage.setItem(CUSTOM_APIS_KEY, JSON.stringify([...existing, newSource]));
+  return newSource;
+}
+
+export function removeCustomWallpaperApi(id: string): void {
+  const next = loadCustomWallpaperApis().filter((item) => item.id !== id);
+  localStorage.setItem(CUSTOM_APIS_KEY, JSON.stringify(next));
+  const cur = loadPrefs();
+  if (cur.wallpaperRandomSource === id) {
+    updatePrefs({ wallpaperRandomSource: wallpaperConfig.randomApis[0]?.id || 'alcy' });
+  } else {
+    window.dispatchEvent(new CustomEvent('lumina:prefs-changed', { detail: { prefs: cur } }));
+  }
 }
 
 let randomResolveInFlight: Promise<string> | null = null;
@@ -156,32 +231,42 @@ function setRenderedWallpaperElements(url: string): void {
   }
 }
 
-async function fetchConcreteRandomWallpaper(forceNew = false): Promise<string> {
+async function fetchConcreteRandomWallpaper(forceNew = false, sourceIdOverride?: string): Promise<string> {
   const device: 'pc' | 'mobile' = isMobileViewport() ? 'mobile' : 'pc';
+  const source = getActiveRandomWallpaperApi(sourceIdOverride);
   const win = getRandomBgWindow();
 
-  if (!forceNew && win.__SONETTO_RANDOM_BG__ && win.__SONETTO_RANDOM_DEVICE__ === device) {
+  if (
+    !forceNew &&
+    win.__SONETTO_RANDOM_BG__ &&
+    win.__SONETTO_RANDOM_DEVICE__ === device &&
+    win.__SONETTO_RANDOM_SOURCE__ === source.id
+  ) {
     return win.__SONETTO_RANDOM_BG__;
   }
 
-  if (randomResolveInFlight && !forceNew) {
+  if (randomResolveInFlight && !forceNew && win.__SONETTO_RANDOM_SOURCE__ === source.id) {
     return randomResolveInFlight;
   }
 
-  const fallbackBase = device === 'mobile' ? wallpaperConfig.randomApi.mobile : wallpaperConfig.randomApi.pc;
-  const fallbackUrl = `${fallbackBase}${fallbackBase.includes('?') ? '&' : '?'}_t=${getOrCreateRandomBgSeed(forceNew)}`;
+  const rawEndpoint = device === 'mobile' ? source.mobile : source.pc;
+  const fallbackUrl = `${rawEndpoint}${rawEndpoint.includes('?') ? '&' : '?'}_t=${getOrCreateRandomBgSeed(forceNew)}`;
+  const resolverUrl = source.builtin
+    ? `/api/random-wallpaper?source=${encodeURIComponent(source.id)}&device=${device}&_t=${Date.now()}`
+    : `/api/random-wallpaper?url=${encodeURIComponent(rawEndpoint)}&device=${device}&_t=${Date.now()}`;
 
   const task = (async () => {
     try {
-      const res = await fetch(`/api/random-wallpaper?device=${device}&_t=${Date.now()}`, {
+      const res = await fetch(resolverUrl, {
         headers: { Accept: 'application/json' },
-        signal: AbortSignal.timeout(7000),
+        signal: AbortSignal.timeout(7500),
       });
       if (res.ok && (res.headers.get('content-type') || '').includes('application/json')) {
         const data = (await res.json()) as { ok?: boolean; url?: string };
         if (data.url && /^https?:\/\//i.test(data.url)) {
           win.__SONETTO_RANDOM_BG__ = data.url;
           win.__SONETTO_RANDOM_DEVICE__ = device;
+          win.__SONETTO_RANDOM_SOURCE__ = source.id;
           return data.url;
         }
       }
@@ -190,6 +275,7 @@ async function fetchConcreteRandomWallpaper(forceNew = false): Promise<string> {
     }
     win.__SONETTO_RANDOM_BG__ = fallbackUrl;
     win.__SONETTO_RANDOM_DEVICE__ = device;
+    win.__SONETTO_RANDOM_SOURCE__ = source.id;
     return fallbackUrl;
   })();
 
@@ -208,10 +294,15 @@ export function resolveWallpaperUrl(wallpaperImage?: string): string {
   if (raw === '__random__') {
     const win = getRandomBgWindow();
     const device: 'pc' | 'mobile' = isMobileViewport() ? 'mobile' : 'pc';
-    if (win.__SONETTO_RANDOM_BG__ && win.__SONETTO_RANDOM_DEVICE__ === device) {
+    const source = getActiveRandomWallpaperApi();
+    if (
+      win.__SONETTO_RANDOM_BG__ &&
+      win.__SONETTO_RANDOM_DEVICE__ === device &&
+      win.__SONETTO_RANDOM_SOURCE__ === source.id
+    ) {
       return win.__SONETTO_RANDOM_BG__;
     }
-    const base = device === 'mobile' ? wallpaperConfig.randomApi.mobile : wallpaperConfig.randomApi.pc;
+    const base = device === 'mobile' ? source.mobile : source.pc;
     return `${base}${base.includes('?') ? '&' : '?'}_t=${getOrCreateRandomBgSeed(false)}`;
   }
   if (raw === '__custom__') {
@@ -265,10 +356,15 @@ export function applyPrefs(prefs: UserPrefs, persist = true): void {
   if (prefs.wallpaperImage === '__random__') {
     const win = getRandomBgWindow();
     const device: 'pc' | 'mobile' = isMobileViewport() ? 'mobile' : 'pc';
-    if (win.__SONETTO_RANDOM_BG__ && win.__SONETTO_RANDOM_DEVICE__ === device) {
+    const activeSourceId = getActiveRandomWallpaperApi(prefs.wallpaperRandomSource).id;
+    if (
+      win.__SONETTO_RANDOM_BG__ &&
+      win.__SONETTO_RANDOM_DEVICE__ === device &&
+      win.__SONETTO_RANDOM_SOURCE__ === activeSourceId
+    ) {
       setRenderedWallpaperElements(win.__SONETTO_RANDOM_BG__);
     } else {
-      fetchConcreteRandomWallpaper(false).then((resolvedUrl) => {
+      fetchConcreteRandomWallpaper(false, activeSourceId).then((resolvedUrl) => {
         if (loadPrefs().wallpaperImage === '__random__') {
           setRenderedWallpaperElements(resolvedUrl);
           window.dispatchEvent(new CustomEvent('lumina:wallpaper-resolved', { detail: { url: resolvedUrl } }));
@@ -338,18 +434,24 @@ export function setCustomWallpaperDataUrl(dataUrl: string): UserPrefs {
   return updatePrefs({ wallpaperImage: '__custom__', wallpaperLocked: false, wallpaper: nextWallpaper });
 }
 
-export async function enableRandomWallpaper(forceReroll = false): Promise<UserPrefs> {
-  const resolvedUrl = await fetchConcreteRandomWallpaper(forceReroll);
+export async function enableRandomWallpaper(forceReroll = false, sourceId?: string): Promise<UserPrefs> {
   const current = loadPrefs();
+  const targetSource = getActiveRandomWallpaperApi(sourceId || current.wallpaperRandomSource).id;
+  const resolvedUrl = await fetchConcreteRandomWallpaper(forceReroll || targetSource !== current.wallpaperRandomSource, targetSource);
   const nextWallpaper: WallpaperMode = current.wallpaper === 'solid' ? 'translucent' : current.wallpaper;
   const updated = updatePrefs({
     wallpaperImage: '__random__',
+    wallpaperRandomSource: targetSource,
     wallpaperLocked: false,
     wallpaper: nextWallpaper,
   });
   setRenderedWallpaperElements(resolvedUrl);
   window.dispatchEvent(new CustomEvent('lumina:wallpaper-resolved', { detail: { url: resolvedUrl } }));
   return updated;
+}
+
+export async function selectRandomWallpaperApi(sourceId: string): Promise<UserPrefs> {
+  return enableRandomWallpaper(true, sourceId);
 }
 
 export async function toggleLockCurrentWallpaper(): Promise<UserPrefs> {
@@ -462,8 +564,13 @@ export function initLuminaRuntime(): void {
       getCurrentWallpaperUrl,
       setCustomWallpaperDataUrl,
       enableRandomWallpaper,
+      selectRandomWallpaperApi,
       toggleLockCurrentWallpaper,
       clearCustomWallpaper,
+      getRandomWallpaperApis,
+      getActiveRandomWallpaperApi,
+      addCustomWallpaperApi,
+      removeCustomWallpaperApi,
       isMobileViewport,
       presets: M3_SEED_PRESETS,
     };
