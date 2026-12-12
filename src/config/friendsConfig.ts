@@ -3,7 +3,7 @@ export interface FriendItem {
   url: string;
   avatar: string;
   description: string;
-  category: '技术开发' | '设计灵感' | '生活随笔' | '开源社区';
+  category: '技术开发' | '设计灵感' | '生活随笔' | '开源社区' | '同好站点';
   tags?: string[];
   accentColor?: string;
 }
@@ -44,44 +44,12 @@ export const friendsConfig: FriendsConfig = {
       tags: ['Astro', 'SSG'],
     },
     {
-      name: 'Material Design 3',
-      url: 'https://m3.material.io',
-      avatar: '/images/cover-m3.jpg',
-      description: 'Google 新一代开放设计系统，以动态色彩、自适应布局与自然动效为核心。',
-      category: '设计灵感',
-      tags: ['M3', 'Design System'],
-    },
-    {
-      name: 'CuteLeaf Firefly',
-      url: 'https://github.com/CuteLeaf/Firefly',
-      avatar: '/images/hero-banner.jpg',
-      description: '本项目的功能灵感来源——清新强大的开源 Astro 博客主题。',
-      category: '开源社区',
-      tags: ['Firefly', 'Theme'],
-    },
-    {
-      name: 'Cloudflare Developers',
-      url: 'https://developers.cloudflare.com',
-      avatar: '/images/cover-edge.jpg',
-      description: 'Workers、Pages、R2 与 D1 全球边缘开发平台官方文档。',
-      category: '技术开发',
-      tags: ['Edge', 'Cloudflare'],
-    },
-    {
-      name: 'Sora Design Notes',
-      url: 'https://m3.material.io/blog',
-      avatar: '/images/cover-m3.jpg',
-      description: '探索色彩科学、HCT 色彩空间与排版美学的视觉笔记。',
-      category: '设计灵感',
-      tags: ['Color', 'UI/UX'],
-    },
-    {
-      name: 'Kaze Wanderlog',
-      url: 'https://astro.build/blog',
-      avatar: '/images/hero-banner.jpg',
-      description: '城市扫街、手冲咖啡与胶片模拟调色的慢生活随笔站。',
-      category: '生活随笔',
-      tags: ['摄影', '旅行'],
+      name: '雨幕档案',
+      url: 'https://rain-archive.pages.dev/',
+      avatar: '/images/friend-rain-archive.png',
+      description: '《重返未来：1999》中英双语剧情档案，支持中文、英文及双语对照在线阅读。',
+      category: '同好站点',
+      tags: ['Reverse 1999', '双语剧情'],
     },
   ],
 };
