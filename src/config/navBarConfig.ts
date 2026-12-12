@@ -45,7 +45,7 @@ export const navBarConfig: {
       children: [
         {
           key: 'nav.gallery',
-          label: '光影相册',
+          label: '图片展览室',
           description: '摄影作品与视觉灵感收集',
           href: '/gallery',
           icon: 'photo_library',
@@ -60,7 +60,7 @@ export const navBarConfig: {
         {
           key: 'nav.projects',
           label: '开源项目',
-          description: '个人作品、工具与实验仓库',
+          description: '开源项目合集',
           href: '/projects',
           icon: 'code',
         },
