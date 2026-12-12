@@ -24,11 +24,11 @@ const initialLabel =
     <!-- Expanded M3 Expressive Media Player Card -->
     <div
       id="music-card"
-      class="hidden w-[348px] max-w-[calc(100vw-2.5rem)] overflow-hidden rounded-[28px] border border-outline-variant/60 bg-surface-container-high text-on-surface shadow-2xl"
+      class="hidden w-[356px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-[28px] border border-outline-variant/60 bg-surface-container-high text-on-surface shadow-2xl"
     >
-      <!-- Top Now Playing -->
-      <div class="flex items-center gap-3.5 p-4 pb-3">
-        <div class="relative h-15 w-15 shrink-0 overflow-hidden rounded-2xl bg-primary-container">
+      <!-- Top Now Playing Header -->
+      <div class="flex items-center gap-3.5 px-4 pb-2.5 pt-4">
+        <div class="relative h-14 w-14 shrink-0 overflow-hidden rounded-2xl bg-primary-container">
           <img
             id="music-cover"
             src="/images/cover-m3.jpg"
@@ -47,16 +47,28 @@ const initialLabel =
           <div id="music-title" class="truncate text-sm font-extrabold text-on-surface">
             {initialLabel}
           </div>
-          <div id="music-artist" class="truncate text-xs text-on-surface-variant">
+          <div id="music-artist" class="mt-0.5 truncate text-xs text-on-surface-variant">
             NetEase Cloud Music
-          </div>
-          <div id="music-lyric-line" class="mt-0.5 truncate text-[11px] font-medium text-primary">
-            Tranquil Repose
           </div>
         </div>
         <button id="music-collapse-btn" type="button" class="md3-icon-btn h-9 w-9" aria-label="收起播放器">
           <Icon name="expand_more" size={20} />
         </button>
+      </div>
+
+      <!-- Full-Width Multi-Line Lyrics Display Bar (zero truncation, supports bilingual LRC) -->
+      <div class="px-4 pb-2.5">
+        <div
+          id="music-lyric-box"
+          class="flex min-h-[2.75rem] max-h-[4.75rem] items-center justify-center overflow-y-auto rounded-2xl bg-surface-container px-3 py-2 text-center"
+        >
+          <p
+            id="music-lyric-line"
+            class="w-full whitespace-pre-line break-words text-xs font-medium leading-relaxed text-primary transition-opacity duration-200"
+          >
+            Tranquil Repose
+          </p>
+        </div>
       </div>
 
       <!-- Progress Bar + Time -->
@@ -66,7 +78,7 @@ const initialLabel =
         </div>
         <div class="m3e-tabular mt-1.5 flex items-center justify-between font-mono text-[11px] text-on-surface-variant">
           <span id="music-time-cur">0:00</span>
-          <span id="music-status-hint" class="max-w-[170px] truncate text-[10px] font-sans font-semibold text-primary"></span>
+          <span id="music-status-hint" class="max-w-[180px] truncate font-sans text-[10px] font-semibold text-primary"></span>
           <span id="music-time-dur">0:00</span>
         </div>
       </div>
@@ -79,19 +91,21 @@ const initialLabel =
         </button>
 
         <div class="flex items-center gap-1.5">
-          <button id="music-prev-btn" type="button" class="md3-icon-btn h-10 w-10" aria-label="上一首">
+          <button id="music-prev-btn" type="button" class="md3-icon-btn h-10 w-10" aria-label="上一首" title="上一首">
             <Icon name="skip_previous" size={22} />
           </button>
           <button
             id="music-play-btn"
             type="button"
-            class="md3-ripple relative flex h-12 w-12 items-center justify-center overflow-hidden rounded-[24px] bg-primary text-on-primary shadow-md transition-[border-radius,transform,background-color] duration-200 ease-[cubic-bezier(0.2,0,0,1)] hover:rounded-[14px] active:scale-95"
+            data-playing="false"
+            class="music-play-btn md3-ripple relative flex h-12 w-12 items-center justify-center overflow-hidden bg-primary text-on-primary shadow-md active:scale-95"
             aria-label="播放或暂停"
+            title="播放 / 暂停"
           >
             <span class="icon-play"><Icon name="play_arrow" size={24} /></span>
             <span class="icon-pause hidden"><Icon name="pause" size={24} /></span>
           </button>
-          <button id="music-next-btn" type="button" class="md3-icon-btn h-10 w-10" aria-label="下一首">
+          <button id="music-next-btn" type="button" class="md3-icon-btn h-10 w-10" aria-label="下一首" title="下一首">
             <Icon name="skip_next" size={22} />
           </button>
         </div>
@@ -99,10 +113,12 @@ const initialLabel =
         <button
           id="music-mode-btn"
           type="button"
-          class="rounded-[12px] bg-secondary-container px-2.5 py-1 text-[11px] font-bold text-on-secondary-container transition-colors hover:bg-primary-container hover:text-on-primary-container"
-          title="切换顺序 / 随机播放"
+          class="md3-icon-btn h-9 w-9"
+          aria-label="当前：顺序循环（点击切换为随机播放）"
+          title="顺序循环"
         >
-          顺序
+          <span class="mode-repeat"><Icon name="repeat" size={19} /></span>
+          <span class="mode-shuffle hidden"><Icon name="shuffle" size={19} /></span>
         </button>
       </div>
 
@@ -146,16 +162,16 @@ const initialLabel =
       </div>
     </div>
 
-    <!-- M3 Expressive Floating Music Dock FAB (exact pixel radii 16px ↔ 24px) -->
+    <!-- M3 Expressive Floating Music Dock FAB (relative + overflow-hidden for clean ripple, hover expansion gated to true hover pointers) -->
     <button
       id="music-pill-toggle"
       type="button"
-      class="md3-ripple group flex h-12 items-center gap-0 overflow-hidden rounded-[16px] border border-outline-variant/55 bg-surface-container-high p-1.5 text-on-surface shadow-lg transition-[border-radius,gap,padding,background-color] duration-220 ease-[cubic-bezier(0.2,0,0,1)] hover:gap-2.5 hover:rounded-[24px] hover:pl-3.5 hover:pr-2 hover:bg-surface-container-highest"
+      class="music-pill-toggle md3-ripple group relative flex h-12 items-center overflow-hidden border border-outline-variant/55 bg-surface-container-high p-1.5 text-on-surface shadow-lg active:scale-95"
       aria-label="音乐播放器"
       title="展开 / 收起网易云音乐播放器"
     >
       <span
-        class="max-w-0 truncate text-xs font-bold opacity-0 transition-all duration-300 group-hover:max-w-[160px] group-hover:opacity-100"
+        class="music-pill-text truncate text-xs font-bold"
         id="music-pill-label"
       >
         {initialLabel}
@@ -227,7 +243,7 @@ const initialLabel =
   }
 
   function parseLrc(raw: string): LrcLine[] {
-    const lines: LrcLine[] = [];
+    const rawLines: LrcLine[] = [];
     const regex = /\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]/g;
     for (const row of raw.split(/\r?\n/)) {
       const text = row.replace(regex, '').trim();
@@ -238,10 +254,24 @@ const initialLabel =
         const min = Number(match[1]);
         const sec = Number(match[2]);
         const ms = match[3] ? Number(match[3].padEnd(3, '0')) / 1000 : 0;
-        lines.push({ time: min * 60 + sec + ms, text });
+        rawLines.push({ time: min * 60 + sec + ms, text });
       }
     }
-    return lines.sort((a, b) => a.time - b.time);
+    rawLines.sort((a, b) => a.time - b.time);
+
+    // Merge bilingual/translated lines that share the same timestamp (<= 0.08s apart)
+    const merged: LrcLine[] = [];
+    for (const item of rawLines) {
+      const prev = merged[merged.length - 1];
+      if (prev && Math.abs(prev.time - item.time) <= 0.08) {
+        if (!prev.text.includes(item.text)) {
+          prev.text = `${prev.text}\n${item.text}`;
+        }
+      } else {
+        merged.push({ ...item });
+      }
+    }
+    return merged;
   }
 
   async function fetchMetingPlaylist(meting: ParsedConfig['meting']): Promise<Track[] | null> {
@@ -298,6 +328,7 @@ const initialLabel =
     const titleEl = document.getElementById('music-title');
     const artistEl = document.getElementById('music-artist');
     const lyricEl = document.getElementById('music-lyric-line');
+    const lyricBox = document.getElementById('music-lyric-box');
     const statusHintEl = document.getElementById('music-status-hint');
     const pillLabel = document.getElementById('music-pill-label');
     const playingDot = document.getElementById('music-playing-dot');
@@ -331,6 +362,7 @@ const initialLabel =
     let isShuffle = false;
     let consecutiveErrors = 0;
     let activeLyrics: LrcLine[] = [];
+    let lastShownLyric = '';
     let filterQuery = '';
     let loadedTrackSrc = '';
     let skipTimer: number | null = null;
@@ -345,6 +377,13 @@ const initialLabel =
 
     const setStatusHint = (msg: string) => {
       if (statusHintEl) statusHintEl.textContent = msg;
+    };
+
+    const setLyricText = (text: string) => {
+      if (!lyricEl || text === lastShownLyric) return;
+      lastShownLyric = text;
+      lyricEl.textContent = text;
+      if (lyricBox) lyricBox.scrollTop = 0;
     };
 
     const renderPlaylist = () => {
@@ -403,8 +442,11 @@ const initialLabel =
       if (durEl) durEl.textContent = dur > 0 ? formatSec(dur) : '--:--';
       if (barEl) barEl.style.width = dur > 0 ? `${Math.min(100, (cur / dur) * 100)}%` : '0%';
 
-      playBtn?.querySelector('.icon-play')?.classList.toggle('hidden', isPlaying);
-      playBtn?.querySelector('.icon-pause')?.classList.toggle('hidden', !isPlaying);
+      if (playBtn) {
+        playBtn.dataset.playing = isPlaying ? 'true' : 'false';
+        playBtn.querySelector('.icon-play')?.classList.toggle('hidden', isPlaying);
+        playBtn.querySelector('.icon-pause')?.classList.toggle('hidden', !isPlaying);
+      }
       playingDot?.classList.toggle('hidden', !isPlaying);
       fabShape?.classList.toggle('m3e-spin-expressive', isPlaying);
 
@@ -418,10 +460,16 @@ const initialLabel =
       }
       if (volumeLabel) volumeLabel.textContent = `${volPct}%`;
 
-      if (modeBtn) modeBtn.textContent = isShuffle ? '随机' : '顺序';
+      if (modeBtn) {
+        modeBtn.querySelector('.mode-repeat')?.classList.toggle('hidden', isShuffle);
+        modeBtn.querySelector('.mode-shuffle')?.classList.toggle('hidden', !isShuffle);
+        modeBtn.classList.toggle('tonal', isShuffle);
+        modeBtn.title = isShuffle ? '随机播放' : '顺序循环';
+        modeBtn.setAttribute('aria-label', isShuffle ? '当前：随机播放（点击切换为顺序循环）' : '当前：顺序循环（点击切换为随机播放）');
+      }
 
-      // Sync active lyric line
-      if (lyricEl && activeLyrics.length > 0) {
+      // Sync active lyric line (full text, multi-line supported)
+      if (activeLyrics.length > 0) {
         let currentText = activeLyrics[0].text;
         for (let i = 0; i < activeLyrics.length; i++) {
           if (activeLyrics[i].time <= cur + 0.25) {
@@ -430,21 +478,22 @@ const initialLabel =
             break;
           }
         }
-        lyricEl.textContent = currentText;
+        setLyricText(currentText);
       }
     };
 
     const loadLyrics = async (lrcUrl?: string) => {
       activeLyrics = [];
-      if (lyricEl) lyricEl.textContent = 'Tranquil Repose';
+      lastShownLyric = '';
+      setLyricText('♪ 纯音乐或暂无歌词');
       if (!lrcUrl) return;
       try {
         const res = await fetch(lrcUrl, { signal: AbortSignal.timeout(5000) });
         if (!res.ok) return;
         const text = await res.text();
         activeLyrics = parseLrc(text);
-        if (activeLyrics.length > 0 && lyricEl) {
-          lyricEl.textContent = activeLyrics[0].text;
+        if (activeLyrics.length > 0) {
+          setLyricText(activeLyrics[0].text);
         }
       } catch {
         // Lyrics optional
@@ -577,6 +626,7 @@ const initialLabel =
       } catch {}
       updateUI();
     });
+
     modeBtn?.addEventListener('click', () => {
       isShuffle = !isShuffle;
       updateUI();
@@ -627,6 +677,48 @@ const initialLabel =
 </script>
 
 <style>
+  /* M3 Expressive Play/Pause Button Morphing: Circle (paused) ↔ Soft Squircle (playing) */
+  .music-play-btn {
+    border-radius: 24px;
+    transition: border-radius 220ms var(--md-sys-motion-shape),
+                transform 180ms var(--md-sys-motion-shape),
+                background-color 200ms var(--md-sys-motion-emphasized);
+  }
+  .music-play-btn[data-playing="true"] {
+    border-radius: 14px;
+  }
+
+  /* Compact Music Dock Trigger: only expands text pill on true mouse hover, never sticks on mobile tap */
+  .music-pill-toggle {
+    gap: 0;
+    border-radius: 16px;
+    transition: border-radius 220ms var(--md-sys-motion-shape),
+                gap 220ms var(--md-sys-motion-shape),
+                padding 220ms var(--md-sys-motion-shape),
+                background-color 200ms var(--md-sys-motion-emphasized),
+                transform 180ms var(--md-sys-motion-shape);
+  }
+  .music-pill-text {
+    max-width: 0;
+    opacity: 0;
+    transition: max-width 240ms var(--md-sys-motion-shape),
+                opacity 200ms var(--md-sys-motion-emphasized);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .music-pill-toggle:hover {
+      gap: 0.625rem;
+      border-radius: 24px;
+      padding-left: 0.875rem;
+      padding-right: 0.5rem;
+      background-color: var(--md-sys-color-surface-container-highest);
+    }
+    .music-pill-toggle:hover .music-pill-text {
+      max-width: 160px;
+      opacity: 1;
+    }
+  }
+
+  /* Custom M3 Volume Slider Thumb */
   .music-vol-slider::-webkit-slider-thumb {
     -webkit-appearance: none;
     appearance: none;

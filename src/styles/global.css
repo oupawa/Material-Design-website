@@ -579,6 +579,13 @@ h1, h2, h3, .m3e-display {
     border: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 50%, transparent);
   }
 
+  /* Ensure every ripple trigger is a proper containing block and clips cleanly on rounded corners */
+  .md3-ripple {
+    position: relative;
+    overflow: hidden;
+    isolation: isolate;
+  }
+
   /* M3 Expressive FAB (48x48px → squircle 16px ↔ true circle 24px, silky zero-overshoot morph) */
   .md3-fab {
     position: relative;
