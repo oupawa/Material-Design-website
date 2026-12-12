@@ -49,8 +49,8 @@ const counts = {
         const meta = statusMeta[item.status];
         return (
           <article class="anime-card md3-card-elevated interactive flex flex-col overflow-hidden sm:flex-row" data-status={item.status}>
-            <div class="relative aspect-[16/10] w-full shrink-0 overflow-hidden bg-surface-container-highest sm:aspect-auto sm:w-44">
-              <img src={item.cover} alt={item.title} loading="lazy" class="h-full w-full object-cover" />
+            <div class="relative aspect-[3/4] w-full max-h-[340px] shrink-0 overflow-hidden bg-surface-container-highest sm:aspect-[3/4] sm:max-h-none sm:w-44">
+              <img src={item.cover} alt={item.title} loading="lazy" class="h-full w-full object-cover object-top transition-transform duration-500 hover:scale-105" />
               <span class:list={['absolute left-3 top-3 rounded-full px-2.5 py-0.5 text-[11px] font-bold shadow-xs', meta.badgeClass]}>
                 {meta.label}
               </span>
