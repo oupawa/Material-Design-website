@@ -1,0 +1,39 @@
+---
+import Icon from '../Icon.astro';
+
+interface Props {
+  postCount: number;
+  totalWords: number;
+  runningDays: number;
+  categories: number;
+}
+
+const { postCount, totalWords, runningDays, categories } = Astro.props;
+const wordsLabel = totalWords >= 1000 ? `${(totalWords / 1000).toFixed(1)}k` : String(totalWords);
+---
+
+<section class="md3-card-filled p-5">
+  <div class="mb-3.5 flex items-center gap-2 text-sm font-bold text-on-surface">
+    <Icon name="auto_awesome" size={18} class="text-primary" />
+    <span data-i18n="widget.stats">站点统计</span>
+  </div>
+
+  <div class="grid grid-cols-2 gap-2.5">
+    <div class="rounded-2xl bg-surface-container-lowest p-3">
+      <div class="text-lg font-extrabold text-primary">{postCount}</div>
+      <div class="text-[11px] font-medium text-on-surface-variant" data-i18n="stats.posts">文章总数</div>
+    </div>
+    <div class="rounded-2xl bg-surface-container-lowest p-3">
+      <div class="text-lg font-extrabold text-tertiary">{wordsLabel}</div>
+      <div class="text-[11px] font-medium text-on-surface-variant" data-i18n="stats.words">累计字数</div>
+    </div>
+    <div class="rounded-2xl bg-surface-container-lowest p-3">
+      <div class="text-lg font-extrabold text-secondary">{runningDays}d</div>
+      <div class="text-[11px] font-medium text-on-surface-variant" data-i18n="stats.days">运行天数</div>
+    </div>
+    <div class="rounded-2xl bg-surface-container-lowest p-3">
+      <div class="text-lg font-extrabold text-on-surface">{categories}</div>
+      <div class="text-[11px] font-medium text-on-surface-variant" data-i18n="stats.categories">专栏分类</div>
+    </div>
+  </div>
+</section>

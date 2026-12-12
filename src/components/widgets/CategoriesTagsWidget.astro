@@ -1,0 +1,48 @@
+---
+import Icon from '../Icon.astro';
+
+interface Props {
+  categories: Array<{ name: string; count: number }>;
+  tags: Array<{ name: string; count: number }>;
+}
+
+const { categories, tags } = Astro.props;
+---
+
+<section class="md3-card-elevated p-5">
+  <div class="mb-3 flex items-center gap-2 text-sm font-bold text-on-surface">
+    <Icon name="category" size={18} class="text-primary" />
+    <span data-i18n="widget.categories">文章分类</span>
+  </div>
+  <div class="space-y-1">
+    {categories.map((cat) => (
+      <a
+        href={`/archive?category=${encodeURIComponent(cat.name)}`}
+        class="group flex items-center justify-between rounded-xl px-3 py-2 text-sm font-medium text-on-surface-variant transition-colors hover:bg-secondary-container hover:text-on-secondary-container"
+      >
+        <span>{cat.name}</span>
+        <span class="rounded-full bg-surface-container-highest px-2 py-0.5 font-mono text-xs font-semibold text-on-surface-variant group-hover:bg-on-secondary-container/12 group-hover:text-on-secondary-container">
+          {cat.count}
+        </span>
+      </a>
+    ))}
+  </div>
+</section>
+
+<section class="md3-card-filled p-5">
+  <div class="mb-3 flex items-center gap-2 text-sm font-bold text-on-surface">
+    <Icon name="label" size={18} class="text-tertiary" />
+    <span data-i18n="widget.tags">热门标签</span>
+  </div>
+  <div class="flex flex-wrap gap-1.5">
+    {tags.map((tag) => (
+      <a
+        href={`/archive?tag=${encodeURIComponent(tag.name)}`}
+        class="md3-chip h-7 rounded-lg px-2.5 text-xs"
+      >
+        <span># {tag.name}</span>
+        <span class="opacity-65">{tag.count}</span>
+      </a>
+    ))}
+  </div>
+</section>

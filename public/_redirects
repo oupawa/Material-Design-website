@@ -1,0 +1,6 @@
+# Cloudflare Pages / Workers Static Assets redirects
+# Format: /old-path /new-path 301
+/blog/* /posts/:splat 301
+/links /friends 301
+/diary /moments 301
+/albums /gallery 301

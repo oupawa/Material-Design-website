@@ -1,0 +1,36 @@
+---
+import SiteStatsWidget from './widgets/SiteStatsWidget.astro';
+import CalendarWidget from './widgets/CalendarWidget.astro';
+import RecentPostsWidget from './widgets/RecentPostsWidget.astro';
+import TocWidget, { type HeadingItem } from './widgets/TocWidget.astro';
+import { getSiteStats, type PostMeta } from '../utils/posts';
+import { siteConfig } from '../config';
+
+interface Props {
+  posts: PostMeta[];
+  headings?: HeadingItem[];
+}
+
+const { posts, headings = [] } = Astro.props;
+const stats = getSiteStats(posts, siteConfig.startDate);
+---
+
+<aside class="sidebar-right-col space-y-5">
+  {headings.length > 0 ? (
+    <>
+      <TocWidget headings={headings} />
+      <RecentPostsWidget posts={posts} />
+    </>
+  ) : (
+    <>
+      <SiteStatsWidget
+        postCount={stats.postCount}
+        totalWords={stats.totalWords}
+        runningDays={stats.runningDays}
+        categories={stats.categories}
+      />
+      <CalendarWidget posts={posts} />
+      <RecentPostsWidget posts={posts} />
+    </>
+  )}
+</aside>

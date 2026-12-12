@@ -1,0 +1,174 @@
+---
+import { render } from 'astro:content';
+import BaseLayout from '../layouts/BaseLayout.astro';
+import Icon from '../components/Icon.astro';
+import { formatDate, getPublishedMoments } from '../utils/posts';
+import { profileConfig } from '../config';
+
+const moments = await getPublishedMoments();
+const renderedMoments = await Promise.all(
+  moments.map(async (m) => {
+    const { Content } = await render(m);
+    return { entry: m, Content };
+  })
+);
+const allTags = Array.from(new Set(moments.flatMap((m) => m.data.tags)));
+---
+
+<BaseLayout title="动态与瞬间" description="记录日常碎片、设计灵感与技术随想的轻量时间线。">
+  <div class="mx-auto max-w-4xl px-4 py-8 sm:px-6">
+    <!-- Header -->
+    <header class="md3-card-filled mb-6 p-6 sm:p-8">
+      <div class="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <div class="inline-flex items-center gap-1.5 rounded-full bg-primary-container px-3 py-1 text-xs font-bold text-on-primary-container">
+            <Icon name="bolt" size={14} />
+            <span>Moments · 瞬间与说说</span>
+          </div>
+          <h1 class="mt-3 text-3xl font-extrabold tracking-tight text-on-surface">动态时间线</h1>
+          <p class="mt-1 text-sm text-on-surface-variant">
+            支持本地 Markdown（<code class="rounded bg-surface-container-highest px-1.5 py-0.5 font-mono text-xs">src/content/moments/</code>），共 {moments.length} 条瞬间。
+          </p>
+        </div>
+      </div>
+
+      {allTags.length > 0 && (
+        <div class="mt-5 flex flex-wrap items-center gap-1.5 border-t border-outline-variant/60 pt-4" id="moment-tag-filters">
+          <button type="button" data-mtag="all" class="md3-chip active">全部瞬间</button>
+          {allTags.map((tag) => (
+            <button type="button" data-mtag={tag} class="md3-chip"># {tag}</button>
+          ))}
+        </div>
+      )}
+    </header>
+
+    <!-- Moments Stream -->
+    <div class="space-y-5">
+      {renderedMoments.map(({ entry, Content }) => (
+        <article
+          class="moment-card md3-card-elevated p-5 sm:p-6"
+          data-tags={entry.data.tags.join(',')}
+        >
+          <div class="flex items-start justify-between gap-3">
+            <div class="flex items-center gap-3">
+              <img
+                src={profileConfig.avatar}
+                alt={profileConfig.name}
+                class="h-11 w-11 rounded-2xl object-cover ring-2 ring-primary-container"
+              />
+              <div>
+                <div class="flex items-center gap-2">
+                  <span class="text-sm font-bold text-on-surface">{profileConfig.name}</span>
+                  {entry.data.pinned && (
+                    <span class="inline-flex items-center gap-0.5 rounded-full bg-primary px-2 py-0.5 text-[10px] font-bold text-on-primary">
+                      <Icon name="push_pin" size={11} />
+                      置顶
+                    </span>
+                  )}
+                </div>
+                <div class="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-on-surface-variant">
+                  <time datetime={entry.data.pubDate.toISOString()}>{formatDate(entry.data.pubDate)}</time>
+                  {entry.data.location && (
+                    <span class="inline-flex items-center gap-0.5">
+                      · <Icon name="location_on" size={13} class="text-primary" /> {entry.data.location}
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {entry.data.mood && (
+              <span class="shrink-0 rounded-full bg-tertiary-container px-3 py-1 text-xs font-semibold text-on-tertiary-container">
+                {entry.data.mood}
+              </span>
+            )}
+          </div>
+
+          <div class="md3-prose mt-4 text-sm sm:text-base">
+            <Content />
+          </div>
+
+          {entry.data.images.length > 0 && (
+            <div class:list={['mt-4 grid gap-2.5', entry.data.images.length === 1 ? 'grid-cols-1 max-w-lg' : 'grid-cols-2']}>
+              {entry.data.images.map((img) => (
+                <a
+                  href={img}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="group block overflow-hidden rounded-2xl border border-outline-variant/60 bg-surface-container-highest"
+                >
+                  <img
+                    src={img}
+                    alt="动态配图"
+                    loading="lazy"
+                    class="aspect-[16/10] h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                  />
+                </a>
+              ))}
+            </div>
+          )}
+
+          <div class="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-outline-variant/50 pt-3">
+            <div class="flex flex-wrap gap-1.5">
+              {entry.data.tags.map((tag) => (
+                <span class="rounded-lg bg-surface-container px-2.5 py-0.5 text-xs font-medium text-on-surface-variant">
+                  # {tag}
+                </span>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              class="moment-like-btn md3-chip h-8"
+              data-moment-id={entry.id}
+            >
+              <Icon name="favorite" size={15} />
+              <span class="like-count">12</span>
+            </button>
+          </div>
+        </article>
+      ))}
+    </div>
+  </div>
+</BaseLayout>
+
+<script>
+  function setupMomentsPage() {
+    const filterBtns = Array.from(document.querySelectorAll<HTMLButtonElement>('#moment-tag-filters [data-mtag]'));
+    const cards = Array.from(document.querySelectorAll<HTMLElement>('.moment-card'));
+
+    filterBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const tag = btn.dataset.mtag || 'all';
+        filterBtns.forEach((b) => b.classList.toggle('active', b === btn));
+        cards.forEach((card) => {
+          const tags = (card.dataset.tags || '').split(',');
+          const visible = tag === 'all' || tags.includes(tag);
+          card.classList.toggle('hidden', !visible);
+        });
+      });
+    });
+
+    document.querySelectorAll<HTMLButtonElement>('.moment-like-btn').forEach((btn) => {
+      const id = btn.dataset.momentId || '';
+      const key = `lumina_moment_like_${id}`;
+      const countEl = btn.querySelector('.like-count');
+      const base = 8 + (id.length % 15);
+      let liked = localStorage.getItem(key) === '1';
+
+      const sync = () => {
+        btn.classList.toggle('active', liked);
+        if (countEl) countEl.textContent = String(base + (liked ? 1 : 0));
+      };
+      sync();
+
+      btn.addEventListener('click', () => {
+        liked = !liked;
+        localStorage.setItem(key, liked ? '1' : '0');
+        sync();
+      });
+    });
+  }
+
+  document.addEventListener('astro:page-load', setupMomentsPage);
+</script>

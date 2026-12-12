@@ -1,0 +1,468 @@
+---
+import { render } from 'astro:content';
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import SidebarLeft from '../../components/SidebarLeft.astro';
+import SidebarRight from '../../components/SidebarRight.astro';
+import CommentSection from '../../components/CommentSection.astro';
+import SharePosterModal from '../../components/SharePosterModal.astro';
+import Icon from '../../components/Icon.astro';
+import { formatDate, getPublishedPosts, getRelatedPosts, type PostMeta } from '../../utils/posts';
+import { encryptPostHtml, type EncryptedPayload } from '../../utils/crypto';
+import { footerConfig, siteConfig } from '../../config';
+
+export async function getStaticPaths() {
+  const posts = await getPublishedPosts();
+  return posts.map((post, idx) => ({
+    params: { slug: post.slug },
+    props: {
+      post,
+      allPosts: posts,
+      prevPost: posts[idx + 1] ?? null,
+      nextPost: posts[idx - 1] ?? null,
+    },
+  }));
+}
+
+interface Props {
+  post: PostMeta;
+  allPosts: PostMeta[];
+  prevPost: PostMeta | null;
+  nextPost: PostMeta | null;
+}
+
+const { post, allPosts, prevPost, nextPost } = Astro.props;
+const { data } = post.entry;
+const related = getRelatedPosts(post, allPosts, 3);
+
+function simpleMarkdownToHtml(md: string): string {
+  const escaped = md.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const codeBlocks: string[] = [];
+  let html = escaped.replace(/```(\w*)\n([\s\S]*?)```/g, (_, lang, code) => {
+    const idx = codeBlocks.length;
+    codeBlocks.push(
+      `<div class="md3-code-wrapper"><div class="md3-code-header"><span>${lang || 'text'}</span></div><pre class="astro-code"><code>${code}</code></pre></div>`
+    );
+    return `@@CODEBLOCK_${idx}@@`;
+  });
+
+  html = html
+    .replace(/^### (.+)$/gm, '<h3>$1</h3>')
+    .replace(/^## (.+)$/gm, '<h2>$1</h2>')
+    .replace(/^# (.+)$/gm, '<h1>$1</h1>')
+    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/`([^`]+)`/g, '<code>$1</code>')
+    .replace(/^\d+\. (.+)$/gm, '<li>$1</li>')
+    .replace(/^- (.+)$/gm, '<li>$1</li>');
+
+  html = html
+    .split(/\n{2,}/)
+    .map((block) => {
+      const trimmed = block.trim();
+      if (!trimmed) return '';
+      if (/^<(h[1-3]|div|ul|ol|li)/.test(trimmed) || trimmed.startsWith('@@CODEBLOCK_')) {
+        if (trimmed.startsWith('<li>')) return `<ul>${trimmed}</ul>`;
+        return trimmed;
+      }
+      return `<p>${trimmed.replace(/\n/g, '<br/>')}</p>`;
+    })
+    .join('\n');
+
+  codeBlocks.forEach((blk, idx) => {
+    html = html.replace(`@@CODEBLOCK_${idx}@@`, blk);
+  });
+  return html;
+}
+
+const isEncrypted = Boolean(data.encrypted && data.password);
+let encryptedPayload: EncryptedPayload | null = null;
+let ContentComponent: any = null;
+let headings: Array<{ depth: number; slug: string; text: string }> = [];
+
+if (isEncrypted && data.password) {
+  const safeHtml = simpleMarkdownToHtml(post.entry.body || '');
+  encryptedPayload = await encryptPostHtml(safeHtml, data.password);
+} else {
+  const rendered = await render(post.entry);
+  ContentComponent = rendered.Content;
+  headings = rendered.headings;
+}
+---
+
+<BaseLayout title={data.title} description={data.description} image={data.cover} article={true}>
+  <div class="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 lg:py-8">
+    <div class="layout-shell" data-has-left="true" data-has-right="true">
+      <SidebarLeft posts={allPosts} />
+
+      <div class="min-w-0">
+        <article class="md3-card-elevated overflow-hidden">
+          {data.cover && (
+            <div class="relative aspect-[21/9] w-full overflow-hidden bg-surface-container-highest">
+              <img src={data.cover} alt={data.title} class="h-full w-full object-cover" />
+            </div>
+          )}
+
+          <div class="p-6 sm:p-9">
+            <!-- Meta & Badges -->
+            <div class="mb-4 flex flex-wrap items-center gap-2 text-xs text-on-surface-variant">
+              <a
+                href={`/archive?category=${encodeURIComponent(data.category)}`}
+                class="rounded-full bg-primary-container px-3 py-1 font-bold text-on-primary-container"
+              >
+                {data.category}
+              </a>
+              <span class="inline-flex items-center gap-1">
+                <Icon name="calendar_month" size={15} />
+                <time datetime={data.pubDate.toISOString()}>{formatDate(data.pubDate)}</time>
+              </span>
+              {data.updatedDate && (
+                <span>· 更新于 {formatDate(data.updatedDate)}</span>
+              )}
+              <span class="inline-flex items-center gap-1">
+                <Icon name="schedule" size={15} />
+                <span>{post.readingTime} 分钟阅读</span>
+              </span>
+              <span>· {post.wordCount} 字</span>
+            </div>
+
+            <!-- Title -->
+            <h1 class="text-2xl font-extrabold leading-tight tracking-tight text-on-surface sm:text-3xl lg:text-4xl">
+              {data.title}
+            </h1>
+            <p class="mt-3 text-sm leading-relaxed text-on-surface-variant sm:text-base">
+              {data.description}
+            </p>
+
+            <!-- M3 Expressive Reader Floating Toolbar Row -->
+            <div class="mt-6 flex flex-wrap items-center justify-between gap-3 border-y border-outline-variant/50 py-3.5">
+              <div class="flex flex-wrap gap-1.5">
+                {data.tags.map((tag) => (
+                  <a href={`/archive?tag=${encodeURIComponent(tag)}`} class="md3-chip h-7 px-2.5 text-xs">
+                    # {tag}
+                  </a>
+                ))}
+              </div>
+
+              <div class="m3e-floating-toolbar shadow-sm">
+                {siteConfig.features.immersiveReading && (
+                  <button
+                    id="toggle-immersive-btn"
+                    type="button"
+                    class="md3-btn md3-btn-text h-9 px-3 text-xs text-on-surface"
+                    title="沉浸阅读模式"
+                  >
+                    <Icon name="fullscreen" size={16} />
+                    <span data-i18n="action.immersive">沉浸阅读</span>
+                  </button>
+                )}
+                {siteConfig.features.sharePoster && (
+                  <button
+                    id="open-poster-btn"
+                    type="button"
+                    class="md3-btn md3-btn-tonal h-9 px-3.5 text-xs"
+                    title="生成分享海报"
+                  >
+                    <Icon name="share" size={15} />
+                    <span data-i18n="action.sharePoster">分享海报</span>
+                  </button>
+                )}
+                <button
+                  id="copy-post-url-btn"
+                  type="button"
+                  class="md3-btn md3-btn-text h-9 px-3 text-xs text-on-surface"
+                >
+                  <Icon name="content_copy" size={15} />
+                  <span data-i18n="action.copyLink">复制链接</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Article Body OR AES-GCM Encrypted Gate -->
+            {isEncrypted && encryptedPayload ? (
+              <>
+                <div
+                  id="encrypted-gate"
+                  class="my-8 rounded-[28px] border border-outline-variant bg-surface-container p-6 text-center sm:p-10"
+                  data-payload={JSON.stringify(encryptedPayload)}
+                  data-slug={post.slug}
+                >
+                  <div class="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-tertiary-container text-on-tertiary-container">
+                    <Icon name="lock" size={28} />
+                  </div>
+                  <h2 class="text-xl font-extrabold text-on-surface">受保护的私密文章</h2>
+                  <p class="mx-auto mt-2 max-w-md text-sm text-on-surface-variant">
+                    本文正文在构建时已通过 AES-256-GCM 端到端加密。输入正确访问口令即可在本地浏览器即时解密阅读。
+                  </p>
+                  {data.passwordHint && (
+                    <p class="mt-2 inline-block rounded-full bg-secondary-container px-3.5 py-1 text-xs font-semibold text-on-secondary-container">
+                      提示：{data.passwordHint}
+                    </p>
+                  )}
+
+                  <form id="decrypt-post-form" class="mx-auto mt-6 flex max-w-sm flex-col gap-3 sm:flex-row">
+                    <input
+                      id="decrypt-password-input"
+                      type="password"
+                      required
+                      placeholder="输入访问密码..."
+                      class="h-11 flex-1 rounded-full border border-outline bg-surface-container-lowest px-5 text-sm text-on-surface focus:border-primary focus:outline-none"
+                    />
+                    <button type="submit" class="md3-btn md3-btn-filled h-11 px-6">
+                      <Icon name="lock_open" size={18} />
+                      <span>解锁</span>
+                    </button>
+                  </form>
+                  <p id="decrypt-error" class="mt-3 hidden rounded-xl bg-error-container px-3 py-1.5 text-xs font-semibold text-on-error-container">
+                    密码不正确，请重试
+                  </p>
+                </div>
+                <div id="decrypted-post-body" class="md3-prose mt-8 hidden" />
+              </>
+            ) : (
+              <div id="article-prose-body" class="md3-prose mt-7">
+                {ContentComponent && <ContentComponent />}
+              </div>
+            )}
+
+            <!-- M3 Copyright / License Card -->
+            <div class="mt-10 rounded-3xl bg-surface-container p-5 text-xs text-on-surface-variant">
+              <div class="flex flex-wrap items-center justify-between gap-2 font-semibold text-on-surface">
+                <span>✍️ 作者：{data.author || siteConfig.author}</span>
+                <a
+                  href={footerConfig.licenseUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="rounded-full bg-secondary-container px-2.5 py-0.5 text-on-secondary-container"
+                >
+                  {footerConfig.licenseName}
+                </a>
+              </div>
+              <p class="mt-2 leading-relaxed">
+                本文首发于 {siteConfig.title}，采用 {footerConfig.licenseName} 知识共享协议。转载请注明出处与原文链接。
+              </p>
+            </div>
+          </div>
+        </article>
+
+        <!-- Prev / Next Navigation Cards -->
+        <nav class="mt-6 grid gap-4 sm:grid-cols-2" aria-label="相邻文章">
+          {prevPost ? (
+            <a href={`/posts/${prevPost.slug}`} class="md3-card-filled interactive flex flex-col p-5">
+              <span class="inline-flex items-center gap-1 text-xs font-semibold text-on-surface-variant">
+                <Icon name="arrow_back" size={14} />
+                <span data-i18n="post.prev">上一篇</span>
+              </span>
+              <span class="mt-1.5 line-clamp-1 text-sm font-bold text-on-surface">{prevPost.entry.data.title}</span>
+            </a>
+          ) : (
+            <div />
+          )}
+
+          {nextPost && (
+            <a href={`/posts/${nextPost.slug}`} class="md3-card-filled interactive flex flex-col items-end p-5 text-right">
+              <span class="inline-flex items-center gap-1 text-xs font-semibold text-on-surface-variant">
+                <span data-i18n="post.next">下一篇</span>
+                <Icon name="arrow_forward" size={14} />
+              </span>
+              <span class="mt-1.5 line-clamp-1 text-sm font-bold text-on-surface">{nextPost.entry.data.title}</span>
+            </a>
+          )}
+        </nav>
+
+        <!-- Related Articles -->
+        {related.length > 0 && (
+          <section class="mt-8">
+            <h2 class="mb-4 text-base font-extrabold text-on-surface" data-i18n="post.related">相关推荐</h2>
+            <div class="grid gap-4 sm:grid-cols-3">
+              {related.map((item) => (
+                <a href={`/posts/${item.slug}`} class="md3-card-outlined interactive flex flex-col p-4">
+                  <span class="text-[11px] font-semibold text-primary">{item.entry.data.category}</span>
+                  <span class="mt-1 line-clamp-2 flex-1 text-sm font-bold text-on-surface">
+                    {item.entry.data.title}
+                  </span>
+                  <span class="mt-2 text-[11px] text-on-surface-variant">{formatDate(item.entry.data.pubDate)}</span>
+                </a>
+              ))}
+            </div>
+          </section>
+        )}
+
+        <!-- Multi-Provider Comments -->
+        <CommentSection slug={post.slug} />
+      </div>
+
+      <SidebarRight posts={allPosts} headings={headings} />
+    </div>
+  </div>
+
+  <SharePosterModal
+    title={data.title}
+    description={data.description}
+    category={data.category}
+    date={formatDate(data.pubDate)}
+  />
+</BaseLayout>
+
+<script>
+  async function decryptHtml(payload: { salt: string; iv: string; ciphertext: string }, password: string): Promise<string> {
+    const fromB64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+    const enc = new TextEncoder();
+    const keyMat = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveKey']);
+    const key = await crypto.subtle.deriveKey(
+      { name: 'PBKDF2', salt: fromB64(payload.salt), iterations: 100_000, hash: 'SHA-256' },
+      keyMat,
+      { name: 'AES-GCM', length: 256 },
+      false,
+      ['decrypt']
+    );
+    const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromB64(payload.iv) }, key, fromB64(payload.ciphertext));
+    return new TextDecoder().decode(plain);
+  }
+
+  async function enhanceArticleDom(container: HTMLElement) {
+    // 1. Transform GitHub Callouts: > [!NOTE], [!TIP], [!IMPORTANT], [!WARNING], [!CAUTION]
+    container.querySelectorAll('blockquote').forEach((bq) => {
+      const firstP = bq.querySelector('p');
+      if (!firstP) return;
+      const match = firstP.innerHTML.match(/^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*(?:<br\s*\/?>|\n)?([\s\S]*)/i);
+      if (!match) return;
+      const type = match[1].toLowerCase();
+      const cls = type === 'important' ? 'note' : type;
+      const labels: Record<string, string> = {
+        note: 'ℹ️ 说明 (Note)',
+        tip: '💡 提示 (Tip)',
+        important: '📌 重要 (Important)',
+        warning: '⚠️ 注意 (Warning)',
+        caution: '🚨 警示 (Caution)',
+      };
+      const div = document.createElement('div');
+      div.className = `md3-callout ${cls}`;
+      firstP.innerHTML = match[2];
+      div.innerHTML = `<div class="md3-callout-title">${labels[type] || type.toUpperCase()}</div>`;
+      while (bq.firstChild) div.appendChild(bq.firstChild);
+      bq.replaceWith(div);
+    });
+
+    // 2. Render Mermaid code blocks dynamically
+    const mermaidPres = Array.from(container.querySelectorAll<HTMLPreElement>('pre[data-language="mermaid"]'));
+    if (mermaidPres.length > 0) {
+      try {
+        const mermaidMod = await import('mermaid');
+        const mermaid = mermaidMod.default;
+        const isDark = document.documentElement.classList.contains('dark');
+        mermaid.initialize({
+          startOnLoad: false,
+          theme: isDark ? 'dark' : 'neutral',
+          fontFamily: 'Plus Jakarta Sans, Noto Sans SC, sans-serif',
+        });
+
+        for (let i = 0; i < mermaidPres.length; i++) {
+          const pre = mermaidPres[i];
+          const code = pre.textContent?.trim() || '';
+          const wrapper = document.createElement('div');
+          wrapper.className = 'mermaid-container';
+          const { svg } = await mermaid.render(`mermaid-graph-${Date.now()}-${i}`, code);
+          wrapper.innerHTML = svg;
+          pre.replaceWith(wrapper);
+        }
+      } catch (e) {
+        console.warn('Mermaid render skipped:', e);
+      }
+    }
+
+    // 3. Wrap Shiki Code Blocks with Language Pill + Copy Button
+    container.querySelectorAll<HTMLPreElement>('pre.astro-code').forEach((pre) => {
+      if (pre.parentElement?.classList.contains('md3-code-wrapper')) return;
+      const lang = pre.getAttribute('data-language') || 'code';
+      const wrapper = document.createElement('div');
+      wrapper.className = 'md3-code-wrapper';
+
+      const header = document.createElement('div');
+      header.className = 'md3-code-header';
+      header.innerHTML = `<span>${lang.toUpperCase()}</span>`;
+
+      const copyBtn = document.createElement('button');
+      copyBtn.type = 'button';
+      copyBtn.className = 'rounded-full bg-surface-container-highest px-2.5 py-0.5 text-[11px] font-semibold text-on-surface transition-colors hover:bg-primary hover:text-on-primary cursor-pointer';
+      copyBtn.textContent = '复制';
+      copyBtn.addEventListener('click', async () => {
+        await navigator.clipboard.writeText(pre.textContent || '');
+        copyBtn.textContent = '已复制 ✓';
+        setTimeout(() => (copyBtn.textContent = '复制'), 1800);
+      });
+
+      header.appendChild(copyBtn);
+      pre.parentNode?.insertBefore(wrapper, pre);
+      wrapper.appendChild(header);
+      wrapper.appendChild(pre);
+    });
+  }
+
+  function setupPostPage() {
+    const prose = document.getElementById('article-prose-body');
+    if (prose) {
+      enhanceArticleDom(prose);
+    }
+
+    // Immersive Reading Mode
+    document.getElementById('toggle-immersive-btn')?.addEventListener('click', () => {
+      const next = document.documentElement.dataset.immersive === 'true' ? 'false' : 'true';
+      document.documentElement.dataset.immersive = next;
+      window.dispatchEvent(new CustomEvent('lumina:immersive-changed'));
+    });
+
+    // Share Poster Modal
+    document.getElementById('open-poster-btn')?.addEventListener('click', () => {
+      window.dispatchEvent(new CustomEvent('lumina:open-poster'));
+    });
+
+    // Copy Link
+    const copyLinkBtn = document.getElementById('copy-post-url-btn');
+    copyLinkBtn?.addEventListener('click', async () => {
+      await navigator.clipboard.writeText(window.location.href);
+      const span = copyLinkBtn.querySelector('span');
+      if (span) {
+        const old = span.textContent;
+        span.textContent = '已复制 ✓';
+        setTimeout(() => (span.textContent = old), 1800);
+      }
+    });
+
+    // Encrypted Post Gate
+    const gate = document.getElementById('encrypted-gate');
+    const decryptForm = document.getElementById('decrypt-post-form');
+    const passInput = document.getElementById('decrypt-password-input') as HTMLInputElement | null;
+    const errEl = document.getElementById('decrypt-error');
+    const decryptedBody = document.getElementById('decrypted-post-body');
+
+    if (gate && decryptForm && passInput && decryptedBody) {
+      const payload = JSON.parse(gate.dataset.payload || '{}');
+      const cacheKey = `lumina_unlocked_${gate.dataset.slug}`;
+
+      const tryUnlock = async (pw: string, silent = false) => {
+        try {
+          const html = await decryptHtml(payload, pw);
+          decryptedBody.innerHTML = html;
+          decryptedBody.classList.remove('hidden');
+          gate.classList.add('hidden');
+          sessionStorage.setItem(cacheKey, pw);
+          enhanceArticleDom(decryptedBody);
+        } catch {
+          if (!silent && errEl) {
+            errEl.classList.remove('hidden');
+          }
+        }
+      };
+
+      const cachedPw = sessionStorage.getItem(cacheKey);
+      if (cachedPw) tryUnlock(cachedPw, true);
+
+      decryptForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        errEl?.classList.add('hidden');
+        tryUnlock(passInput.value.trim(), false);
+      });
+    }
+  }
+
+  document.addEventListener('astro:page-load', setupPostPage);
+</script>

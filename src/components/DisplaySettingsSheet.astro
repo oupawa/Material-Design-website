@@ -1,0 +1,373 @@
+---
+import Icon from './Icon.astro';
+import ExpressiveShape from './ExpressiveShape.astro';
+import { M3_SEED_PRESETS } from '../utils/m3Theme';
+---
+
+<div
+  id="settings-sheet-backdrop"
+  class="fixed inset-0 z-50 hidden justify-end bg-black/45 backdrop-blur-[3px] transition-opacity"
+  role="dialog"
+  aria-modal="true"
+  aria-label="Material 3 Expressive 外观定制"
+>
+  <aside
+    id="settings-sheet-panel"
+    class="flex h-full w-full max-w-[404px] flex-col rounded-l-[32px] bg-surface-container-low text-on-surface shadow-2xl"
+  >
+    <!-- Header -->
+    <div class="flex items-center justify-between border-b border-outline-variant/50 px-6 py-4">
+      <div class="flex items-center gap-3">
+        <span class="relative flex h-11 w-11 items-center justify-center">
+          <ExpressiveShape variant="cookie-9" size={44} class="text-tertiary-container" />
+          <Icon name="palette" size={20} class="absolute text-on-tertiary-container" />
+        </span>
+        <div>
+          <div class="flex items-center gap-2">
+            <h2 class="text-base font-extrabold text-on-surface" data-i18n="settings.title">M3 Expressive 定制</h2>
+            <span class="rounded-full bg-primary-container px-2 py-0.5 font-mono text-[10px] font-extrabold text-on-primary-container">
+              SPEC 2025
+            </span>
+          </div>
+          <p class="text-xs text-on-surface-variant">2025 取色规范 · Google Sans Flex</p>
+        </div>
+      </div>
+      <button id="close-settings-btn" type="button" class="md3-icon-btn" aria-label="关闭设置面板">
+        <Icon name="close" size={20} />
+      </button>
+    </div>
+
+    <!-- Scrollable Controls -->
+    <div class="flex-1 space-y-6 overflow-y-auto px-6 py-5">
+      <!-- 1. Color Mode -->
+      <section>
+        <h3 class="mb-2.5 text-xs font-bold uppercase tracking-wider text-on-surface-variant" data-i18n="settings.colorMode">
+          明暗模式
+        </h3>
+        <div class="md3-segmented grid w-full grid-cols-3" data-setting-group="mode">
+          <button type="button" data-value="light">
+            <Icon name="light_mode" size={16} />
+            <span data-i18n="settings.light">浅色</span>
+          </button>
+          <button type="button" data-value="system">
+            <Icon name="contrast" size={16} />
+            <span data-i18n="settings.system">系统</span>
+          </button>
+          <button type="button" data-value="dark">
+            <Icon name="dark_mode" size={16} />
+            <span data-i18n="settings.dark">深色</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- 2. 2025 Color Spec Seed Color -->
+      <section>
+        <div class="mb-2.5 flex items-center justify-between">
+          <h3 class="text-xs font-bold uppercase tracking-wider text-on-surface-variant" data-i18n="settings.dynamicColor">
+            2025 动态种子色 (SPEC_2025)
+          </h3>
+          <span
+            id="seed-color-badge"
+            class="rounded-full bg-primary-container px-2.5 py-0.5 font-mono text-[11px] font-extrabold text-on-primary-container"
+          >
+            #1A56DB
+          </span>
+        </div>
+
+        <!-- Preset Swatches -->
+        <div class="mb-4 grid grid-cols-6 gap-2.5">
+          {M3_SEED_PRESETS.map((preset) => (
+            <button
+              type="button"
+              class="m3-swatch group relative flex aspect-square items-center justify-center rounded-[14px] border-2 border-transparent transition-[border-radius,transform,border-color] duration-200 ease-[cubic-bezier(0.2,0,0,1)] hover:scale-105 hover:rounded-[26px]"
+              style={`background-color: ${preset.hex};`}
+              data-seed-hex={preset.hex}
+              data-seed-hue={preset.hue}
+              title={preset.name}
+              aria-label={preset.name}
+            >
+              <span class="swatch-check hidden text-white drop-shadow-xs">
+                <Icon name="check" size={18} />
+              </span>
+            </button>
+          ))}
+        </div>
+
+        <!-- 360° HCT Hue Slider -->
+        <div class="rounded-3xl bg-surface-container p-4">
+          <div class="mb-2 flex items-center justify-between text-xs text-on-surface-variant">
+            <span class="font-semibold">360° HCT 自由色相</span>
+            <span id="hue-degree-label" class="font-mono font-bold text-primary">262°</span>
+          </div>
+          <input
+            id="m3-hue-slider"
+            type="range"
+            min="0"
+            max="360"
+            value="262"
+            class="md3-hue-slider"
+            aria-label="主题色相"
+          />
+        </div>
+
+        <!-- 2025 Color Spec Variant -->
+        <div class="mt-3.5">
+          <p class="mb-1.5 text-xs font-semibold text-on-surface-variant">2025 色盘风格 (Variant)</p>
+          <div class="md3-segmented grid w-full grid-cols-4" data-setting-group="variant">
+            <button type="button" data-value="tonalSpot" class="px-1 text-xs">Tonal</button>
+            <button type="button" data-value="fidelity" class="px-1 text-xs">Fidelity</button>
+            <button type="button" data-value="expressive" class="px-1 text-xs">Expressive</button>
+            <button type="button" data-value="neutral" class="px-1 text-xs">Neutral</button>
+          </div>
+        </div>
+
+        <!-- 2025 Contrast Level -->
+        <div class="mt-3.5">
+          <p class="mb-1.5 text-xs font-semibold text-on-surface-variant">对比度等级 (2025 Contrast)</p>
+          <div class="md3-segmented grid w-full grid-cols-3" data-setting-group="contrast">
+            <button type="button" data-value="0">标准 0.0</button>
+            <button type="button" data-value="0.5">中等 0.5</button>
+            <button type="button" data-value="1">高对比 1.0</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. Typography & Google Sans Flex Variable ROND Axis -->
+      <section>
+        <h3 class="mb-2.5 text-xs font-bold uppercase tracking-wider text-on-surface-variant" data-i18n="settings.font">
+          Pixel 字体与 Google Sans Flex
+        </h3>
+        <div class="md3-segmented grid w-full grid-cols-3" data-setting-group="font">
+          <button type="button" data-value="sans">Pixel 无衬线</button>
+          <button type="button" data-value="rounded">柔圆表达</button>
+          <button type="button" data-value="serif">书卷衬线</button>
+        </div>
+
+        <div class="mt-3 rounded-3xl bg-surface-container p-4">
+          <div class="mb-2 flex items-center justify-between text-xs text-on-surface-variant">
+            <span class="font-semibold">Google Sans Flex 圆润轴 (ROND)</span>
+            <span id="rond-value-label" class="font-mono font-bold text-primary">30</span>
+          </div>
+          <input
+            id="m3-rond-slider"
+            type="range"
+            min="0"
+            max="100"
+            value="30"
+            class="md3-track-slider"
+            aria-label="Google Sans Flex 圆润度"
+          />
+          <p class="mt-1.5 text-[11px] text-on-surface-variant">
+            英文/数字使用自托管 Google Sans Flex，中文搭配 Pixel 同源 Noto Sans SC 可变字重。
+          </p>
+        </div>
+      </section>
+
+      <!-- 4. Wallpaper Mode -->
+      <section>
+        <h3 class="mb-2.5 text-xs font-bold uppercase tracking-wider text-on-surface-variant" data-i18n="settings.wallpaper">
+          壁纸与顶栏模式
+        </h3>
+        <div class="grid grid-cols-2 gap-2" data-setting-group="wallpaper">
+          <button type="button" data-value="banner" class="wp-option md3-ripple relative overflow-hidden rounded-2xl border border-outline-variant/80 p-3 text-left transition-all">
+            <span class="block text-sm font-bold" data-i18n="settings.wpBanner">横幅壁纸</span>
+            <span class="text-[11px] opacity-80">Expressive Hero 视觉卡</span>
+          </button>
+          <button type="button" data-value="fullscreen" class="wp-option md3-ripple relative overflow-hidden rounded-2xl border border-outline-variant/80 p-3 text-left transition-all">
+            <span class="block text-sm font-bold" data-i18n="settings.wpFullscreen">全屏壁纸</span>
+            <span class="text-[11px] opacity-80">沉浸式背景画布</span>
+          </button>
+          <button type="button" data-value="translucent" class="wp-option md3-ripple relative overflow-hidden rounded-2xl border border-outline-variant/80 p-3 text-left transition-all">
+            <span class="block text-sm font-bold" data-i18n="settings.wpTranslucent">毛玻璃壁纸</span>
+            <span class="text-[11px] opacity-80">半透明雾面层级</span>
+          </button>
+          <button type="button" data-value="solid" class="wp-option md3-ripple relative overflow-hidden rounded-2xl border border-outline-variant/80 p-3 text-left transition-all">
+            <span class="block text-sm font-bold" data-i18n="settings.wpSolid">纯粹 M3 表面</span>
+            <span class="text-[11px] opacity-80">无图高饱和色调</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- 5. Post Layout -->
+      <section>
+        <h3 class="mb-2.5 text-xs font-bold uppercase tracking-wider text-on-surface-variant" data-i18n="settings.postLayout">
+          文章列表排版
+        </h3>
+        <div class="md3-segmented grid w-full grid-cols-3" data-setting-group="postLayout">
+          <button type="button" data-value="list">
+            <Icon name="view_agenda" size={16} />
+            <span data-i18n="settings.layoutList">单列</span>
+          </button>
+          <button type="button" data-value="grid">
+            <Icon name="grid_view" size={16} />
+            <span data-i18n="settings.layoutGrid">网格</span>
+          </button>
+          <button type="button" data-value="masonry">
+            <Icon name="dashboard" size={16} />
+            <span data-i18n="settings.layoutMasonry">瀑布流</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- 6. Sidebar Layout -->
+      <section>
+        <h3 class="mb-2.5 text-xs font-bold uppercase tracking-wider text-on-surface-variant" data-i18n="settings.sidebar">
+          侧边栏布局
+        </h3>
+        <div class="md3-segmented grid w-full grid-cols-3" data-setting-group="sidebar">
+          <button type="button" data-value="dual" data-i18n="settings.sidebarDual">双侧栏</button>
+          <button type="button" data-value="left" data-i18n="settings.sidebarLeft">单侧栏</button>
+          <button type="button" data-value="none" data-i18n="settings.sidebarNone">极简无栏</button>
+        </div>
+      </section>
+
+      <!-- 7. Language (i18n) -->
+      <section>
+        <h3 class="mb-2.5 text-xs font-bold uppercase tracking-wider text-on-surface-variant" data-i18n="settings.language">
+          界面语言
+        </h3>
+        <div class="flex flex-wrap gap-2" data-setting-group="lang">
+          <button type="button" data-value="zh-CN" class="md3-chip">简体中文</button>
+          <button type="button" data-value="zh-TW" class="md3-chip">繁體中文</button>
+          <button type="button" data-value="en" class="md3-chip">English</button>
+          <button type="button" data-value="ja" class="md3-chip">日本語</button>
+        </div>
+      </section>
+    </div>
+
+    <!-- Footer Reset -->
+    <div class="border-t border-outline-variant/50 px-6 py-4">
+      <button id="reset-settings-btn" type="button" class="md3-btn md3-btn-outlined w-full">
+        <Icon name="restart_alt" size={18} />
+        <span data-i18n="settings.reset">恢复 2025 Expressive 默认设置</span>
+      </button>
+    </div>
+  </aside>
+</div>
+
+<style>
+  .wp-option {
+    border-radius: 14px;
+    transition: border-radius 220ms var(--md-sys-motion-shape),
+                background-color 200ms var(--md-sys-motion-emphasized),
+                color 200ms var(--md-sys-motion-emphasized),
+                border-color 200ms;
+  }
+  .wp-option.active {
+    background-color: var(--md-sys-color-secondary-container);
+    color: var(--md-sys-color-on-secondary-container);
+    border-color: transparent;
+    border-radius: 22px;
+  }
+  .m3-swatch.active {
+    border-color: var(--md-sys-color-on-surface);
+    border-radius: 26px;
+    transform: scale(1.06);
+  }
+  .m3-swatch.active .swatch-check {
+    display: inline-flex;
+  }
+</style>
+
+<script>
+  function setupSettingsSheet() {
+    const backdrop = document.getElementById('settings-sheet-backdrop');
+    const closeBtn = document.getElementById('close-settings-btn');
+    const resetBtn = document.getElementById('reset-settings-btn');
+    const hueSlider = document.getElementById('m3-hue-slider') as HTMLInputElement | null;
+    const hueLabel = document.getElementById('hue-degree-label');
+    const rondSlider = document.getElementById('m3-rond-slider') as HTMLInputElement | null;
+    const rondLabel = document.getElementById('rond-value-label');
+    const seedBadge = document.getElementById('seed-color-badge');
+
+    const getApi = () => (window as unknown as Record<string, any>).__LUMINA__;
+
+    const syncUI = () => {
+      const api = getApi();
+      if (!api) return;
+      const prefs = api.loadPrefs();
+
+      if (hueSlider) hueSlider.value = String(prefs.hue);
+      if (hueLabel) hueLabel.textContent = `${prefs.hue}°`;
+      if (rondSlider) rondSlider.value = String(prefs.roundness ?? 30);
+      if (rondLabel) rondLabel.textContent = String(prefs.roundness ?? 30);
+      if (seedBadge) seedBadge.textContent = prefs.seedHex.toUpperCase();
+
+      document.querySelectorAll<HTMLElement>('.m3-swatch').forEach((btn) => {
+        const isMatch = btn.dataset.seedHex?.toLowerCase() === prefs.seedHex.toLowerCase();
+        btn.classList.toggle('active', isMatch);
+      });
+
+      const groups = ['mode', 'variant', 'contrast', 'wallpaper', 'postLayout', 'sidebar', 'font', 'lang'] as const;
+      for (const group of groups) {
+        document.querySelectorAll<HTMLElement>(`[data-setting-group="${group}"] [data-value]`).forEach((btn) => {
+          const active = String(btn.dataset.value) === String(prefs[group]);
+          btn.classList.toggle('active', active);
+          btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+          btn.dataset.selected = active ? 'true' : 'false';
+        });
+      }
+    };
+
+    const openSheet = () => {
+      syncUI();
+      backdrop?.classList.remove('hidden');
+      backdrop?.classList.add('flex');
+    };
+    const closeSheet = () => {
+      backdrop?.classList.add('hidden');
+      backdrop?.classList.remove('flex');
+    };
+
+    window.addEventListener('lumina:open-settings', openSheet);
+    window.addEventListener('lumina:close-overlays', closeSheet);
+    window.addEventListener('lumina:prefs-changed', syncUI);
+
+    closeBtn?.addEventListener('click', closeSheet);
+    backdrop?.addEventListener('click', (e) => {
+      if (e.target === backdrop) closeSheet();
+    });
+
+    document.querySelectorAll<HTMLElement>('.m3-swatch').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const hex = btn.dataset.seedHex;
+        const hue = Number(btn.dataset.seedHue ?? 256);
+        if (hex) getApi()?.updatePrefs({ seedHex: hex, hue });
+      });
+    });
+
+    hueSlider?.addEventListener('input', () => {
+      const hue = Number(hueSlider.value);
+      getApi()?.updatePrefs({ hue, seedHex: undefined });
+    });
+
+    rondSlider?.addEventListener('input', () => {
+      const roundness = Number(rondSlider.value);
+      getApi()?.updatePrefs({ roundness });
+    });
+
+    document.querySelectorAll<HTMLElement>('[data-setting-group]').forEach((groupEl) => {
+      const key = groupEl.dataset.settingGroup;
+      if (!key) return;
+      groupEl.querySelectorAll<HTMLElement>('[data-value]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const val = btn.dataset.value;
+          if (val === undefined) return;
+          if (key === 'contrast') {
+            getApi()?.updatePrefs({ contrast: Number(val) });
+          } else {
+            getApi()?.updatePrefs({ [key]: val });
+          }
+        });
+      });
+    });
+
+    resetBtn?.addEventListener('click', () => {
+      getApi()?.resetPrefs();
+    });
+
+    syncUI();
+  }
+
+  document.addEventListener('astro:page-load', setupSettingsSheet);
+</script>

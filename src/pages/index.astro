@@ -1,0 +1,254 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import SidebarLeft from '../components/SidebarLeft.astro';
+import SidebarRight from '../components/SidebarRight.astro';
+import PostCard from '../components/PostCard.astro';
+import Icon from '../components/Icon.astro';
+import ExpressiveShape from '../components/ExpressiveShape.astro';
+import { getCategoriesMap, getPublishedPosts } from '../utils/posts';
+import { siteConfig, wallpaperConfig } from '../config';
+
+const posts = await getPublishedPosts();
+const categories = getCategoriesMap(posts);
+---
+
+<BaseLayout>
+  <div class="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 lg:py-8">
+    <!-- M3 Expressive Hero Banner Card -->
+    <section class="relative mb-7 overflow-visible rounded-[36px] border border-outline-variant/50 bg-surface-container-low shadow-sm">
+      <div class="hero-banner-visual relative h-[240px] w-full overflow-hidden rounded-t-[36px] sm:h-[300px]">
+        <img
+          src={wallpaperConfig.bannerImage}
+          alt={wallpaperConfig.bannerTitle}
+          class="h-full w-full object-cover"
+          loading="eager"
+        />
+        <div class="absolute inset-0 bg-gradient-to-t from-black/68 via-black/25 to-transparent" />
+        <div class="absolute inset-x-0 bottom-0 p-6 text-white sm:p-10">
+          <div class="mb-2.5 inline-flex items-center gap-2 rounded-full bg-white/18 px-3.5 py-1 text-xs font-bold backdrop-blur-md">
+            <ExpressiveShape variant="flower-12" size={16} class="text-tertiary-fixed" />
+            <span>Material 3 Expressive · 2025 Color Spec · Google Sans Flex</span>
+          </div>
+          <h1 class="m3e-display-hero text-3xl sm:text-5xl">
+            {wallpaperConfig.bannerTitle}
+          </h1>
+          <p
+            id="hero-typewriter"
+            data-lines={JSON.stringify(wallpaperConfig.typewriterLines)}
+            class="mt-2 text-sm font-medium text-white/92 sm:text-base"
+          >
+            {wallpaperConfig.bannerSubtitle}
+          </p>
+        </div>
+      </div>
+
+      <!-- Compact M3 Expressive Action Strip with Signature Split Button -->
+      <div class="flex flex-wrap items-center justify-between gap-4 px-6 py-4 sm:px-9">
+        <div class="flex items-center gap-3">
+          <span class="relative hidden h-10 w-10 shrink-0 items-center justify-center sm:flex">
+            <ExpressiveShape variant="soft-burst" size={40} class="text-tertiary-container" />
+            <Icon name="palette" size={18} class="absolute text-on-tertiary-container" />
+          </span>
+          <div>
+            <p class="text-sm font-extrabold text-on-surface">{siteConfig.subtitle}</p>
+            <p class="text-xs text-on-surface-variant">{siteConfig.description}</p>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2.5">
+          <a href="/moments" class="md3-btn md3-btn-tonal h-11 px-4 text-xs font-bold">
+            <Icon name="bolt" size={16} />
+            <span>看看动态</span>
+          </a>
+
+          <!-- Signature M3 Expressive Split Button -->
+          <div class="relative" id="hero-split-wrapper">
+            <div class="m3e-split-btn">
+              <a href="/archive" class="m3e-split-main">
+                <Icon name="inventory" size={17} />
+                <span>浏览归档</span>
+              </a>
+              <button
+                id="hero-split-toggle"
+                type="button"
+                class="m3e-split-drop"
+                aria-expanded="false"
+                aria-label="更多快速入口"
+                title="更多探索入口"
+              >
+                <Icon name="expand_more" size={20} />
+              </button>
+            </div>
+
+            <!-- Split Button Expressive Menu -->
+            <div
+              id="hero-split-menu"
+              class="absolute right-0 top-full z-30 mt-2 hidden w-56 rounded-[24px] border border-outline-variant/60 bg-surface-container-high p-2 shadow-2xl"
+            >
+              <a href="/gallery" class="flex items-center gap-2.5 rounded-2xl px-3 py-2.5 text-xs font-bold text-on-surface transition-colors hover:bg-secondary-container hover:text-on-secondary-container">
+                <Icon name="photo_library" size={17} class="text-primary" />
+                <span>光影相册 (Gallery)</span>
+              </a>
+              <a href="/anime" class="flex items-center gap-2.5 rounded-2xl px-3 py-2.5 text-xs font-bold text-on-surface transition-colors hover:bg-secondary-container hover:text-on-secondary-container">
+                <Icon name="movie" size={17} class="text-tertiary" />
+                <span>追番清单 (Bangumi)</span>
+              </a>
+              <a href="/projects" class="flex items-center gap-2.5 rounded-2xl px-3 py-2.5 text-xs font-bold text-on-surface transition-colors hover:bg-secondary-container hover:text-on-secondary-container">
+                <Icon name="code" size={17} class="text-secondary" />
+                <span>开源作品 (Projects)</span>
+              </a>
+              <button
+                id="hero-random-hue-btn"
+                type="button"
+                class="flex w-full items-center gap-2.5 rounded-2xl px-3 py-2.5 text-left text-xs font-bold text-primary transition-colors hover:bg-primary-container hover:text-on-primary-container"
+              >
+                <Icon name="auto_awesome" size={17} />
+                <span>随机切换 2025 主题色</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Main 3-Column Adaptive M3 Shell -->
+    <div class="layout-shell" data-has-left="true" data-has-right="true">
+      <SidebarLeft posts={posts} />
+
+      <section class="min-w-0">
+        <!-- Quick Filter Chips + M3 Expressive Connected Layout Group -->
+        <div class="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-[28px] bg-surface-container p-3">
+          <div class="flex flex-wrap items-center gap-1.5" id="home-category-chips">
+            <button type="button" data-cat-filter="all" class="md3-chip active">
+              全部 ({posts.length})
+            </button>
+            {categories.map((cat) => (
+              <button type="button" data-cat-filter={cat.name} class="md3-chip">
+                {cat.name} ({cat.count})
+              </button>
+            ))}
+          </div>
+
+          <!-- Inline M3 Expressive Connected Layout Switcher -->
+          <div class="md3-segmented shrink-0" id="home-layout-switcher" aria-label="文章排版模式">
+            <button type="button" data-layout-btn="list" title="单列列表">
+              <Icon name="view_agenda" size={16} />
+            </button>
+            <button type="button" data-layout-btn="grid" title="双列网格">
+              <Icon name="grid_view" size={16} />
+            </button>
+            <button type="button" data-layout-btn="masonry" title="瀑布流">
+              <Icon name="dashboard" size={16} />
+            </button>
+          </div>
+        </div>
+
+        <!-- Article Feed -->
+        <div id="home-post-feed" class="post-feed animate-md3-enter" data-layout={siteConfig.layout.defaultPostLayout}>
+          {posts.map((post) => (
+            <PostCard post={post} />
+          ))}
+        </div>
+      </section>
+
+      <SidebarRight posts={posts} />
+    </div>
+  </div>
+</BaseLayout>
+
+<script>
+  function setupHomeInteractions() {
+    const feed = document.getElementById('home-post-feed');
+    const chips = Array.from(document.querySelectorAll<HTMLButtonElement>('#home-category-chips [data-cat-filter]'));
+    const layoutBtns = Array.from(document.querySelectorAll<HTMLButtonElement>('#home-layout-switcher [data-layout-btn]'));
+    const cards = Array.from(document.querySelectorAll<HTMLElement>('#home-post-feed .post-card'));
+
+    // M3 Expressive Split Button Dropdown
+    const splitToggle = document.getElementById('hero-split-toggle');
+    const splitMenu = document.getElementById('hero-split-menu');
+    const randomHueBtn = document.getElementById('hero-random-hue-btn');
+
+    const closeSplit = () => {
+      splitMenu?.classList.add('hidden');
+      splitToggle?.setAttribute('aria-expanded', 'false');
+    };
+
+    splitToggle?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const willOpen = splitMenu?.classList.contains('hidden');
+      splitMenu?.classList.toggle('hidden', !willOpen);
+      splitToggle.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+    });
+
+    document.addEventListener('click', (e) => {
+      if (!document.getElementById('hero-split-wrapper')?.contains(e.target as Node)) {
+        closeSplit();
+      }
+    });
+
+    randomHueBtn?.addEventListener('click', () => {
+      const api = (window as unknown as Record<string, any>).__LUMINA__;
+      if (api) {
+        const hue = Math.floor(Math.random() * 360);
+        api.updatePrefs({ hue, seedHex: undefined });
+      }
+      closeSplit();
+    });
+
+    const syncLayoutButtons = () => {
+      const current = document.documentElement.dataset.postLayout || 'list';
+      if (feed) feed.dataset.layout = current;
+      layoutBtns.forEach((btn) => {
+        const active = btn.dataset.layoutBtn === current;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      });
+    };
+
+    syncLayoutButtons();
+    window.addEventListener('lumina:prefs-changed', syncLayoutButtons);
+
+    layoutBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextLayout = btn.dataset.layoutBtn;
+        const api = (window as unknown as Record<string, any>).__LUMINA__;
+        if (nextLayout && api) {
+          api.updatePrefs({ postLayout: nextLayout });
+        }
+      });
+    });
+
+    chips.forEach((chip) => {
+      chip.addEventListener('click', () => {
+        const target = chip.dataset.catFilter || 'all';
+        chips.forEach((c) => c.classList.toggle('active', c === chip));
+        cards.forEach((card) => {
+          const visible = target === 'all' || card.dataset.category === target;
+          card.classList.toggle('hidden', !visible);
+        });
+      });
+    });
+
+    // Subtle Typewriter Cycle on Hero Subtitle
+    const twEl = document.getElementById('hero-typewriter');
+    if (twEl && twEl.dataset.bound !== 'true') {
+      twEl.dataset.bound = 'true';
+      const lines: string[] = JSON.parse(twEl.dataset.lines || '[]');
+      if (lines.length > 1) {
+        let idx = 0;
+        window.setInterval(() => {
+          if (!document.body.contains(twEl)) return;
+          idx = (idx + 1) % lines.length;
+          twEl.style.opacity = '0.2';
+          window.setTimeout(() => {
+            twEl.textContent = lines[idx];
+            twEl.style.opacity = '1';
+          }, 220);
+        }, 4200);
+        twEl.style.transition = 'opacity 220ms ease';
+      }
+    }
+  }
+
+  document.addEventListener('astro:page-load', setupHomeInteractions);
+</script>

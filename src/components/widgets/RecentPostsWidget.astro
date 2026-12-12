@@ -1,0 +1,35 @@
+---
+import Icon from '../Icon.astro';
+import { formatDate, type PostMeta } from '../../utils/posts';
+
+interface Props {
+  posts: PostMeta[];
+}
+
+const { posts } = Astro.props;
+const recent = posts.slice(0, 4);
+---
+
+<section class="md3-card-outlined p-5">
+  <div class="mb-3 flex items-center gap-2 text-sm font-bold text-on-surface">
+    <Icon name="article" size={18} class="text-primary" />
+    <span data-i18n="widget.recent">近期发布</span>
+  </div>
+  <div class="space-y-2.5">
+    {recent.map((post) => (
+      <a
+        href={`/posts/${post.slug}`}
+        class="group block rounded-2xl p-2 -mx-2 transition-colors hover:bg-surface-container"
+      >
+        <div class="line-clamp-2 text-xs font-semibold leading-snug text-on-surface group-hover:text-primary">
+          {post.entry.data.title}
+        </div>
+        <div class="mt-1 flex items-center gap-2 text-[11px] text-on-surface-variant">
+          <span>{formatDate(post.entry.data.pubDate)}</span>
+          <span>·</span>
+          <span>{post.entry.data.category}</span>
+        </div>
+      </a>
+    ))}
+  </div>
+</section>

@@ -1,0 +1,81 @@
+---
+import { footerConfig, siteConfig } from '../config';
+
+const currentYear = new Date().getFullYear();
+const yearLabel = currentYear > siteConfig.startYear ? `${siteConfig.startYear}–${currentYear}` : `${siteConfig.startYear}`;
+---
+
+<footer id="site-footer" class="mt-16 border-t border-outline-variant/60 bg-surface-container-low">
+  <div class="mx-auto max-w-[1440px] px-4 py-10 sm:px-6">
+    <div class="flex flex-col justify-between gap-6 md:flex-row md:items-center">
+      <div class="space-y-2">
+        <div class="flex flex-wrap items-center gap-2 text-sm font-semibold text-on-surface">
+          <span>© {yearLabel} {siteConfig.author}</span>
+          <span class="text-outline">·</span>
+          <span>{siteConfig.title}</span>
+          <a
+            href={footerConfig.licenseUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            class="rounded-full bg-surface-container-high px-2.5 py-0.5 text-xs font-medium text-on-surface-variant transition-colors hover:bg-secondary-container hover:text-on-secondary-container"
+          >
+            {footerConfig.licenseName}
+          </a>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2 text-xs text-on-surface-variant">
+          <span>驱动技术：</span>
+          {footerConfig.poweredBy.map((item, idx) => (
+            <>
+              {idx > 0 && <span>·</span>}
+              <a
+                href={item.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                class="font-medium text-primary hover:underline"
+              >
+                {item.name}
+              </a>
+            </>
+          ))}
+          <span class="text-outline">|</span>
+          <span id="footer-uptime" data-start={siteConfig.startDate}>已稳定运行中</span>
+        </div>
+
+        {footerConfig.icp && (
+          <p class="text-xs text-on-surface-variant">{footerConfig.icp}</p>
+        )}
+
+        {footerConfig.customHtml && (
+          <div class="text-xs text-on-surface-variant" set:html={footerConfig.customHtml} />
+        )}
+      </div>
+
+      <nav class="flex flex-wrap items-center gap-2" aria-label="页脚链接">
+        {footerConfig.links.map((link) => (
+          <a
+            href={link.href}
+            target={link.external ? '_blank' : undefined}
+            rel={link.external ? 'noopener noreferrer' : undefined}
+            class="md3-chip"
+          >
+            {link.label}
+          </a>
+        ))}
+      </nav>
+    </div>
+  </div>
+</footer>
+
+<script>
+  function updateFooterUptime() {
+    const el = document.getElementById('footer-uptime');
+    if (!el) return;
+    const startStr = el.dataset.start;
+    if (!startStr) return;
+    const diffMs = Math.max(0, Date.now() - new Date(startStr).getTime());
+    const days = Math.floor(diffMs / 86_400_000);
+    el.textContent = `已稳定运行 ${days} 天`;
+  }
+  document.addEventListener('astro:page-load', updateFooterUptime);
+</script>

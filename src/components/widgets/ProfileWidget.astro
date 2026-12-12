@@ -1,0 +1,102 @@
+---
+import Icon from '../Icon.astro';
+import ExpressiveShape from '../ExpressiveShape.astro';
+import { profileConfig } from '../../config';
+
+interface Props {
+  postCount: number;
+  categoryCount: number;
+  tagCount: number;
+}
+
+const { postCount, categoryCount, tagCount } = Astro.props;
+---
+
+<section class="md3-card-elevated overflow-hidden p-5">
+  <!-- Expressive 2025 tonal header band -->
+  <div class="relative -mx-5 -mt-5 mb-12 h-24 overflow-visible bg-gradient-to-br from-primary-container via-secondary-container to-tertiary-container">
+    <ExpressiveShape
+      variant="flower-12"
+      size={72}
+      class="pointer-events-none absolute -right-4 -top-4 text-on-primary-container/10"
+    />
+
+    <!-- Signature M3 Expressive Cookie-9 Organic Avatar Frame -->
+    <div class="absolute -bottom-10 left-5">
+      <div class="m3e-organic-frame h-22 w-22 bg-primary-container p-1 shadow-md">
+        <div class="m3e-organic-frame h-full w-full overflow-hidden bg-surface-container-lowest">
+          <img
+            src={profileConfig.avatar}
+            alt={profileConfig.name}
+            class="h-full w-full object-cover object-bottom"
+            loading="eager"
+          />
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div>
+    <div class="flex items-baseline justify-between gap-2">
+      <h2 class="text-xl font-extrabold tracking-tight text-on-surface">{profileConfig.name}</h2>
+      <span class="font-mono text-xs font-semibold text-on-surface-variant">{profileConfig.handle}</span>
+    </div>
+
+    {profileConfig.identityTags.length > 0 && (
+      <div class="mt-2 flex flex-wrap items-center gap-1.5">
+        {profileConfig.identityTags.map((tag, idx) => (
+          <span
+            class:list={[
+              'inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-bold',
+              idx === 0
+                ? 'bg-primary-container text-on-primary-container'
+                : 'bg-tertiary-container text-on-tertiary-container',
+            ]}
+          >
+            {tag}
+          </span>
+        ))}
+      </div>
+    )}
+
+    <p class="mt-2.5 text-xs leading-relaxed text-on-surface-variant">{profileConfig.bio}</p>
+
+    <div class="mt-3 flex items-center gap-1.5 text-xs font-medium text-on-surface-variant">
+      <Icon name="location_on" size={14} class="text-primary" />
+      <span>{profileConfig.location}</span>
+    </div>
+
+    <!-- Compact M3 Expressive Tonal Stat Strip -->
+    <div class="m3e-tabular mt-4 grid grid-cols-3 gap-1.5 rounded-[22px] bg-surface-container p-2 text-center">
+      <a href="/archive" class="rounded-2xl py-2 transition-colors hover:bg-secondary-container hover:text-on-secondary-container">
+        <div class="text-base font-extrabold">{postCount}</div>
+        <div class="text-[11px] opacity-80" data-i18n="stats.posts">文章</div>
+      </a>
+      <a href="/archive" class="rounded-2xl py-2 transition-colors hover:bg-secondary-container hover:text-on-secondary-container">
+        <div class="text-base font-extrabold">{categoryCount}</div>
+        <div class="text-[11px] opacity-80" data-i18n="stats.categories">分类</div>
+      </a>
+      <a href="/archive" class="rounded-2xl py-2 transition-colors hover:bg-secondary-container hover:text-on-secondary-container">
+        <div class="text-base font-extrabold">{tagCount}</div>
+        <div class="text-[11px] opacity-80">标签</div>
+      </a>
+    </div>
+
+    <!-- Social Morphing Icon Buttons -->
+    <div class="mt-4 flex flex-wrap items-center gap-2">
+      {profileConfig.socials.map((s) => (
+        <a
+          href={s.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          class="md3-chip h-9 px-3 text-xs font-bold"
+          title={s.label}
+          aria-label={s.label}
+        >
+          <Icon name={s.icon} size={16} />
+          <span>{s.name}</span>
+        </a>
+      ))}
+    </div>
+  </div>
+</section>

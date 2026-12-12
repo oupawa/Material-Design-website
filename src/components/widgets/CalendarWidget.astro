@@ -1,0 +1,140 @@
+---
+import Icon from '../Icon.astro';
+import type { PostMeta } from '../../utils/posts';
+
+interface Props {
+  posts: PostMeta[];
+}
+
+const { posts } = Astro.props;
+
+const dateMap: Record<string, Array<{ title: string; slug: string }>> = {};
+for (const p of posts) {
+  if (!dateMap[p.dateKey]) dateMap[p.dateKey] = [];
+  dateMap[p.dateKey].push({ title: p.entry.data.title, slug: p.slug });
+}
+const defaultDate = posts[0]?.entry.data.pubDate ?? new Date();
+const defaultYear = defaultDate.getFullYear();
+const defaultMonth = defaultDate.getMonth();
+---
+
+<section
+  class="md3-card-elevated p-5"
+  data-calendar-widget
+  data-post-dates={JSON.stringify(dateMap)}
+  data-init-year={defaultYear}
+  data-init-month={defaultMonth}
+>
+  <div class="mb-3 flex items-center justify-between">
+    <div class="flex items-center gap-2 text-sm font-bold text-on-surface">
+      <Icon name="calendar_month" size={18} class="text-primary" />
+      <span data-i18n="widget.calendar">文章日历</span>
+    </div>
+    <div class="flex items-center gap-1">
+      <button type="button" class="cal-prev flex h-7 w-7 items-center justify-center rounded-full hover:bg-surface-container-highest" aria-label="上个月">
+        <Icon name="arrow_back" size={14} />
+      </button>
+      <span class="cal-month-label min-w-[72px] text-center font-mono text-xs font-bold text-on-surface-variant">
+        {defaultYear}-{String(defaultMonth + 1).padStart(2, '0')}
+      </span>
+      <button type="button" class="cal-next flex h-7 w-7 items-center justify-center rounded-full hover:bg-surface-container-highest" aria-label="下个月">
+        <Icon name="arrow_forward" size={14} />
+      </button>
+    </div>
+  </div>
+
+  <div class="mb-1.5 grid grid-cols-7 text-center text-[11px] font-semibold text-on-surface-variant">
+    <span>日</span><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span>
+  </div>
+  <div class="cal-grid grid grid-cols-7 gap-1 text-center text-xs"></div>
+  <div class="cal-selected-list mt-3 hidden space-y-1.5 border-t border-outline-variant/60 pt-2.5"></div>
+</section>
+
+<script>
+  function initCalendars() {
+    document.querySelectorAll<HTMLElement>('[data-calendar-widget]').forEach((widget) => {
+      if (widget.dataset.bound === 'true') return;
+      widget.dataset.bound = 'true';
+
+      const dateMap: Record<string, Array<{ title: string; slug: string }>> = JSON.parse(widget.dataset.postDates || '{}');
+      let year = Number(widget.dataset.initYear || new Date().getFullYear());
+      let month = Number(widget.dataset.initMonth || new Date().getMonth());
+
+      const grid = widget.querySelector('.cal-grid');
+      const label = widget.querySelector('.cal-month-label');
+      const prevBtn = widget.querySelector('.cal-prev');
+      const nextBtn = widget.querySelector('.cal-next');
+      const listEl = widget.querySelector('.cal-selected-list');
+
+      const render = () => {
+        if (!grid || !label) return;
+        label.textContent = `${year}-${String(month + 1).padStart(2, '0')}`;
+        const firstDay = new Date(year, month, 1).getDay();
+        const daysInMonth = new Date(year, month + 1, 0).getDate();
+        const today = new Date();
+        const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+
+        const cells: string[] = [];
+        for (let i = 0; i < firstDay; i++) {
+          cells.push(`<span class="h-7"></span>`);
+        }
+
+        for (let d = 1; d <= daysInMonth; d++) {
+          const key = `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+          const hasPosts = Boolean(dateMap[key]?.length);
+          const isToday = key === todayKey;
+
+          if (hasPosts) {
+            cells.push(
+              `<button type="button" data-cal-key="${key}" title="${dateMap[key].map((p) => p.title).join(', ')}" class="flex h-7 w-7 mx-auto items-center justify-center rounded-full bg-primary text-on-primary font-bold shadow-xs transition-transform hover:scale-110 cursor-pointer">${d}</button>`
+            );
+          } else if (isToday) {
+            cells.push(
+              `<span class="flex h-7 w-7 mx-auto items-center justify-center rounded-full border border-primary font-bold text-primary">${d}</span>`
+            );
+          } else {
+            cells.push(`<span class="flex h-7 w-7 mx-auto items-center justify-center rounded-full text-on-surface-variant">${d}</span>`);
+          }
+        }
+
+        grid.innerHTML = cells.join('');
+
+        grid.querySelectorAll<HTMLButtonElement>('[data-cal-key]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const key = btn.dataset.calKey;
+            if (!key || !listEl || !dateMap[key]) return;
+            listEl.classList.remove('hidden');
+            listEl.innerHTML = dateMap[key]
+              .map(
+                (p) =>
+                  `<a href="/posts/${p.slug}" class="block truncate rounded-xl bg-secondary-container/70 px-2.5 py-1.5 text-xs font-semibold text-on-secondary-container hover:bg-secondary-container">${p.title}</a>`
+              )
+              .join('');
+          });
+        });
+      };
+
+      prevBtn?.addEventListener('click', () => {
+        month--;
+        if (month < 0) {
+          month = 11;
+          year--;
+        }
+        render();
+      });
+
+      nextBtn?.addEventListener('click', () => {
+        month++;
+        if (month > 11) {
+          month = 0;
+          year++;
+        }
+        render();
+      });
+
+      render();
+    });
+  }
+
+  document.addEventListener('astro:page-load', initCalendars);
+</script>

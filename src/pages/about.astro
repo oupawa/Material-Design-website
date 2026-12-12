@@ -1,0 +1,135 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import CommentSection from '../components/CommentSection.astro';
+import Icon from '../components/Icon.astro';
+import ExpressiveShape from '../components/ExpressiveShape.astro';
+import { profileConfig, siteConfig } from '../config';
+---
+
+<BaseLayout title="关于我" description={profileConfig.bio}>
+  <div class="mx-auto max-w-4xl px-4 py-8 sm:px-6">
+    <!-- Hero Profile Card -->
+    <section class="md3-card-elevated relative overflow-hidden p-6 sm:p-9">
+      <ExpressiveShape
+        variant="flower-12"
+        size={130}
+        class="pointer-events-none absolute -right-8 -top-8 text-tertiary-container/45"
+      />
+      <div class="relative flex flex-col items-start gap-6 sm:flex-row sm:items-center">
+        <div class="m3e-organic-frame h-28 w-28 shrink-0 bg-primary-container p-1.5 shadow-md sm:h-32 sm:w-32">
+          <div class="m3e-organic-frame h-full w-full overflow-hidden bg-surface-container-lowest">
+            <img
+              src={profileConfig.avatar}
+              alt={profileConfig.name}
+              class="h-full w-full object-cover object-bottom"
+            />
+          </div>
+        </div>
+
+        <div class="flex-1">
+          <h1 class="text-3xl font-extrabold tracking-tight text-on-surface">
+            {profileConfig.name}
+            <span class="ml-2 font-mono text-base font-medium text-on-surface-variant">{profileConfig.handle}</span>
+          </h1>
+
+          {profileConfig.identityTags.length > 0 && (
+            <div class="mt-2.5 flex flex-wrap items-center gap-2">
+              {profileConfig.identityTags.map((tag, idx) => (
+                <span
+                  class:list={[
+                    'inline-flex items-center rounded-full px-3 py-1 text-xs font-bold',
+                    idx === 0
+                      ? 'bg-primary-container text-on-primary-container'
+                      : 'bg-tertiary-container text-on-tertiary-container',
+                  ]}
+                >
+                  {tag}
+                </span>
+              ))}
+            </div>
+          )}
+
+          <p class="mt-3 text-sm leading-relaxed text-on-surface">{profileConfig.bio}</p>
+
+          <div class="mt-2.5 flex items-center gap-1.5 text-xs font-medium text-on-surface-variant">
+            <Icon name="location_on" size={15} class="text-primary" />
+            <span>{profileConfig.location}</span>
+          </div>
+
+          <div class="mt-4 flex flex-wrap items-center gap-2">
+            {profileConfig.socials.map((s) => (
+              <a
+                href={s.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                class="md3-chip"
+              >
+                <Icon name={s.icon} size={15} />
+                <span>{s.name}</span>
+              </a>
+            ))}
+          </div>
+        </div>
+      </div>
+    </section>
+
+    {profileConfig.skills.length > 0 && (
+      <section class="md3-card-filled mt-6 p-6 sm:p-8">
+        <h2 class="mb-5 flex items-center gap-2 text-lg font-extrabold text-on-surface">
+          <Icon name="code" size={20} class="text-primary" />
+          <span>技术栈与创作工具</span>
+        </h2>
+        <div class="grid gap-5 sm:grid-cols-3">
+          {profileConfig.skills.map((group) => (
+            <div class="rounded-3xl bg-surface-container-lowest p-5">
+              <h3 class="mb-3 text-xs font-bold uppercase tracking-wider text-primary">{group.group}</h3>
+              <div class="flex flex-wrap gap-1.5">
+                {group.items.map((skill) => (
+                  <span class="rounded-xl bg-surface-container px-2.5 py-1 text-xs font-semibold text-on-surface">
+                    {skill}
+                  </span>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+    )}
+
+    {profileConfig.timeline.length > 0 && (
+      <section class="md3-card-outlined mt-6 p-6 sm:p-8">
+        <h2 class="mb-6 flex items-center gap-2 text-lg font-extrabold text-on-surface">
+          <Icon name="schedule" size={20} class="text-primary" />
+          <span>经历与里程碑</span>
+        </h2>
+        <div class="space-y-6 border-l-2 border-primary-container pl-6">
+          {profileConfig.timeline.map((item) => (
+            <div class="relative">
+              <span class="absolute -left-[31px] top-1.5 h-3.5 w-3.5 rounded-full border-2 border-surface bg-primary" />
+              <div class="inline-block rounded-full bg-secondary-container px-3 py-0.5 font-mono text-xs font-bold text-on-secondary-container">
+                {item.period}
+              </div>
+              <h3 class="mt-2 text-base font-extrabold text-on-surface">
+                {item.title} <span class="font-medium text-primary">@ {item.org}</span>
+              </h3>
+              <p class="mt-1 text-sm leading-relaxed text-on-surface-variant">{item.summary}</p>
+            </div>
+          ))}
+        </div>
+      </section>
+    )}
+
+    <!-- About This Site -->
+    <section class="md3-card-filled mt-6 p-6 sm:p-8">
+      <h2 class="mb-3 flex items-center gap-2 text-lg font-extrabold text-on-surface">
+        <Icon name="auto_awesome" size={20} class="text-tertiary" />
+        <span>关于 {siteConfig.title}</span>
+      </h2>
+      <p class="text-sm leading-relaxed text-on-surface-variant">
+        {siteConfig.title}（{siteConfig.subtitle}）基于 Astro 5、Tailwind CSS 4 与 2025 取色规范 <code class="rounded bg-surface-container-highest px-1.5 py-0.5 font-mono text-xs">@materialx/material-color-utilities</code> 构建，采用 Google Material Design 3 Expressive 设计语言与 Google Sans Flex + Noto Sans SC 字体体系，并托管于 Cloudflare 全球边缘网络。
+      </p>
+    </section>
+
+    <CommentSection slug="about-page" />
+  </div>
+</BaseLayout>

@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 750" fill="none">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="1200" y2="750" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E8F0FE"/>
+      <stop offset="55%" stop-color="#D2E3FC"/>
+      <stop offset="100%" stop-color="#F1F5F9"/>
+    </linearGradient>
+    <linearGradient id="sun" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#FDE293" stop-opacity="0.7"/>
+    </linearGradient>
+    <linearGradient id="hill1" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#8AB4F8" stop-opacity="0.72"/>
+      <stop offset="100%" stop-color="#4285F4" stop-opacity="0.5"/>
+    </linearGradient>
+    <linearGradient id="hill2" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#669DF6" stop-opacity="0.85"/>
+      <stop offset="100%" stop-color="#1A73E8" stop-opacity="0.65"/>
+    </linearGradient>
+    <linearGradient id="hill3" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1967D2" stop-opacity="0.82"/>
+      <stop offset="100%" stop-color="#174EA6" stop-opacity="0.9"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="750" fill="url(#sky)"/>
+  <circle cx="880" cy="195" r="95" fill="url(#sun)"/>
+  <circle cx="880" cy="195" r="140" fill="#FFFFFF" fill-opacity="0.22"/>
+  <path d="M0 440C180 350 360 365 560 430C760 495 960 390 1200 415V750H0V440Z" fill="url(#hill1)"/>
+  <path d="M0 535C220 465 440 500 690 545C910 585 1060 495 1200 520V750H0V535Z" fill="url(#hill2)"/>
+  <path d="M0 630C260 585 510 645 790 610C990 585 1110 620 1200 635V750H0V630Z" fill="url(#hill3)"/>
+  <rect x="110" y="130" width="230" height="68" rx="34" fill="#FFFFFF" fill-opacity="0.55"/>
+  <rect x="240" y="175" width="160" height="44" rx="22" fill="#FFFFFF" fill-opacity="0.4"/>
+</svg>

@@ -1,0 +1,110 @@
+---
+import Icon from './Icon.astro';
+import { formatDate, type PostMeta } from '../utils/posts';
+
+interface Props {
+  post: PostMeta;
+}
+
+const { post } = Astro.props;
+const { data } = post.entry;
+const href = `/posts/${post.slug}`;
+---
+
+<article
+  class="post-card md3-card-elevated interactive group overflow-hidden"
+  data-category={data.category}
+  data-tags={data.tags.join(',')}
+>
+  <div class="post-card-inner flex flex-col">
+    {data.cover && (
+      <a href={href} class="post-card-cover relative block aspect-[16/9] w-full overflow-hidden bg-surface-container-highest">
+        <img
+          src={data.cover}
+          alt={data.title}
+          loading="lazy"
+          class="h-full w-full object-cover transition-transform duration-500 ease-out group-hover:scale-105"
+        />
+        <div class="absolute left-3.5 top-3.5 flex flex-wrap items-center gap-1.5">
+          {data.pinned && (
+            <span class="inline-flex items-center gap-1 rounded-full bg-primary px-2.5 py-1 text-[11px] font-bold text-on-primary shadow-sm">
+              <Icon name="push_pin" size={13} />
+              <span data-i18n="post.pinned">置顶</span>
+            </span>
+          )}
+          {data.encrypted && (
+            <span class="inline-flex items-center gap-1 rounded-full bg-tertiary-container px-2.5 py-1 text-[11px] font-bold text-on-tertiary-container shadow-sm">
+              <Icon name="lock" size={13} />
+              <span data-i18n="post.encrypted">加密文章</span>
+            </span>
+          )}
+        </div>
+      </a>
+    )}
+
+    <div class="flex flex-1 flex-col p-5 sm:p-6">
+      <!-- Meta Top Row -->
+      <div class="mb-2.5 flex flex-wrap items-center gap-2 text-xs text-on-surface-variant">
+        {!data.cover && data.pinned && (
+          <span class="inline-flex items-center gap-1 rounded-full bg-primary px-2.5 py-0.5 text-[11px] font-bold text-on-primary">
+            <Icon name="push_pin" size={12} />
+            <span data-i18n="post.pinned">置顶</span>
+          </span>
+        )}
+        {!data.cover && data.encrypted && (
+          <span class="inline-flex items-center gap-1 rounded-full bg-tertiary-container px-2.5 py-0.5 text-[11px] font-bold text-on-tertiary-container">
+            <Icon name="lock" size={12} />
+            <span data-i18n="post.encrypted">加密</span>
+          </span>
+        )}
+        <a
+          href={`/archive?category=${encodeURIComponent(data.category)}`}
+          class="rounded-full bg-secondary-container px-2.5 py-0.5 font-semibold text-on-secondary-container transition-colors hover:bg-primary-container hover:text-on-primary-container"
+        >
+          {data.category}
+        </a>
+        <span class="inline-flex items-center gap-1">
+          <Icon name="calendar_month" size={14} />
+          <time datetime={data.pubDate.toISOString()}>{formatDate(data.pubDate)}</time>
+        </span>
+        <span class="inline-flex items-center gap-1">
+          <Icon name="schedule" size={14} />
+          <span>{post.readingTime} min</span>
+        </span>
+        <span class="hidden sm:inline">· {post.wordCount} 字</span>
+      </div>
+
+      <!-- Title -->
+      <h2 class="text-xl font-extrabold tracking-tight text-on-surface transition-colors group-hover:text-primary">
+        <a href={href} class="block">{data.title}</a>
+      </h2>
+
+      <!-- Description -->
+      <p class="mt-2.5 line-clamp-2 flex-1 text-sm leading-relaxed text-on-surface-variant">
+        {data.description}
+      </p>
+
+      <!-- Footer: Tags + Read More -->
+      <div class="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-outline-variant/50 pt-3.5">
+        <div class="flex flex-wrap gap-1.5">
+          {data.tags.slice(0, 3).map((tag) => (
+            <a
+              href={`/archive?tag=${encodeURIComponent(tag)}`}
+              class="rounded-lg bg-surface-container-highest px-2 py-0.5 text-[11px] font-medium text-on-surface-variant transition-colors hover:bg-primary-container hover:text-on-primary-container"
+            >
+              # {tag}
+            </a>
+          ))}
+        </div>
+
+        <a
+          href={href}
+          class="inline-flex items-center gap-1 text-xs font-bold text-primary transition-transform group-hover:translate-x-0.5"
+        >
+          <span data-i18n="action.readMore">阅读全文</span>
+          <Icon name="arrow_forward" size={15} />
+        </a>
+      </div>
+    </div>
+  </div>
+</article>

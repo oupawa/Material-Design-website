@@ -1,0 +1,65 @@
+---
+import Icon from './Icon.astro';
+---
+
+<div class="fixed bottom-20 right-5 z-40 flex flex-col items-end gap-2.5">
+  <!-- Exit Immersive Mode FAB (shown ONLY in immersive mode) -->
+  <button
+    id="exit-immersive-fab"
+    type="button"
+    class="md3-fab hidden h-12 gap-2 px-4 text-sm font-bold"
+    aria-label="退出沉浸阅读"
+  >
+    <Icon name="fullscreen_exit" size={20} />
+    <span>退出沉浸</span>
+  </button>
+
+  <!-- Back to Top Expressive FAB -->
+  <button
+    id="back-to-top-fab"
+    type="button"
+    class="md3-fab pointer-events-none h-12 w-12 translate-y-3 opacity-0 transition-all duration-300"
+    aria-label="返回顶部"
+    title="返回顶部"
+  >
+    <Icon name="arrow_upward" size={22} />
+  </button>
+</div>
+
+<script>
+  function setupFloatingActions() {
+    const topBtn = document.getElementById('back-to-top-fab');
+    const exitImmersiveBtn = document.getElementById('exit-immersive-fab');
+
+    const updateScrollBtn = () => {
+      if (!topBtn) return;
+      const show = window.scrollY > 320;
+      topBtn.classList.toggle('opacity-0', !show);
+      topBtn.classList.toggle('pointer-events-none', !show);
+      topBtn.classList.toggle('translate-y-3', !show);
+    };
+
+    const syncImmersive = () => {
+      const isImm = document.documentElement.dataset.immersive === 'true';
+      exitImmersiveBtn?.classList.toggle('hidden', !isImm);
+      exitImmersiveBtn?.classList.toggle('inline-flex', isImm);
+    };
+
+    updateScrollBtn();
+    syncImmersive();
+
+    window.addEventListener('scroll', updateScrollBtn, { passive: true });
+    window.addEventListener('lumina:immersive-changed', syncImmersive);
+
+    topBtn?.addEventListener('click', () => {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+
+    exitImmersiveBtn?.addEventListener('click', () => {
+      document.documentElement.dataset.immersive = 'false';
+      window.dispatchEvent(new CustomEvent('lumina:immersive-changed'));
+    });
+  }
+
+  document.addEventListener('astro:page-load', setupFloatingActions);
+</script>

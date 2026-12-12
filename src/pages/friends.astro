@@ -1,0 +1,121 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import CommentSection from '../components/CommentSection.astro';
+import Icon from '../components/Icon.astro';
+import { friendsConfig } from '../config';
+
+const categories = Array.from(new Set(friendsConfig.items.map((f) => f.category)));
+const copySnippet = JSON.stringify(friendsConfig.applyInfo, null, 2);
+---
+
+<BaseLayout title="友人帐" description="志同道合的开发者、设计师与独立博客朋友们。">
+  <div class="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+    <header class="md3-card-filled mb-6 p-6 sm:p-8">
+      <div class="inline-flex items-center gap-1.5 rounded-full bg-primary-container px-3 py-1 text-xs font-bold text-on-primary-container">
+        <Icon name="group" size={14} />
+        <span>Friends · 友人帐</span>
+      </div>
+      <h1 class="mt-3 text-3xl font-extrabold tracking-tight text-on-surface">友人帐</h1>
+      <p class="mt-1 text-sm text-on-surface-variant">
+        海内存知己，天涯若比邻。这里收录了优秀的开源社区、设计灵感与独立创作者站点。
+      </p>
+
+      <div class="mt-5 flex flex-wrap gap-1.5 border-t border-outline-variant/60 pt-4" id="friends-cat-filters">
+        <button type="button" data-fcat="all" class="md3-chip active">全部 ({friendsConfig.items.length})</button>
+        {categories.map((cat) => (
+          <button type="button" data-fcat={cat} class="md3-chip">{cat}</button>
+        ))}
+      </div>
+    </header>
+
+    <!-- Friends Grid -->
+    <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      {friendsConfig.items.map((friend) => (
+        <a
+          href={friend.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          data-category={friend.category}
+          class="friend-card md3-card-elevated interactive group flex items-start gap-4 p-5"
+        >
+          <img
+            src={friend.avatar}
+            alt={friend.name}
+            loading="lazy"
+            class="h-14 w-14 shrink-0 rounded-2xl object-cover ring-2 ring-outline-variant/50 transition-transform duration-300 group-hover:scale-105"
+          />
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center justify-between gap-2">
+              <h2 class="truncate text-base font-bold text-on-surface group-hover:text-primary">{friend.name}</h2>
+              <Icon name="open_in_new" size={15} class="shrink-0 text-on-surface-variant transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-primary" />
+            </div>
+            <p class="mt-1 line-clamp-2 text-xs leading-relaxed text-on-surface-variant">{friend.description}</p>
+            <div class="mt-2.5 flex flex-wrap gap-1">
+              <span class="rounded-full bg-secondary-container px-2 py-0.5 text-[10px] font-semibold text-on-secondary-container">
+                {friend.category}
+              </span>
+              {friend.tags?.map((t) => (
+                <span class="rounded-lg bg-surface-container px-2 py-0.5 text-[10px] text-on-surface-variant">{t}</span>
+              ))}
+            </div>
+          </div>
+        </a>
+      ))}
+    </div>
+
+    <!-- Apply for Link Exchange -->
+    <section class="md3-card-outlined mt-8 grid gap-6 p-6 sm:p-8 lg:grid-cols-2">
+      <div>
+        <h2 class="text-lg font-extrabold text-on-surface">申请交换友链</h2>
+        <ul class="mt-3 space-y-2 text-sm text-on-surface-variant">
+          {friendsConfig.requirements.map((req) => (
+            <li class="flex items-start gap-2">
+              <span class="mt-1 text-primary"><Icon name="check" size={16} /></span>
+              <span>{req}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      <div class="rounded-3xl bg-surface-container p-5">
+        <div class="mb-2.5 flex items-center justify-between">
+          <span class="text-xs font-bold uppercase tracking-wider text-on-surface-variant">本站友链信息 (JSON)</span>
+          <button id="copy-friend-info-btn" type="button" data-copy={copySnippet} class="md3-btn md3-btn-tonal h-8 px-3 text-xs">
+            <Icon name="content_copy" size={14} />
+            <span>一键复制</span>
+          </button>
+        </div>
+        <pre class="overflow-x-auto rounded-2xl bg-surface-container-lowest p-3.5 font-mono text-xs leading-relaxed text-on-surface">{copySnippet}</pre>
+      </div>
+    </section>
+
+    <CommentSection slug="friends-page" />
+  </div>
+</BaseLayout>
+
+<script>
+  function setupFriendsPage() {
+    const btns = Array.from(document.querySelectorAll<HTMLButtonElement>('#friends-cat-filters [data-fcat]'));
+    const cards = Array.from(document.querySelectorAll<HTMLElement>('.friend-card'));
+
+    btns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const cat = btn.dataset.fcat || 'all';
+        btns.forEach((b) => b.classList.toggle('active', b === btn));
+        cards.forEach((c) => c.classList.toggle('hidden', cat !== 'all' && c.dataset.category !== cat));
+      });
+    });
+
+    const copyBtn = document.getElementById('copy-friend-info-btn');
+    copyBtn?.addEventListener('click', async () => {
+      const text = copyBtn.dataset.copy || '';
+      await navigator.clipboard.writeText(text);
+      const span = copyBtn.querySelector('span');
+      if (span) {
+        span.textContent = '已复制 ✓';
+        setTimeout(() => (span.textContent = '一键复制'), 1800);
+      }
+    });
+  }
+  document.addEventListener('astro:page-load', setupFriendsPage);
+</script>

@@ -1,0 +1,162 @@
+---
+import { ClientRouter } from 'astro:transitions';
+import '../styles/global.css';
+import Navbar from '../components/Navbar.astro';
+import Footer from '../components/Footer.astro';
+import DisplaySettingsSheet from '../components/DisplaySettingsSheet.astro';
+import SearchModal from '../components/SearchModal.astro';
+import MusicPlayer from '../components/MusicPlayer.astro';
+import FloatingActions from '../components/FloatingActions.astro';
+import { siteConfig, wallpaperConfig } from '../config';
+
+interface Props {
+  title?: string;
+  description?: string;
+  image?: string;
+  article?: boolean;
+}
+
+const {
+  title,
+  description = siteConfig.description,
+  image = wallpaperConfig.bannerImage,
+  article = false,
+} = Astro.props;
+
+const fullTitle = title ? `${title} · ${siteConfig.title}` : `${siteConfig.title} — ${siteConfig.subtitle}`;
+const canonicalURL = new URL(Astro.url.pathname, siteConfig.url);
+const ogImage = new URL(image, siteConfig.url);
+---
+
+<!doctype html>
+<html
+  lang={siteConfig.lang}
+  data-color-spec="2025"
+  data-variant={siteConfig.theme.defaultVariant}
+  data-wallpaper={siteConfig.layout.defaultWallpaperMode}
+  data-sidebar={siteConfig.layout.defaultSidebarLayout}
+  data-font={siteConfig.layout.defaultFont}
+  data-post-layout={siteConfig.layout.defaultPostLayout}
+>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/svg+xml" href={siteConfig.favicon} />
+    <link rel="canonical" href={canonicalURL} />
+    <link rel="alternate" type="application/rss+xml" title={siteConfig.title} href="/rss.xml" />
+
+    <title>{fullTitle}</title>
+    <meta name="description" content={description} />
+    <meta name="author" content={siteConfig.author} />
+    <meta name="generator" content={Astro.generator} />
+
+    <!-- Open Graph -->
+    <meta property="og:type" content={article ? 'article' : 'website'} />
+    <meta property="og:url" content={canonicalURL} />
+    <meta property="og:title" content={fullTitle} />
+    <meta property="og:description" content={description} />
+    <meta property="og:image" content={ogImage} />
+    <meta name="twitter:card" content="summary_large_image" />
+
+    <!-- Pixel CJK Typography: Self-hosted Google Sans Flex + Noto Sans SC Variable (100..900) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Noto+Sans+SC:wght@100..900&family=Noto+Serif+SC:wght@400..900&display=swap"
+      rel="stylesheet"
+    />
+
+    <ClientRouter />
+
+    <!-- Anti-FOUC synchronous Material 3 Expressive (2025 Spec) token restorer -->
+    <script is:inline>
+      (function restoreM3ExpressiveBeforePaint() {
+        try {
+          var raw = localStorage.getItem('lumina_m3e_tokens_v3');
+          var prefsRaw = localStorage.getItem('lumina_m3e_prefs_v3');
+          var root = document.documentElement;
+          var prefs = prefsRaw ? JSON.parse(prefsRaw) : null;
+          var mode = prefs && prefs.mode ? prefs.mode : 'system';
+          var isDark = mode === 'dark' || (mode === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          root.classList.toggle('dark', isDark);
+
+          if (prefs) {
+            if (prefs.wallpaper) root.dataset.wallpaper = prefs.wallpaper;
+            if (prefs.sidebar) root.dataset.sidebar = prefs.sidebar;
+            if (prefs.font) root.dataset.font = prefs.font;
+            if (prefs.postLayout) root.dataset.postLayout = prefs.postLayout;
+            if (prefs.variant) root.dataset.variant = prefs.variant;
+            if (prefs.lang) root.lang = prefs.lang;
+            if (typeof prefs.roundness === 'number') {
+              var effRond = prefs.font === 'rounded' ? Math.max(85, prefs.roundness) : prefs.roundness;
+              root.style.setProperty('--md-font-rond', String(effRond));
+            }
+          }
+
+          if (raw) {
+            var cached = JSON.parse(raw);
+            if (cached && cached.tokens && cached.isDark === isDark) {
+              for (var key in cached.tokens) {
+                root.style.setProperty(key, cached.tokens[key]);
+              }
+            }
+          }
+        } catch (e) {}
+      })();
+    </script>
+
+    {siteConfig.analytics.cloudflareBeaconToken && (
+      <script
+        defer
+        src="https://static.cloudflareinsights.com/beacon.min.js"
+        data-cf-beacon={JSON.stringify({ token: siteConfig.analytics.cloudflareBeaconToken })}
+      />
+    )}
+    {siteConfig.analytics.umamiWebsiteId && siteConfig.analytics.umamiSrc && (
+      <script defer src={siteConfig.analytics.umamiSrc} data-website-id={siteConfig.analytics.umamiWebsiteId} />
+    )}
+  </head>
+
+  <body class="flex min-h-screen flex-col">
+    <!-- Global SVG Clip-Path Definitions for M3 Expressive Organic Shapes -->
+    <svg width="0" height="0" class="pointer-events-none fixed" aria-hidden="true">
+      <defs>
+        <clipPath id="m3e-cookie-9" clipPathUnits="objectBoundingBox">
+          <path d="M0.50 0.03C0.57 0.03 0.62 0.09 0.685 0.114C0.75 0.138 0.83 0.12 0.875 0.175C0.92 0.23 0.905 0.31 0.93 0.375C0.955 0.44 1.00 0.495 0.985 0.565C0.97 0.635 0.905 0.675 0.875 0.735C0.845 0.795 0.85 0.875 0.79 0.915C0.73 0.955 0.655 0.925 0.59 0.94C0.525 0.955 0.475 0.995 0.41 0.975C0.345 0.955 0.31 0.89 0.25 0.855C0.19 0.82 0.11 0.825 0.075 0.76C0.04 0.695 0.075 0.625 0.06 0.56C0.045 0.495 0.005 0.44 0.025 0.375C0.045 0.31 0.11 0.275 0.145 0.215C0.18 0.155 0.18 0.075 0.245 0.045C0.31 0.015 0.38 0.055 0.44 0.042C0.462 0.037 0.481 0.03 0.50 0.03Z" />
+        </clipPath>
+      </defs>
+    </svg>
+
+    <!-- Global Wallpaper Backdrop (for Fullscreen & Translucent modes) -->
+    <div
+      id="global-wallpaper-backdrop"
+      style={`background-image: url('${wallpaperConfig.fullscreenImage}');`}
+      aria-hidden="true"
+    />
+    <div id="global-wallpaper-scrim" aria-hidden="true" />
+
+    <Navbar />
+
+    <main class="flex-1" data-pagefind-body>
+      <slot />
+    </main>
+
+    <Footer />
+
+    <DisplaySettingsSheet />
+    <SearchModal />
+    <MusicPlayer />
+    <FloatingActions />
+
+    <script>
+      import { initLuminaRuntime } from '../scripts/themeRuntime';
+      document.addEventListener('astro:page-load', () => {
+        initLuminaRuntime();
+      });
+      document.addEventListener('astro:after-swap', () => {
+        initLuminaRuntime();
+      });
+      initLuminaRuntime();
+    </script>
+  </body>
+</html>

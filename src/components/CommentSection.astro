@@ -1,0 +1,205 @@
+---
+import Icon from './Icon.astro';
+import { commentConfig, siteConfig } from '../config';
+
+interface Props {
+  slug: string;
+}
+
+const { slug } = Astro.props;
+const enabled = siteConfig.features.comments && commentConfig.enabled;
+---
+
+{enabled && (
+  <section
+    id="comments-section"
+    class="md3-card-elevated mt-8 p-6 sm:p-8"
+    data-provider={commentConfig.provider}
+    data-slug={slug}
+    data-giscus={JSON.stringify(commentConfig.giscus)}
+    data-twikoo={JSON.stringify(commentConfig.twikoo)}
+    data-waline={JSON.stringify(commentConfig.waline)}
+  >
+    <div class="mb-5 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5">
+        <span class="flex h-9 w-9 items-center justify-center rounded-2xl bg-secondary-container text-on-secondary-container">
+          <Icon name="send" size={18} />
+        </span>
+        <div>
+          <h2 class="text-lg font-extrabold text-on-surface" data-i18n="post.comments">评论与交流</h2>
+          <p class="text-xs text-on-surface-variant">
+            支持 Giscus / Twikoo / Waline / Artalk · 当前模式：
+            <span class="font-mono font-semibold text-primary">{commentConfig.provider}</span>
+          </p>
+        </div>
+      </div>
+    </div>
+
+    {commentConfig.provider === 'local' ? (
+      <div>
+        <form id="local-comment-form" class="space-y-3 rounded-3xl bg-surface-container p-4 sm:p-5">
+          <div class="grid gap-3 sm:grid-cols-2">
+            <input
+              id="comment-author"
+              type="text"
+              required
+              placeholder="昵称 *"
+              class="h-11 rounded-2xl border border-outline-variant bg-surface-container-lowest px-4 text-sm text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
+            />
+            <input
+              id="comment-site"
+              type="url"
+              placeholder="个人站点（可选，https://...）"
+              class="h-11 rounded-2xl border border-outline-variant bg-surface-container-lowest px-4 text-sm text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
+            />
+          </div>
+          <textarea
+            id="comment-body"
+            rows={3}
+            required
+            placeholder="写下你的想法、建议或交流留言..."
+            class="w-full rounded-2xl border border-outline-variant bg-surface-container-lowest p-4 text-sm text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
+          />
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="text-xs text-on-surface-variant">
+              在 <code class="rounded bg-surface-container-highest px-1.5 py-0.5 font-mono text-[11px]">src/config/commentConfig.ts</code> 中可一键切换 Giscus / Twikoo / Waline。
+            </span>
+            <button type="submit" class="md3-btn md3-btn-filled">
+              <Icon name="send" size={16} />
+              <span>发表评论</span>
+            </button>
+          </div>
+        </form>
+
+        <div id="local-comment-list" class="mt-5 space-y-3" />
+      </div>
+    ) : (
+      <div id="external-comment-mount" class="min-h-[160px] rounded-2xl bg-surface-container p-4 text-sm text-on-surface-variant">
+        正在加载 {commentConfig.provider} 评论系统...
+      </div>
+    )}
+  </section>
+)}
+
+<script>
+  interface LocalComment {
+    id: string;
+    author: string;
+    site?: string;
+    body: string;
+    createdAt: string;
+  }
+
+  function escapeText(str: string): string {
+    return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  function setupComments() {
+    const root = document.getElementById('comments-section');
+    if (!root) return;
+
+    const provider = root.dataset.provider || 'local';
+    const slug = root.dataset.slug || 'default';
+
+    if (provider === 'local') {
+      const storageKey = `lumina_comments_${slug}`;
+      const form = document.getElementById('local-comment-form') as HTMLFormElement | null;
+      const listEl = document.getElementById('local-comment-list');
+      const authorEl = document.getElementById('comment-author') as HTMLInputElement | null;
+      const siteEl = document.getElementById('comment-site') as HTMLInputElement | null;
+      const bodyEl = document.getElementById('comment-body') as HTMLTextAreaElement | null;
+
+      const defaultComments: LocalComment[] = [
+        {
+          id: 'welcome-1',
+          author: 'Lumina Bot',
+          site: 'https://m3.material.io',
+          body: '欢迎在评论区留下你的足迹！当前为开箱即用的本地预览评论区，上线 Cloudflare 时推荐在 commentConfig.ts 中启用 Giscus（基于 GitHub Discussions，零服务器费用）或 Twikoo。',
+          createdAt: '2026-12-10 10:00',
+        },
+      ];
+
+      const loadComments = (): LocalComment[] => {
+        try {
+          const saved = localStorage.getItem(storageKey);
+          return saved ? JSON.parse(saved) : defaultComments;
+        } catch {
+          return defaultComments;
+        }
+      };
+
+      const render = () => {
+        if (!listEl) return;
+        const items = loadComments();
+        listEl.innerHTML = items
+          .map(
+            (c) => `
+            <div class="rounded-2xl border border-outline-variant/60 bg-surface-container-lowest p-4">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2.5">
+                  <span class="flex h-8 w-8 items-center justify-center rounded-full bg-primary-container text-xs font-extrabold text-on-primary-container">
+                    ${escapeText(c.author.slice(0, 1).toUpperCase())}
+                  </span>
+                  <div>
+                    ${
+                      c.site
+                        ? `<a href="${escapeText(c.site)}" target="_blank" rel="noopener noreferrer" class="text-sm font-bold text-primary hover:underline">${escapeText(c.author)}</a>`
+                        : `<span class="text-sm font-bold text-on-surface">${escapeText(c.author)}</span>`
+                    }
+                    <div class="text-[11px] text-on-surface-variant">${escapeText(c.createdAt)}</div>
+                  </div>
+                </div>
+              </div>
+              <p class="mt-2.5 whitespace-pre-wrap text-sm leading-relaxed text-on-surface">${escapeText(c.body)}</p>
+            </div>`
+          )
+          .join('');
+      };
+
+      form?.addEventListener('submit', (e) => {
+        e.preventDefault();
+        if (!authorEl || !bodyEl) return;
+        const author = authorEl.value.trim();
+        const body = bodyEl.value.trim();
+        const site = siteEl?.value.trim() || undefined;
+        if (!author || !body) return;
+
+        const now = new Date();
+        const stamp = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+        const list = loadComments();
+        list.unshift({ id: String(Date.now()), author, site, body, createdAt: stamp });
+        localStorage.setItem(storageKey, JSON.stringify(list));
+        bodyEl.value = '';
+        render();
+      });
+
+      render();
+      return;
+    }
+
+    if (provider === 'giscus') {
+      const mount = document.getElementById('external-comment-mount');
+      if (!mount) return;
+      const cfg = JSON.parse(root.dataset.giscus || '{}');
+      if (!cfg.repoId || !cfg.categoryId) {
+        mount.innerHTML = '请在 <code>src/config/commentConfig.ts</code> 中补全 Giscus 的 <code>repoId</code> 与 <code>categoryId</code>。';
+        return;
+      }
+      mount.innerHTML = '';
+      const script = document.createElement('script');
+      script.src = 'https://giscus.app/client.js';
+      script.async = true;
+      script.crossOrigin = 'anonymous';
+      script.setAttribute('data-repo', cfg.repo);
+      script.setAttribute('data-repo-id', cfg.repoId);
+      script.setAttribute('data-category', cfg.category);
+      script.setAttribute('data-category-id', cfg.categoryId);
+      script.setAttribute('data-mapping', cfg.mapping || 'pathname');
+      script.setAttribute('data-theme', document.documentElement.classList.contains('dark') ? 'dark' : 'light');
+      script.setAttribute('data-lang', cfg.lang || 'zh-CN');
+      mount.appendChild(script);
+    }
+  }
+
+  document.addEventListener('astro:page-load', setupComments);
+</script>

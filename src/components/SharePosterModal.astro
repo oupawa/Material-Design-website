@@ -1,0 +1,222 @@
+---
+import Icon from './Icon.astro';
+import { siteConfig } from '../config';
+
+interface Props {
+  title: string;
+  description: string;
+  category: string;
+  date: string;
+}
+
+const { title, description, category, date } = Astro.props;
+---
+
+<div
+  id="poster-modal-backdrop"
+  class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
+  role="dialog"
+  aria-modal="true"
+  aria-label="分享海报预览"
+  data-poster-title={title}
+  data-poster-desc={description}
+  data-poster-cat={category}
+  data-poster-date={date}
+  data-poster-site={siteConfig.title}
+  data-poster-author={siteConfig.author}
+>
+  <div class="w-full max-w-md overflow-hidden rounded-[28px] bg-surface-container-high p-5 text-on-surface shadow-2xl">
+    <div class="mb-4 flex items-center justify-between">
+      <div class="flex items-center gap-2">
+        <Icon name="share" size={20} class="text-primary" />
+        <h3 class="text-base font-bold">Material You 分享海报</h3>
+      </div>
+      <button id="close-poster-btn" type="button" class="md3-icon-btn" aria-label="关闭">
+        <Icon name="close" size={20} />
+      </button>
+    </div>
+
+    <div class="overflow-hidden rounded-2xl border border-outline-variant bg-surface-container-lowest">
+      <canvas id="share-poster-canvas" width="900" height="1120" class="block h-auto w-full" />
+    </div>
+
+    <div class="mt-4 flex items-center justify-end gap-2">
+      <button id="download-poster-btn" type="button" class="md3-btn md3-btn-filled w-full">
+        <Icon name="download" size={18} />
+        <span>保存高清 PNG 海报</span>
+      </button>
+    </div>
+  </div>
+</div>
+
+<script>
+  function wrapText(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, maxWidth: number, lineHeight: number, maxLines: number): number {
+    const chars = Array.from(text);
+    let line = '';
+    let curY = y;
+    let lines = 0;
+
+    for (let i = 0; i < chars.length; i++) {
+      const test = line + chars[i];
+      if (ctx.measureText(test).width > maxWidth && line.length > 0) {
+        lines++;
+        if (lines >= maxLines) {
+          ctx.fillText(line.slice(0, -1) + '…', x, curY);
+          return curY + lineHeight;
+        }
+        ctx.fillText(line, x, curY);
+        line = chars[i];
+        curY += lineHeight;
+      } else {
+        line = test;
+      }
+    }
+    if (line) {
+      ctx.fillText(line, x, curY);
+      curY += lineHeight;
+    }
+    return curY;
+  }
+
+  function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, r);
+    ctx.closePath();
+  }
+
+  function setupPosterModal() {
+    const backdrop = document.getElementById('poster-modal-backdrop');
+    const closeBtn = document.getElementById('close-poster-btn');
+    const downloadBtn = document.getElementById('download-poster-btn');
+    const canvas = document.getElementById('share-poster-canvas') as HTMLCanvasElement | null;
+    if (!backdrop || !canvas) return;
+
+    const drawPoster = () => {
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      const styles = getComputedStyle(document.documentElement);
+      const cSurface = styles.getPropertyValue('--md-sys-color-surface').trim() || '#f9f9ff';
+      const cContainer = styles.getPropertyValue('--md-sys-color-surface-container-low').trim() || '#f3f3fa';
+      const cPrimary = styles.getPropertyValue('--md-sys-color-primary').trim() || '#295da5';
+      const cPrimaryCont = styles.getPropertyValue('--md-sys-color-primary-container').trim() || '#d6e3ff';
+      const cOnPrimaryCont = styles.getPropertyValue('--md-sys-color-on-primary-container').trim() || '#001b3d';
+      const cTertiaryCont = styles.getPropertyValue('--md-sys-color-tertiary-container').trim() || '#f9d8fe';
+      const cOnSurface = styles.getPropertyValue('--md-sys-color-on-surface').trim() || '#191c20';
+      const cOnSurfaceVar = styles.getPropertyValue('--md-sys-color-on-surface-variant').trim() || '#44474e';
+      const cOutline = styles.getPropertyValue('--md-sys-color-outline-variant').trim() || '#c4c6d0';
+
+      const w = canvas.width;
+      const h = canvas.height;
+
+      // Base M3 Surface
+      ctx.fillStyle = cSurface;
+      ctx.fillRect(0, 0, w, h);
+
+      // Expressive M3 Tonal Header Shape
+      const grad = ctx.createLinearGradient(0, 0, w, 360);
+      grad.addColorStop(0, cPrimaryCont);
+      grad.addColorStop(1, cTertiaryCont);
+      roundRect(ctx, 48, 48, w - 96, 310, 44);
+      ctx.fillStyle = grad;
+      ctx.fill();
+
+      // Decorative translucent circles
+      ctx.fillStyle = 'rgba(255,255,255,0.22)';
+      ctx.beginPath();
+      ctx.arc(w - 150, 140, 110, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(170, 310, 75, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Header Site Tag
+      ctx.fillStyle = cOnPrimaryCont;
+      ctx.font = '800 26px "Google Sans Flex", "Noto Sans SC", sans-serif';
+      ctx.fillText(backdrop.dataset.posterSite || 'Sonetto_Library', 92, 128);
+      ctx.font = '600 20px "Google Sans Flex", "Noto Sans SC", sans-serif';
+      ctx.globalAlpha = 0.85;
+      ctx.fillText('Material 3 Expressive · 2025 Color Spec', 92, 164);
+      ctx.globalAlpha = 1;
+
+      // Category Pill
+      const catText = backdrop.dataset.posterCat || '文章';
+      ctx.font = '700 22px "Google Sans Flex", "Noto Sans SC", sans-serif';
+      const catW = ctx.measureText(catText).width + 44;
+      roundRect(ctx, 92, 240, catW, 50, 25);
+      ctx.fillStyle = cPrimary;
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(catText, 114, 273);
+
+      // Date Pill
+      ctx.fillStyle = cOnPrimaryCont;
+      ctx.font = '600 22px "JetBrains Mono", monospace';
+      ctx.fillText(backdrop.dataset.posterDate || '', 92 + catW + 24, 273);
+
+      // Main Card Surface
+      roundRect(ctx, 48, 392, w - 96, 520, 44);
+      ctx.fillStyle = cContainer;
+      ctx.fill();
+      ctx.strokeStyle = cOutline;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // Article Title
+      ctx.fillStyle = cOnSurface;
+      ctx.font = '800 44px "Google Sans Flex", "Noto Sans SC", sans-serif';
+      const afterTitleY = wrapText(ctx, backdrop.dataset.posterTitle || '', 96, 484, w - 192, 62, 4);
+
+      // Divider
+      ctx.fillStyle = cPrimary;
+      roundRect(ctx, 96, afterTitleY + 14, 72, 6, 3);
+      ctx.fill();
+
+      // Description
+      ctx.fillStyle = cOnSurfaceVar;
+      ctx.font = '500 26px "Google Sans Flex", "Noto Sans SC", sans-serif';
+      wrapText(ctx, backdrop.dataset.posterDesc || '', 96, afterTitleY + 72, w - 192, 42, 4);
+
+      // Footer Author & URL
+      roundRect(ctx, 48, 944, w - 96, 128, 36);
+      ctx.fillStyle = cPrimaryCont;
+      ctx.fill();
+
+      ctx.fillStyle = cOnPrimaryCont;
+      ctx.font = '800 26px "Google Sans Flex", "Noto Sans SC", sans-serif';
+      ctx.fillText(`✍️ ${backdrop.dataset.posterAuthor || 'Author'}`, 92, 998);
+
+      ctx.font = '500 20px "JetBrains Mono", monospace';
+      ctx.globalAlpha = 0.85;
+      const shortUrl = window.location.href.replace(/^https?:\/\//, '');
+      ctx.fillText(shortUrl.slice(0, 56), 92, 1038);
+      ctx.globalAlpha = 1;
+    };
+
+    const open = () => {
+      drawPoster();
+      backdrop.classList.remove('hidden');
+      backdrop.classList.add('flex');
+    };
+    const close = () => {
+      backdrop.classList.add('hidden');
+      backdrop.classList.remove('flex');
+    };
+
+    window.addEventListener('lumina:open-poster', open);
+    window.addEventListener('lumina:close-overlays', close);
+    closeBtn?.addEventListener('click', close);
+    backdrop.addEventListener('click', (e) => {
+      if (e.target === backdrop) close();
+    });
+
+    downloadBtn?.addEventListener('click', () => {
+      const a = document.createElement('a');
+      a.download = `poster-${Date.now()}.png`;
+      a.href = canvas.toDataURL('image/png');
+      a.click();
+    });
+  }
+
+  document.addEventListener('astro:page-load', setupPosterModal);
+</script>

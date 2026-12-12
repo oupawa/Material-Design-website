@@ -1,0 +1,84 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import Icon from '../components/Icon.astro';
+import { projectsConfig } from '../config';
+
+const statusStyles: Record<string, string> = {
+  Active: 'bg-primary-container text-on-primary-container',
+  Maintained: 'bg-secondary-container text-on-secondary-container',
+  Experimental: 'bg-tertiary-container text-on-tertiary-container',
+  Archived: 'bg-surface-container-highest text-on-surface-variant',
+};
+---
+
+<BaseLayout title={projectsConfig.title} description={projectsConfig.subtitle}>
+  <div class="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+    <header class="md3-card-filled mb-6 p-6 sm:p-8">
+      <div class="inline-flex items-center gap-1.5 rounded-full bg-primary-container px-3 py-1 text-xs font-bold text-on-primary-container">
+        <Icon name="code" size={14} />
+        <span>Projects · 开源作品集</span>
+      </div>
+      <h1 class="mt-3 text-3xl font-extrabold tracking-tight text-on-surface">{projectsConfig.title}</h1>
+      <p class="mt-1 text-sm text-on-surface-variant">{projectsConfig.subtitle}</p>
+    </header>
+
+    <div class="grid gap-5 md:grid-cols-2">
+      {projectsConfig.items.map((proj) => (
+        <article class:list={['flex flex-col p-6', proj.featured ? 'md3-card-elevated interactive' : 'md3-card-outlined interactive']}>
+          <div class="flex items-start justify-between gap-3">
+            <div class="flex items-center gap-3.5">
+              <span class="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-primary-container text-on-primary-container">
+                <Icon name={proj.icon} size={24} />
+              </span>
+              <div>
+                <h2 class="text-lg font-extrabold text-on-surface">{proj.name}</h2>
+                <p class="text-xs font-medium text-primary">{proj.tagline}</p>
+              </div>
+            </div>
+            <span class:list={['shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-bold', statusStyles[proj.status]]}>
+              {proj.status}
+            </span>
+          </div>
+
+          <p class="mt-4 flex-1 text-sm leading-relaxed text-on-surface-variant">{proj.description}</p>
+
+          <div class="mt-4 flex flex-wrap gap-1.5">
+            {proj.techStack.map((tech) => (
+              <span class="rounded-lg bg-surface-container px-2.5 py-1 text-xs font-medium text-on-surface-variant">
+                {tech}
+              </span>
+            ))}
+          </div>
+
+          <div class="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-outline-variant/50 pt-4">
+            {proj.stats && (
+              <span class="font-mono text-xs font-semibold text-on-surface-variant">{proj.stats}</span>
+            )}
+            <div class="flex items-center gap-2">
+              {proj.repoUrl && (
+                <a
+                  href={proj.repoUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="md3-btn md3-btn-outlined h-9 px-4 text-xs"
+                >
+                  <Icon name="github" size={15} />
+                  <span>源码</span>
+                </a>
+              )}
+              {proj.demoUrl && (
+                <a
+                  href={proj.demoUrl}
+                  class="md3-btn md3-btn-tonal h-9 px-4 text-xs"
+                >
+                  <Icon name="open_in_new" size={15} />
+                  <span>预览</span>
+                </a>
+              )}
+            </div>
+          </div>
+        </article>
+      ))}
+    </div>
+  </div>
+</BaseLayout>

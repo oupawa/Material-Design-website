@@ -1,0 +1,188 @@
+---
+import Icon from './Icon.astro';
+---
+
+<div
+  id="search-modal-backdrop"
+  class="fixed inset-0 z-50 hidden items-start justify-center bg-black/45 px-4 pt-[10vh] backdrop-blur-[3px]"
+  role="dialog"
+  aria-modal="true"
+  aria-label="全站全文搜索"
+>
+  <div class="w-full max-w-2xl overflow-hidden rounded-[28px] bg-surface-container-high text-on-surface shadow-2xl">
+    <!-- M3 Search Bar Header -->
+    <div class="flex items-center gap-3 border-b border-outline-variant/70 px-5 py-3.5">
+      <Icon name="search" size={22} class="text-primary" />
+      <input
+        id="lumina-search-input"
+        type="search"
+        autocomplete="off"
+        data-i18n-placeholder="action.search"
+        placeholder="搜索文章标题、标签、正文或动态..."
+        class="w-full bg-transparent text-base text-on-surface placeholder:text-on-surface-variant focus:outline-none"
+      />
+      <kbd class="hidden rounded-lg border border-outline-variant bg-surface-container-lowest px-2 py-0.5 font-mono text-xs text-on-surface-variant sm:inline-block">
+        ESC
+      </kbd>
+      <button id="close-search-btn" type="button" class="md3-icon-btn" aria-label="关闭搜索">
+        <Icon name="close" size={20} />
+      </button>
+    </div>
+
+    <!-- Results Area -->
+    <div id="lumina-search-results" class="max-h-[60vh] overflow-y-auto p-3">
+      <div class="px-4 py-10 text-center text-sm text-on-surface-variant">
+        输入关键词以通过 Pagefind 索引检索全站内容
+      </div>
+    </div>
+
+    <!-- Footer Status -->
+    <div class="flex items-center justify-between border-t border-outline-variant/60 bg-surface-container px-5 py-2.5 text-xs text-on-surface-variant">
+      <span id="search-engine-status">Powered by Pagefind &amp; Static Index</span>
+      <span>支持标题 / 分类 / 标签 / 正文检索</span>
+    </div>
+  </div>
+</div>
+
+<script>
+  interface FallbackItem {
+    title: string;
+    url: string;
+    excerpt: string;
+    category: string;
+    tags: string[];
+    date: string;
+    body?: string;
+  }
+
+  let pagefindMod: any = null;
+  let fallbackIndex: FallbackItem[] | null = null;
+  let engineResolved = false;
+
+  async function ensureSearchEngine() {
+    if (engineResolved) return;
+    engineResolved = true;
+    const statusEl = document.getElementById('search-engine-status');
+    try {
+      const pfPath = '/pagefind/pagefind.js';
+      pagefindMod = await import(/* @vite-ignore */ pfPath);
+      await pagefindMod.init();
+      if (statusEl) statusEl.textContent = 'Pagefind 全文索引已就绪';
+      return;
+    } catch {
+      // Fallback to static JSON index (works seamlessly in dev mode too)
+    }
+
+    try {
+      const res = await fetch('/search-index.json');
+      if (res.ok) {
+        fallbackIndex = await res.json();
+        if (statusEl) statusEl.textContent = '静态 JSON 索引已就绪';
+      }
+    } catch {
+      fallbackIndex = [];
+    }
+  }
+
+  function escapeHtml(str: string): string {
+    return str
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+  }
+
+  function setupSearchModal() {
+    const backdrop = document.getElementById('search-modal-backdrop');
+    const closeBtn = document.getElementById('close-search-btn');
+    const input = document.getElementById('lumina-search-input') as HTMLInputElement | null;
+    const resultsEl = document.getElementById('lumina-search-results');
+
+    const openModal = async () => {
+      backdrop?.classList.remove('hidden');
+      backdrop?.classList.add('flex');
+      await ensureSearchEngine();
+      setTimeout(() => input?.focus(), 40);
+    };
+
+    const closeModal = () => {
+      backdrop?.classList.add('hidden');
+      backdrop?.classList.remove('flex');
+    };
+
+    window.addEventListener('lumina:open-search', openModal);
+    window.addEventListener('lumina:close-overlays', closeModal);
+    closeBtn?.addEventListener('click', closeModal);
+    backdrop?.addEventListener('click', (e) => {
+      if (e.target === backdrop) closeModal();
+    });
+
+    let debounceTimer: number | undefined;
+
+    input?.addEventListener('input', () => {
+      window.clearTimeout(debounceTimer);
+      debounceTimer = window.setTimeout(async () => {
+        if (!resultsEl || !input) return;
+        const q = input.value.trim();
+        if (!q) {
+          resultsEl.innerHTML = `<div class="px-4 py-10 text-center text-sm text-on-surface-variant">输入关键词以检索全站文章与页面</div>`;
+          return;
+        }
+
+        await ensureSearchEngine();
+
+        if (pagefindMod) {
+          const search = await pagefindMod.search(q);
+          const items = await Promise.all(search.results.slice(0, 10).map((r: any) => r.data()));
+          if (items.length === 0) {
+            resultsEl.innerHTML = `<div class="px-4 py-10 text-center text-sm text-on-surface-variant">未找到与「${escapeHtml(q)}」相关的内容</div>`;
+            return;
+          }
+          resultsEl.innerHTML = items
+            .map(
+              (item: any) => `
+              <a href="${item.url}" class="block rounded-2xl p-3.5 transition-colors hover:bg-surface-container-highest">
+                <div class="text-sm font-bold text-on-surface">${escapeHtml(item.meta?.title || item.url)}</div>
+                <div class="mt-1 line-clamp-2 text-xs leading-relaxed text-on-surface-variant">${item.excerpt}</div>
+              </a>`
+            )
+            .join('');
+          return;
+        }
+
+        if (fallbackIndex) {
+          const kw = q.toLowerCase();
+          const matched = fallbackIndex
+            .filter(
+              (item) =>
+                item.title.toLowerCase().includes(kw) ||
+                item.excerpt.toLowerCase().includes(kw) ||
+                item.category.toLowerCase().includes(kw) ||
+                item.tags.some((t) => t.toLowerCase().includes(kw)) ||
+                (item.body || '').toLowerCase().includes(kw)
+            )
+            .slice(0, 12);
+
+          if (matched.length === 0) {
+            resultsEl.innerHTML = `<div class="px-4 py-10 text-center text-sm text-on-surface-variant">未找到与「${escapeHtml(q)}」相关的内容</div>`;
+            return;
+          }
+
+          resultsEl.innerHTML = matched
+            .map(
+              (item) => `
+              <a href="${item.url}" class="block rounded-2xl p-3.5 transition-colors hover:bg-surface-container-highest">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-sm font-bold text-on-surface">${escapeHtml(item.title)}</span>
+                  <span class="shrink-0 rounded-full bg-secondary-container px-2.5 py-0.5 text-[11px] font-semibold text-on-secondary-container">${escapeHtml(item.category)}</span>
+                </div>
+                <p class="mt-1 line-clamp-2 text-xs leading-relaxed text-on-surface-variant">${escapeHtml(item.excerpt)}</p>
+              </a>`
+            )
+            .join('');
+        }
+      }, 150);
+    });
+  }
+
+  document.addEventListener('astro:page-load', setupSearchModal);
+</script>

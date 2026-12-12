@@ -1,0 +1,420 @@
+---
+import Icon from './Icon.astro';
+import ExpressiveShape from './ExpressiveShape.astro';
+import { musicConfig, siteConfig } from '../config';
+
+const enabled = siteConfig.features.musicPlayer && musicConfig.enabled && musicConfig.tracks.length > 0;
+const serializedTracks = JSON.stringify(musicConfig.tracks);
+---
+
+{enabled && (
+  <div
+    id="lumina-music-root"
+    transition:persist="lumina-music-player"
+    data-tracks={serializedTracks}
+    data-volume={musicConfig.defaultVolume}
+    class="fixed bottom-5 right-5 z-40 flex flex-col items-end gap-2.5"
+  >
+    <!-- Expanded M3 Expressive Media Player Card -->
+    <div
+      id="music-card"
+      class="hidden w-[328px] max-w-[calc(100vw-2.5rem)] overflow-hidden rounded-[32px] border border-outline-variant/50 bg-surface-container-high text-on-surface shadow-2xl"
+    >
+      <div class="flex items-center gap-3.5 p-4">
+        <div class="relative h-14 w-14 shrink-0 overflow-hidden rounded-2xl bg-primary-container">
+          <img
+            id="music-cover"
+            src={musicConfig.tracks[0].cover}
+            alt={musicConfig.tracks[0].title}
+            class="h-full w-full object-cover"
+          />
+          <span
+            id="music-playing-dot"
+            class="absolute bottom-1 right-1 hidden text-tertiary-container drop-shadow-xs"
+          >
+            <ExpressiveShape variant="flower-12" size={18} class="m3e-spin-expressive" />
+          </span>
+        </div>
+        <div class="min-w-0 flex-1">
+          <div id="music-title" class="truncate text-sm font-extrabold text-on-surface">
+            {musicConfig.tracks[0].title}
+          </div>
+          <div id="music-artist" class="truncate text-xs text-on-surface-variant">
+            {musicConfig.tracks[0].artist} · {musicConfig.tracks[0].album}
+          </div>
+          <div class="m3e-tabular mt-1 flex items-center gap-1.5 font-mono text-[11px] font-semibold text-primary">
+            <span id="music-time-cur">0:00</span>
+            <span class="opacity-50">/</span>
+            <span id="music-time-dur">3:04</span>
+          </div>
+        </div>
+        <button id="music-collapse-btn" type="button" class="md3-icon-btn" aria-label="收起播放器">
+          <Icon name="expand_more" size={20} />
+        </button>
+      </div>
+
+      <!-- Expressive Wavy/Thick Progress Bar -->
+      <div class="px-4 pb-2.5">
+        <div id="music-progress-track" class="h-2 w-full cursor-pointer overflow-hidden rounded-full bg-surface-container-highest">
+          <div id="music-progress-bar" class="h-full w-0 rounded-full bg-primary transition-[width] duration-200" />
+        </div>
+      </div>
+
+      <!-- Controls -->
+      <div class="flex items-center justify-between px-4 pb-3.5 pt-1">
+        <button id="music-mute-btn" type="button" class="md3-icon-btn" aria-label="静音切换">
+          <span class="vol-on"><Icon name="volume_up" size={18} /></span>
+          <span class="vol-off hidden"><Icon name="volume_off" size={18} /></span>
+        </button>
+
+        <div class="flex items-center gap-1.5">
+          <button id="music-prev-btn" type="button" class="md3-icon-btn" aria-label="上一首">
+            <Icon name="skip_previous" size={22} />
+          </button>
+          <button
+            id="music-play-btn"
+            type="button"
+            class="md3-ripple relative flex h-12 w-12 items-center justify-center overflow-hidden rounded-[24px] bg-primary text-on-primary shadow-md transition-[border-radius,transform,background-color] duration-200 ease-[cubic-bezier(0.2,0,0,1)] hover:rounded-[14px] active:scale-95"
+            aria-label="播放或暂停"
+          >
+            <span class="icon-play"><Icon name="play_arrow" size={24} /></span>
+            <span class="icon-pause hidden"><Icon name="pause" size={24} /></span>
+          </button>
+          <button id="music-next-btn" type="button" class="md3-icon-btn" aria-label="下一首">
+            <Icon name="skip_next" size={22} />
+          </button>
+        </div>
+
+        <span class="rounded-full bg-tertiary-container px-2.5 py-0.5 text-[10px] font-extrabold text-on-tertiary-container">
+          M3E Audio
+        </span>
+      </div>
+
+      <!-- Playlist -->
+      <div class="max-h-40 space-y-1 overflow-y-auto border-t border-outline-variant/40 bg-surface-container p-2">
+        {musicConfig.tracks.map((track, idx) => (
+          <button
+            type="button"
+            data-track-index={idx}
+            class="music-track-row flex w-full items-center gap-2.5 rounded-2xl px-3 py-2 text-left text-xs transition-colors hover:bg-surface-container-highest"
+          >
+            <span class="font-mono text-[10px] font-bold text-on-surface-variant">{String(idx + 1).padStart(2, '0')}</span>
+            <span class="min-w-0 flex-1 truncate font-semibold text-on-surface">{track.title}</span>
+            <span class="shrink-0 text-[11px] text-on-surface-variant">{track.artist}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+
+    <!-- M3 Expressive Floating Music Dock FAB (exact pixel radii 16px ↔ 24px, silky zero-snap transition) -->
+    <button
+      id="music-pill-toggle"
+      type="button"
+      class="md3-ripple group flex h-12 items-center gap-0 overflow-hidden rounded-[16px] border border-outline-variant/55 bg-surface-container-high p-1.5 text-on-surface shadow-lg transition-[border-radius,gap,padding,background-color] duration-220 ease-[cubic-bezier(0.2,0,0,1)] hover:gap-2.5 hover:rounded-[24px] hover:pl-3.5 hover:pr-2 hover:bg-surface-container-highest"
+      aria-label="音乐播放器"
+      title="展开 / 收起音乐播放器"
+    >
+      <span
+        class="max-w-0 truncate text-xs font-bold opacity-0 transition-all duration-300 group-hover:max-w-[140px] group-hover:opacity-100"
+        id="music-pill-label"
+      >
+        {musicConfig.tracks[0].title}
+      </span>
+      <span
+        id="music-pill-badge"
+        class="relative flex h-9 w-9 shrink-0 items-center justify-center"
+      >
+        <ExpressiveShape
+          variant="cookie-9"
+          size={36}
+          class="music-fab-shape text-primary-container transition-transform duration-300"
+        />
+        <Icon name="music_note" size={17} class="absolute text-on-primary-container" />
+      </span>
+    </button>
+  </div>
+)}
+
+<script>
+  interface Track {
+    id: string;
+    title: string;
+    artist: string;
+    album: string;
+    duration: number;
+    cover: string;
+    src?: string;
+    synthPreset?: 'lofi' | 'starlight' | 'rainy' | 'aurora';
+  }
+
+  class AmbientSynthEngine {
+    private ctx: AudioContext | null = null;
+    private masterGain: GainNode | null = null;
+    private timer: number | null = null;
+    private step = 0;
+    private volume = 0.45;
+    private muted = false;
+
+    private chords: Record<string, number[][]> = {
+      lofi: [
+        [261.63, 329.63, 392.0, 493.88],
+        [220.0, 261.63, 329.63, 392.0],
+        [174.61, 220.0, 261.63, 329.63],
+        [196.0, 246.94, 293.66, 392.0],
+      ],
+      starlight: [
+        [293.66, 369.99, 440.0, 554.37],
+        [246.94, 293.66, 369.99, 440.0],
+        [196.0, 246.94, 293.66, 369.99],
+        [220.0, 277.18, 329.63, 440.0],
+      ],
+      rainy: [
+        [246.94, 293.66, 369.99, 493.88],
+        [220.0, 261.63, 329.63, 440.0],
+        [196.0, 246.94, 293.66, 392.0],
+        [164.81, 196.0, 246.94, 329.63],
+      ],
+      aurora: [
+        [261.63, 311.13, 392.0, 466.16],
+        [233.08, 293.66, 349.23, 466.16],
+        [207.65, 261.63, 311.13, 392.0],
+        [196.0, 246.94, 293.66, 392.0],
+      ],
+    };
+
+    private ensureContext() {
+      if (!this.ctx) {
+        const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        this.ctx = new AudioCtx();
+        this.masterGain = this.ctx.createGain();
+        this.masterGain.gain.value = this.muted ? 0 : this.volume * 0.25;
+        this.masterGain.connect(this.ctx.destination);
+      }
+      if (this.ctx.state === 'suspended') {
+        this.ctx.resume();
+      }
+    }
+
+    start(preset: string = 'lofi') {
+      this.stop();
+      this.ensureContext();
+      const seq = this.chords[preset] || this.chords.lofi;
+
+      const triggerChord = () => {
+        if (!this.ctx || !this.masterGain) return;
+        const notes = seq[this.step % seq.length];
+        this.step++;
+        const now = this.ctx.currentTime;
+
+        notes.forEach((freq, i) => {
+          if (!this.ctx || !this.masterGain) return;
+          const osc = this.ctx.createOscillator();
+          const filter = this.ctx.createBiquadFilter();
+          const env = this.ctx.createGain();
+
+          osc.type = i === 0 ? 'triangle' : 'sine';
+          osc.frequency.setValueAtTime(freq, now + i * 0.06);
+
+          filter.type = 'lowpass';
+          filter.frequency.setValueAtTime(1100, now);
+
+          env.gain.setValueAtTime(0.0001, now + i * 0.06);
+          env.gain.exponentialRampToValueAtTime(0.22 / notes.length, now + i * 0.06 + 0.35);
+          env.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.06 + 2.75);
+
+          osc.connect(filter);
+          filter.connect(env);
+          env.connect(this.masterGain);
+
+          osc.start(now + i * 0.06);
+          osc.stop(now + i * 0.06 + 2.85);
+        });
+      };
+
+      triggerChord();
+      this.timer = window.setInterval(triggerChord, 2600);
+    }
+
+    stop() {
+      if (this.timer !== null) {
+        window.clearInterval(this.timer);
+        this.timer = null;
+      }
+    }
+
+    setMuted(muted: boolean) {
+      this.muted = muted;
+      if (this.masterGain && this.ctx) {
+        this.masterGain.gain.setTargetAtTime(muted ? 0 : this.volume * 0.25, this.ctx.currentTime, 0.08);
+      }
+    }
+
+    setVolume(vol: number) {
+      this.volume = vol;
+      if (this.masterGain && this.ctx && !this.muted) {
+        this.masterGain.gain.setTargetAtTime(vol * 0.25, this.ctx.currentTime, 0.08);
+      }
+    }
+  }
+
+  function formatSec(sec: number): string {
+    const s = Math.max(0, Math.floor(sec));
+    const m = Math.floor(s / 60);
+    const r = s % 60;
+    return `${m}:${String(r).padStart(2, '0')}`;
+  }
+
+  function initMusicPlayer() {
+    const root = document.getElementById('lumina-music-root');
+    if (!root || root.dataset.bound === 'true') return;
+    root.dataset.bound = 'true';
+
+    const tracks: Track[] = JSON.parse(root.dataset.tracks || '[]');
+    if (tracks.length === 0) return;
+
+    const card = document.getElementById('music-card');
+    const pillToggle = document.getElementById('music-pill-toggle');
+    const collapseBtn = document.getElementById('music-collapse-btn');
+    const playBtn = document.getElementById('music-play-btn');
+    const prevBtn = document.getElementById('music-prev-btn');
+    const nextBtn = document.getElementById('music-next-btn');
+    const muteBtn = document.getElementById('music-mute-btn');
+    const coverEl = document.getElementById('music-cover') as HTMLImageElement | null;
+    const titleEl = document.getElementById('music-title');
+    const artistEl = document.getElementById('music-artist');
+    const pillLabel = document.getElementById('music-pill-label');
+    const playingDot = document.getElementById('music-playing-dot');
+    const fabShape = root.querySelector('.music-fab-shape');
+    const curEl = document.getElementById('music-time-cur');
+    const durEl = document.getElementById('music-time-dur');
+    const barEl = document.getElementById('music-progress-bar');
+    const trackBar = document.getElementById('music-progress-track');
+    const rows = Array.from(root.querySelectorAll<HTMLElement>('.music-track-row'));
+
+    const audio = new Audio();
+    audio.volume = Number(root.dataset.volume || 0.45);
+    const synth = new AmbientSynthEngine();
+    synth.setVolume(audio.volume);
+
+    let currentIdx = 0;
+    let isPlaying = false;
+    let isMuted = false;
+    let elapsed = 0;
+    let tickTimer: number | null = null;
+
+    const updateUI = () => {
+      const t = tracks[currentIdx];
+      if (coverEl) {
+        coverEl.src = t.cover;
+        coverEl.alt = t.title;
+      }
+      if (titleEl) titleEl.textContent = t.title;
+      if (artistEl) artistEl.textContent = `${t.artist} · ${t.album}`;
+      if (pillLabel) pillLabel.textContent = isPlaying ? `▶ ${t.title}` : t.title;
+      if (durEl) durEl.textContent = formatSec(t.duration);
+      if (curEl) curEl.textContent = formatSec(elapsed);
+      if (barEl) barEl.style.width = `${Math.min(100, (elapsed / Math.max(1, t.duration)) * 100)}%`;
+
+      playBtn?.querySelector('.icon-play')?.classList.toggle('hidden', isPlaying);
+      playBtn?.querySelector('.icon-pause')?.classList.toggle('hidden', !isPlaying);
+      playingDot?.classList.toggle('hidden', !isPlaying);
+      fabShape?.classList.toggle('m3e-spin-expressive', isPlaying);
+
+      muteBtn?.querySelector('.vol-on')?.classList.toggle('hidden', isMuted);
+      muteBtn?.querySelector('.vol-off')?.classList.toggle('hidden', !isMuted);
+
+      rows.forEach((row, i) => {
+        row.classList.toggle('bg-secondary-container', i === currentIdx);
+        row.classList.toggle('text-on-secondary-container', i === currentIdx);
+      });
+    };
+
+    const stopPlayback = () => {
+      isPlaying = false;
+      audio.pause();
+      synth.stop();
+      if (tickTimer !== null) {
+        window.clearInterval(tickTimer);
+        tickTimer = null;
+      }
+      updateUI();
+    };
+
+    const startPlayback = () => {
+      const t = tracks[currentIdx];
+      isPlaying = true;
+      if (t.src) {
+        synth.stop();
+        if (audio.src !== new URL(t.src, window.location.origin).href) {
+          audio.src = t.src;
+        }
+        audio.currentTime = elapsed;
+        audio.play().catch(() => {});
+      } else {
+        audio.pause();
+        synth.start(t.synthPreset || 'lofi');
+      }
+
+      if (tickTimer !== null) window.clearInterval(tickTimer);
+      tickTimer = window.setInterval(() => {
+        const track = tracks[currentIdx];
+        if (track.src && !audio.paused) {
+          elapsed = audio.currentTime;
+        } else {
+          elapsed += 1;
+        }
+        if (elapsed >= track.duration) {
+          currentIdx = (currentIdx + 1) % tracks.length;
+          elapsed = 0;
+          startPlayback();
+          return;
+        }
+        updateUI();
+      }, 1000);
+      updateUI();
+    };
+
+    const selectTrack = (idx: number, autoPlay = true) => {
+      currentIdx = (idx + tracks.length) % tracks.length;
+      elapsed = 0;
+      if (autoPlay || isPlaying) {
+        startPlayback();
+      } else {
+        updateUI();
+      }
+    };
+
+    pillToggle?.addEventListener('click', () => card?.classList.toggle('hidden'));
+    collapseBtn?.addEventListener('click', () => card?.classList.add('hidden'));
+    playBtn?.addEventListener('click', () => (isPlaying ? stopPlayback() : startPlayback()));
+    prevBtn?.addEventListener('click', () => selectTrack(currentIdx - 1, true));
+    nextBtn?.addEventListener('click', () => selectTrack(currentIdx + 1, true));
+    muteBtn?.addEventListener('click', () => {
+      isMuted = !isMuted;
+      audio.muted = isMuted;
+      synth.setMuted(isMuted);
+      updateUI();
+    });
+
+    trackBar?.addEventListener('click', (e) => {
+      const rect = trackBar.getBoundingClientRect();
+      const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+      elapsed = ratio * tracks[currentIdx].duration;
+      if (tracks[currentIdx].src) {
+        audio.currentTime = elapsed;
+      }
+      updateUI();
+    });
+
+    rows.forEach((row) => {
+      row.addEventListener('click', () => {
+        const idx = Number(row.dataset.trackIndex || 0);
+        selectTrack(idx, true);
+      });
+    });
+
+    updateUI();
+  }
+
+  document.addEventListener('astro:page-load', initMusicPlayer);
+</script>
