@@ -14,7 +14,7 @@ const initialHeaderImg = (profileConfig.headerImage || '').trim();
 const initialHeaderPosY = profileConfig.headerPosY ?? 50;
 ---
 
-<section class="md3-card-elevated group/profile overflow-hidden p-5">
+<section class="md3-card-elevated overflow-hidden p-5">
   <!-- Expressive 2025 Replaceable Header Band (tonal gradient or custom image) -->
   <div class="relative -mx-5 -mt-5 mb-12 h-24 overflow-visible">
     <div class="absolute inset-0 overflow-hidden bg-gradient-to-br from-primary-container via-secondary-container to-tertiary-container">
@@ -52,18 +52,6 @@ const initialHeaderPosY = profileConfig.headerPosY ?? 50;
         />
       </span>
     </div>
-
-    <!-- Subtle M3 Expressive Quick-Change Profile Banner Button -->
-    <button
-      id="profile-bg-quick-btn"
-      type="button"
-      title="更换个人信息栏背景"
-      aria-label="更换个人信息栏背景"
-      class="absolute right-2.5 top-2.5 z-10 inline-flex h-7 items-center gap-1 rounded-full bg-surface-container-high/80 px-2.5 text-[11px] font-bold text-on-surface opacity-0 shadow-xs backdrop-blur-md transition-all duration-200 hover:bg-surface-container-highest focus-visible:opacity-100 group-hover/profile:opacity-100 cursor-pointer"
-    >
-      <Icon name="photo_library" size={13} class="text-primary" />
-      <span>更换背景</span>
-    </button>
 
     <!-- Signature M3 Expressive Cookie-9 Organic Avatar Frame -->
     <div class="absolute -bottom-10 left-5 z-10">
@@ -176,15 +164,3 @@ const initialHeaderPosY = profileConfig.headerPosY ?? 50;
     </div>
   </div>
 </section>
-
-<script>
-  function setupProfileBgQuickBtn() {
-    const btn = document.getElementById('profile-bg-quick-btn');
-    if (!btn || btn.dataset.bound === 'true') return;
-    btn.dataset.bound = 'true';
-    btn.addEventListener('click', () => {
-      window.dispatchEvent(new CustomEvent('lumina:open-settings', { detail: { section: 'profile-bg' } }));
-    });
-  }
-  document.addEventListener('astro:page-load', setupProfileBgQuickBtn);
-</script>
