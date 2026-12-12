@@ -15,7 +15,9 @@ export default defineConfig({
   },
   integrations: [
     mdx(),
-    sitemap(),
+    sitemap({
+      filter: (page) => !page.endsWith('/admin/') && !page.endsWith('/admin'),
+    }),
   ],
   markdown: {
     remarkPlugins: [remarkMath],

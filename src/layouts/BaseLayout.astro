@@ -14,6 +14,7 @@ interface Props {
   description?: string;
   image?: string;
   article?: boolean;
+  noindex?: boolean;
 }
 
 const {
@@ -21,6 +22,7 @@ const {
   description = siteConfig.description,
   image = wallpaperConfig.bannerImage,
   article = false,
+  noindex = false,
 } = Astro.props;
 
 const fullTitle = title ? `${title} · ${siteConfig.title}` : `${siteConfig.title} — ${siteConfig.subtitle}`;
@@ -49,6 +51,7 @@ const ogImage = new URL(image, siteConfig.url);
     <meta name="description" content={description} />
     <meta name="author" content={siteConfig.author} />
     <meta name="generator" content={Astro.generator} />
+    {noindex && <meta name="robots" content="noindex, nofollow" />}
 
     <!-- Open Graph -->
     <meta property="og:type" content={article ? 'article' : 'website'} />
@@ -166,7 +169,7 @@ const ogImage = new URL(image, siteConfig.url);
 
     <Navbar />
 
-    <main class="flex-1" data-pagefind-body>
+    <main class="flex-1" data-pagefind-body={noindex ? undefined : ''}>
       <slot />
     </main>
 

@@ -1,0 +1,1306 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import Icon from '../components/Icon.astro';
+import ExpressiveShape from '../components/ExpressiveShape.astro';
+---
+
+<BaseLayout
+  title="创作后台"
+  description="Sonetto_Library 私密文章与动态发布台"
+  noindex={true}
+>
+  <div class="mx-auto max-w-4xl px-4 py-8 sm:px-6">
+    <!-- Loading State -->
+    <section id="admin-loading-view" class="md3-card-elevated mx-auto max-w-md p-8 text-center">
+      <div class="mx-auto mb-3 flex h-14 w-14 items-center justify-center">
+        <ExpressiveShape variant="flower-12" size={48} class="m3e-spin-expressive text-primary-container" />
+      </div>
+      <p class="text-sm font-semibold text-on-surface-variant">正在验证创作后台会话...</p>
+    </section>
+
+    <!-- Login View -->
+    <section id="admin-login-view" class="md3-card-elevated mx-auto hidden max-w-md p-7 sm:p-9">
+      <div class="mb-6 text-center">
+        <div class="relative mx-auto mb-3 flex h-16 w-16 items-center justify-center">
+          <ExpressiveShape variant="cookie-9" size={64} class="text-primary-container" />
+          <Icon name="lock" size={26} class="absolute text-on-primary-container" />
+        </div>
+        <h1 class="text-2xl font-extrabold tracking-tight text-on-surface">Sonetto_Library 创作后台</h1>
+        <p class="mt-1 text-xs text-on-surface-variant">快速发布动态、文章与配图至 GitHub 并自动部署</p>
+      </div>
+
+      <!-- Missing Secrets Notice (shown if Cloudflare Secrets not yet configured) -->
+      <div
+        id="admin-unconfigured-alert"
+        class="mb-5 hidden rounded-2xl border border-error/35 bg-error-container/60 p-4 text-xs leading-relaxed text-on-error-container"
+      >
+        <div class="mb-1 flex items-center gap-1.5 font-extrabold">
+          <Icon name="warning" size={16} />
+          <span>尚未配置 Cloudflare Secrets</span>
+        </div>
+        <p id="admin-unconfigured-msg"></p>
+      </div>
+
+      <form id="admin-login-form" class="space-y-4">
+        <div>
+          <label for="admin-password-input" class="mb-1.5 block text-xs font-bold text-on-surface-variant">
+            管理密码
+          </label>
+          <input
+            id="admin-password-input"
+            type="password"
+            autocomplete="current-password"
+            required
+            placeholder="输入在 Cloudflare 设置的 ADMIN_PASSWORD"
+            class="admin-input w-full"
+          />
+        </div>
+
+        <p id="admin-login-error" class="hidden text-xs font-semibold text-error"></p>
+
+        <button
+          id="admin-login-submit"
+          type="submit"
+          class="md3-btn md3-btn-filled md3-ripple w-full justify-center py-3 text-sm"
+        >
+          <Icon name="lock_open" size={18} />
+          <span>登录创作后台</span>
+        </button>
+      </form>
+    </section>
+
+    <!-- Authenticated Studio Workspace -->
+    <section id="admin-studio-view" class="hidden space-y-5">
+      <!-- Top Studio Header -->
+      <header class="md3-card-filled flex flex-wrap items-center justify-between gap-4 p-5 sm:p-6">
+        <div class="flex items-center gap-3.5">
+          <div class="relative flex h-12 w-12 shrink-0 items-center justify-center">
+            <ExpressiveShape variant="cookie-9" size={48} class="text-primary-container" />
+            <Icon name="edit" size={21} class="absolute text-on-primary-container" />
+          </div>
+          <div>
+            <h1 class="text-xl font-extrabold tracking-tight text-on-surface sm:text-2xl">创作后台</h1>
+            <p id="admin-repo-badge" class="mt-0.5 font-mono text-[11px] text-on-surface-variant">
+              oupawa/Material-Design-website · main
+            </p>
+          </div>
+        </div>
+
+        <button
+          id="admin-logout-btn"
+          type="button"
+          class="md3-btn md3-btn-tonal md3-ripple text-xs"
+        >
+          <Icon name="logout" size={16} />
+          <span>退出登录</span>
+        </button>
+      </header>
+
+      <!-- M3 Segmented Mode Switcher -->
+      <div class="flex justify-center sm:justify-start">
+        <div class="md3-segmented" id="admin-tabs">
+          <button type="button" data-admin-tab="moment" class="active">
+            <Icon name="bolt" size={16} />
+            <span>发动态</span>
+          </button>
+          <button type="button" data-admin-tab="post">
+            <Icon name="article" size={16} />
+            <span>写文章</span>
+          </button>
+          <button type="button" data-admin-tab="manage">
+            <Icon name="inventory" size={16} />
+            <span>内容管理</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Status / Result Banner -->
+      <div
+        id="admin-banner"
+        class="hidden items-start justify-between gap-3 rounded-2xl border px-4 py-3.5 text-xs leading-relaxed"
+        role="status"
+      >
+        <div id="admin-banner-body" class="min-w-0 flex-1 space-y-1"></div>
+        <button id="admin-banner-close" type="button" class="md3-icon-btn h-7 w-7 shrink-0" aria-label="关闭提示">
+          <Icon name="close" size={16} />
+        </button>
+      </div>
+
+      <!-- =================================================================
+           PANEL 1: Quick Moment Composer (发动态)
+           ================================================================= -->
+      <div id="panel-moment" data-admin-panel="moment" class="md3-card-elevated p-5 sm:p-7">
+        <div
+          id="moment-edit-bar"
+          class="mb-4 hidden items-center justify-between gap-2 rounded-2xl bg-secondary-container px-4 py-2.5 text-xs font-bold text-on-secondary-container"
+        >
+          <span id="moment-edit-label">正在编辑动态</span>
+          <button id="moment-cancel-edit" type="button" class="underline hover:opacity-80 cursor-pointer">
+            取消编辑，改为新建
+          </button>
+        </div>
+
+        <form id="moment-form" class="space-y-4">
+          <div>
+            <div class="mb-1.5 flex items-center justify-between">
+              <label for="moment-body" class="text-xs font-bold text-on-surface-variant">
+                动态内容（支持 Markdown）
+              </label>
+              <span id="moment-char-count" class="m3e-tabular font-mono text-[11px] text-on-surface-variant">0 字</span>
+            </div>
+            <textarea
+              id="moment-body"
+              rows="5"
+              required
+              placeholder="记录此刻的想法、见闻或碎碎念..."
+              class="admin-input w-full resize-y leading-relaxed"
+            ></textarea>
+          </div>
+
+          <!-- Quick Mood Chips -->
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span class="mr-1 text-[11px] font-bold text-on-surface-variant">快捷心情：</span>
+            {['☕ 惬意', '✨ 灵感', '🎵 听歌', '🌙 深夜', '📷 随拍', '🎮 摸鱼'].map((mood) => (
+              <button
+                type="button"
+                data-quick-mood={mood}
+                class="md3-chip h-7 px-2.5 text-[11px]"
+              >
+                {mood}
+              </button>
+            ))}
+          </div>
+
+          <div class="grid gap-3 sm:grid-cols-3">
+            <div>
+              <label for="moment-mood" class="mb-1 block text-xs font-bold text-on-surface-variant">心情（可选）</label>
+              <input id="moment-mood" type="text" placeholder="如：☕ 惬意" class="admin-input w-full" />
+            </div>
+            <div>
+              <label for="moment-location" class="mb-1 block text-xs font-bold text-on-surface-variant">地点（可选）</label>
+              <input id="moment-location" type="text" placeholder="如：Changsha" class="admin-input w-full" />
+            </div>
+            <div>
+              <label for="moment-tags" class="mb-1 block text-xs font-bold text-on-surface-variant">标签（逗号分隔）</label>
+              <input id="moment-tags" type="text" placeholder="如：日常, 随想" class="admin-input w-full" />
+            </div>
+          </div>
+
+          <!-- Moment Image Uploader -->
+          <div class="rounded-2xl border border-outline-variant/60 bg-surface-container p-3.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="text-xs font-bold text-on-surface-variant">动态配图（可选，单张 ≤ 5MB）</span>
+              <label class="md3-btn md3-btn-tonal md3-ripple cursor-pointer px-3 py-1.5 text-xs">
+                <Icon name="upload" size={15} />
+                <span>上传配图</span>
+                <input
+                  id="moment-image-input"
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/gif,image/avif"
+                  multiple
+                  class="hidden"
+                />
+              </label>
+            </div>
+            <div id="moment-images-preview" class="mt-3 hidden grid-cols-2 gap-2.5 sm:grid-cols-4"></div>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <label class="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-on-surface">
+              <input id="moment-pinned" type="checkbox" class="h-4 w-4 accent-primary" />
+              <span>置顶该动态</span>
+            </label>
+
+            <button
+              id="moment-submit-btn"
+              type="submit"
+              class="md3-btn md3-btn-filled md3-ripple px-6 py-2.5 text-sm"
+            >
+              <Icon name="send" size={17} />
+              <span id="moment-submit-text">立即发布动态</span>
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <!-- =================================================================
+           PANEL 2: Post Composer (写文章)
+           ================================================================= -->
+      <div id="panel-post" data-admin-panel="post" class="md3-card-elevated hidden p-5 sm:p-7">
+        <div
+          id="post-edit-bar"
+          class="mb-4 hidden items-center justify-between gap-2 rounded-2xl bg-secondary-container px-4 py-2.5 text-xs font-bold text-on-secondary-container"
+        >
+          <span id="post-edit-label">正在编辑文章</span>
+          <button id="post-cancel-edit" type="button" class="underline hover:opacity-80 cursor-pointer">
+            取消编辑，改为新建
+          </button>
+        </div>
+
+        <form id="post-form" class="space-y-4">
+          <div class="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label for="post-title" class="mb-1 block text-xs font-bold text-on-surface-variant">文章标题 *</label>
+              <input id="post-title" type="text" required placeholder="输入文章标题" class="admin-input w-full" />
+            </div>
+            <div>
+              <label for="post-slug" class="mb-1 block text-xs font-bold text-on-surface-variant">
+                自定义链接名 Slug（可选）
+              </label>
+              <input
+                id="post-slug"
+                type="text"
+                placeholder="英文短横线，留空自动按日期生成"
+                class="admin-input w-full font-mono text-xs"
+              />
+            </div>
+          </div>
+
+          <div class="grid gap-3 sm:grid-cols-3">
+            <div>
+              <label for="post-category" class="mb-1 block text-xs font-bold text-on-surface-variant">分类</label>
+              <input id="post-category" type="text" value="随笔" placeholder="随笔" class="admin-input w-full" />
+            </div>
+            <div class="sm:col-span-2">
+              <label for="post-tags" class="mb-1 block text-xs font-bold text-on-surface-variant">标签（逗号分隔）</label>
+              <input id="post-tags" type="text" placeholder="如：笔记, Material 3, 生活" class="admin-input w-full" />
+            </div>
+          </div>
+
+          <div>
+            <label for="post-description" class="mb-1 block text-xs font-bold text-on-surface-variant">
+              简介 / 摘要（留空将自动从正文提取）
+            </label>
+            <input id="post-description" type="text" placeholder="一句话概括文章内容..." class="admin-input w-full" />
+          </div>
+
+          <!-- Cover Image Row -->
+          <div>
+            <label for="post-cover" class="mb-1 block text-xs font-bold text-on-surface-variant">封面图（可选）</label>
+            <div class="flex gap-2">
+              <input
+                id="post-cover"
+                type="text"
+                placeholder="/images/uploads/... 或 https://..."
+                class="admin-input min-w-0 flex-1 font-mono text-xs"
+              />
+              <label class="md3-btn md3-btn-tonal md3-ripple shrink-0 cursor-pointer px-3.5 text-xs">
+                <Icon name="upload" size={15} />
+                <span>上传封面</span>
+                <input
+                  id="post-cover-upload"
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/gif,image/avif"
+                  class="hidden"
+                />
+              </label>
+            </div>
+          </div>
+
+          <!-- Markdown Editor & Live Preview -->
+          <div>
+            <div class="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap items-center gap-1">
+                <button type="button" data-md-insert="## " class="admin-tool-btn">H2</button>
+                <button type="button" data-md-wrap="**" class="admin-tool-btn font-extrabold">B</button>
+                <button type="button" data-md-wrap="`" class="admin-tool-btn font-mono">Code</button>
+                <button type="button" data-md-insert="\n```\n代码内容\n```\n" class="admin-tool-btn font-mono">代码块</button>
+                <button type="button" data-md-insert="> " class="admin-tool-btn">引用</button>
+                <label class="admin-tool-btn inline-flex cursor-pointer items-center gap-1">
+                  <Icon name="photo_library" size={13} />
+                  <span>插图</span>
+                  <input
+                    id="post-inline-image-upload"
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp,image/gif,image/avif"
+                    class="hidden"
+                  />
+                </label>
+              </div>
+              <div class="inline-flex rounded-xl bg-surface-container p-0.5 text-[11px] font-bold">
+                <button
+                  type="button"
+                  id="post-mode-edit"
+                  class="rounded-lg bg-primary px-2.5 py-1 text-on-primary cursor-pointer"
+                >
+                  编辑
+                </button>
+                <button
+                  type="button"
+                  id="post-mode-preview"
+                  class="rounded-lg px-2.5 py-1 text-on-surface-variant cursor-pointer"
+                >
+                  预览
+                </button>
+              </div>
+            </div>
+
+            <textarea
+              id="post-body"
+              rows="12"
+              required
+              placeholder="使用 Markdown 撰写正文..."
+              class="admin-input w-full resize-y font-mono text-xs leading-relaxed sm:text-sm"
+            ></textarea>
+            <div
+              id="post-preview-pane"
+              class="md3-prose hidden min-h-[16rem] rounded-2xl border border-outline-variant/60 bg-surface-container p-5 text-sm"
+            ></div>
+          </div>
+
+          <!-- Switches & Encryption -->
+          <div class="flex flex-wrap items-center gap-5 pt-1">
+            <label class="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-on-surface">
+              <input id="post-pinned" type="checkbox" class="h-4 w-4 accent-primary" />
+              <span>置顶文章</span>
+            </label>
+            <label class="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-on-surface">
+              <input id="post-draft" type="checkbox" class="h-4 w-4 accent-primary" />
+              <span>保存为草稿（不公开显示）</span>
+            </label>
+            <label class="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-on-surface">
+              <input id="post-encrypted" type="checkbox" class="h-4 w-4 accent-primary" />
+              <span>AES 密码加密</span>
+            </label>
+          </div>
+
+          <div id="post-encrypt-fields" class="hidden grid gap-3 rounded-2xl bg-surface-container p-4 sm:grid-cols-2">
+            <div>
+              <label for="post-password" class="mb-1 block text-xs font-bold text-on-surface-variant">访问密码 *</label>
+              <input id="post-password" type="text" placeholder="输入文章解锁密码" class="admin-input w-full" />
+            </div>
+            <div>
+              <label for="post-password-hint" class="mb-1 block text-xs font-bold text-on-surface-variant">密码提示（可选）</label>
+              <input id="post-password-hint" type="text" placeholder="如：我的昵称" class="admin-input w-full" />
+            </div>
+          </div>
+
+          <div class="flex justify-end pt-2">
+            <button
+              id="post-submit-btn"
+              type="submit"
+              class="md3-btn md3-btn-filled md3-ripple px-6 py-2.5 text-sm"
+            >
+              <Icon name="send" size={17} />
+              <span id="post-submit-text">发布文章</span>
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <!-- =================================================================
+           PANEL 3: Content Manager (编辑 / 删除已有文章与动态)
+           ================================================================= -->
+      <div id="panel-manage" data-admin-panel="manage" class="md3-card-elevated hidden p-5 sm:p-7">
+        <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div class="inline-flex gap-1.5">
+            <button type="button" data-manage-type="posts" class="md3-chip active h-8 text-xs">文章列表</button>
+            <button type="button" data-manage-type="moments" class="md3-chip h-8 text-xs">动态列表</button>
+          </div>
+          <button id="manage-refresh-btn" type="button" class="md3-btn md3-btn-tonal px-3 py-1.5 text-xs">
+            <Icon name="restart_alt" size={15} />
+            <span>刷新</span>
+          </button>
+        </div>
+
+        <div id="manage-list" class="space-y-2">
+          <p class="py-8 text-center text-xs text-on-surface-variant">点击切换即可加载仓库中的内容列表</p>
+        </div>
+      </div>
+    </section>
+  </div>
+</BaseLayout>
+
+<style>
+  .admin-input {
+    border-radius: 16px;
+    border: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 85%, transparent);
+    background-color: var(--md-sys-color-surface-container);
+    padding: 0.65rem 0.9rem;
+    font-size: 0.875rem;
+    color: var(--md-sys-color-on-surface);
+    transition: border-color 180ms var(--md-sys-motion-emphasized),
+                background-color 180ms var(--md-sys-motion-emphasized);
+  }
+  .admin-input::placeholder {
+    color: var(--md-sys-color-on-surface-variant);
+    opacity: 0.72;
+  }
+  .admin-input:focus {
+    outline: none;
+    border-color: var(--md-sys-color-primary);
+    background-color: var(--md-sys-color-surface-container-lowest);
+  }
+  .admin-tool-btn {
+    border-radius: 10px;
+    background-color: var(--md-sys-color-surface-container);
+    padding: 0.25rem 0.6rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--md-sys-color-on-surface-variant);
+    cursor: pointer;
+    transition: background-color 160ms var(--md-sys-motion-emphasized),
+                color 160ms var(--md-sys-motion-emphasized);
+  }
+  .admin-tool-btn:hover {
+    background-color: var(--md-sys-color-surface-container-highest);
+    color: var(--md-sys-color-on-surface);
+  }
+</style>
+
+<script>
+  const MOMENT_DRAFT_KEY = 'sonetto_admin_moment_draft_v1';
+  const POST_DRAFT_KEY = 'sonetto_admin_post_draft_v1';
+
+  interface ContentItem {
+    name: string;
+    slug: string;
+    path: string;
+    sha: string;
+    size: number;
+    htmlUrl: string;
+  }
+
+  interface UploadedImageItem {
+    url: string;
+    previewUrl: string;
+  }
+
+  function escapeHtml(str: string): string {
+    return str
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function unquoteYaml(val: string): string {
+    const t = val.trim();
+    if ((t.startsWith('"') && t.endsWith('"')) || (t.startsWith("'") && t.endsWith("'"))) {
+      try {
+        if (t.startsWith('"')) return JSON.parse(t);
+      } catch {}
+      return t.slice(1, -1).replace(/''/g, "'");
+    }
+    return t;
+  }
+
+  function parseFrontmatter(raw: string): { meta: Record<string, any>; body: string } {
+    const match = raw.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/);
+    if (!match) return { meta: {}, body: raw.trim() };
+
+    const meta: Record<string, any> = {};
+    let currentListKey: string | null = null;
+
+    for (const line of match[1].split(/\r?\n/)) {
+      const listItem = line.match(/^\s*-\s+(.*)$/);
+      if (listItem && currentListKey) {
+        if (!Array.isArray(meta[currentListKey])) meta[currentListKey] = [];
+        meta[currentListKey].push(unquoteYaml(listItem[1]));
+        continue;
+      }
+      currentListKey = null;
+
+      const kv = line.match(/^([A-Za-z0-9_]+)\s*:\s*(.*)$/);
+      if (!kv) continue;
+      const key = kv[1];
+      const rawVal = kv[2].trim();
+      if (rawVal === '') {
+        meta[key] = [];
+        currentListKey = key;
+      } else if (rawVal === 'true') {
+        meta[key] = true;
+      } else if (rawVal === 'false') {
+        meta[key] = false;
+      } else if (rawVal.startsWith('[') && rawVal.endsWith(']')) {
+        const inner = rawVal.slice(1, -1).trim();
+        meta[key] = inner
+          ? inner.split(',').map((s) => unquoteYaml(s)).filter(Boolean)
+          : [];
+      } else {
+        meta[key] = unquoteYaml(rawVal);
+      }
+    }
+
+    return { meta, body: match[2].trim() };
+  }
+
+  /** Lightweight safe Markdown preview for the post editor */
+  function renderPreviewMarkdown(md: string): string {
+    if (!md.trim()) return '<p class="text-on-surface-variant">暂无正文内容</p>';
+
+    const codeBlocks: string[] = [];
+    let text = md.replace(/```([a-zA-Z0-9_-]*)\r?\n([\s\S]*?)```/g, (_m, _lang, code) => {
+      const idx = codeBlocks.length;
+      codeBlocks.push(`<pre class="overflow-x-auto rounded-xl bg-surface-container-highest p-3 font-mono text-xs"><code>${escapeHtml(code.trimEnd())}</code></pre>`);
+      return `\u0000CODEBLOCK_${idx}\u0000`;
+    });
+
+    text = escapeHtml(text);
+    text = text.replace(/!\[([^\]]*)\]\((https?:\/\/[^)\s]+|\/[^)\s]+)\)/g, '<img src="$2" alt="$1" class="my-3 max-h-72 rounded-2xl object-contain" />');
+    text = text.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+|\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer" class="text-primary underline">$1</a>');
+    text = text.replace(/`([^`]+)`/g, '<code class="rounded bg-surface-container-highest px-1.5 py-0.5 font-mono text-xs">$1</code>');
+    text = text.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+    text = text.replace(/\*([^*]+)\*/g, '<em>$1</em>');
+
+    const htmlLines = text.split(/\r?\n/).map((line) => {
+      if (/^\u0000CODEBLOCK_\d+\u0000$/.test(line.trim())) return line.trim();
+      if (line.startsWith('### ')) return `<h3 class="mt-4 mb-1.5 text-base font-extrabold">${line.slice(4)}</h3>`;
+      if (line.startsWith('## ')) return `<h2 class="mt-5 mb-2 text-lg font-extrabold">${line.slice(3)}</h2>`;
+      if (line.startsWith('# ')) return `<h1 class="mt-5 mb-2 text-xl font-extrabold">${line.slice(2)}</h1>`;
+      if (line.startsWith('&gt; ')) return `<blockquote class="my-2 border-l-3 border-primary pl-3 text-on-surface-variant">${line.slice(5)}</blockquote>`;
+      if (/^[-*]\s+/.test(line)) return `<li class="ml-5 list-disc">${line.replace(/^[-*]\s+/, '')}</li>`;
+      if (!line.trim()) return '<div class="h-2"></div>';
+      return `<p class="my-1.5 leading-relaxed">${line}</p>`;
+    });
+
+    let out = htmlLines.join('\n');
+    out = out.replace(/\u0000CODEBLOCK_(\d+)\u0000/g, (_m, idx) => codeBlocks[Number(idx)] || '');
+    return out;
+  }
+
+  function initAdminPage() {
+    const loadingView = document.getElementById('admin-loading-view');
+    const loginView = document.getElementById('admin-login-view');
+    const studioView = document.getElementById('admin-studio-view');
+    if (!loadingView || !loginView || !studioView || studioView.dataset.bound === 'true') return;
+    studioView.dataset.bound = 'true';
+
+    const unconfiguredAlert = document.getElementById('admin-unconfigured-alert');
+    const unconfiguredMsg = document.getElementById('admin-unconfigured-msg');
+    const loginForm = document.getElementById('admin-login-form') as HTMLFormElement | null;
+    const passwordInput = document.getElementById('admin-password-input') as HTMLInputElement | null;
+    const loginError = document.getElementById('admin-login-error');
+    const loginSubmit = document.getElementById('admin-login-submit') as HTMLButtonElement | null;
+    const logoutBtn = document.getElementById('admin-logout-btn');
+    const repoBadge = document.getElementById('admin-repo-badge');
+
+    const banner = document.getElementById('admin-banner');
+    const bannerBody = document.getElementById('admin-banner-body');
+    const bannerClose = document.getElementById('admin-banner-close');
+
+    // Moment form elements
+    const momentForm = document.getElementById('moment-form') as HTMLFormElement | null;
+    const momentBody = document.getElementById('moment-body') as HTMLTextAreaElement | null;
+    const momentCharCount = document.getElementById('moment-char-count');
+    const momentMood = document.getElementById('moment-mood') as HTMLInputElement | null;
+    const momentLocation = document.getElementById('moment-location') as HTMLInputElement | null;
+    const momentTags = document.getElementById('moment-tags') as HTMLInputElement | null;
+    const momentPinned = document.getElementById('moment-pinned') as HTMLInputElement | null;
+    const momentImageInput = document.getElementById('moment-image-input') as HTMLInputElement | null;
+    const momentImagesPreview = document.getElementById('moment-images-preview');
+    const momentSubmitBtn = document.getElementById('moment-submit-btn') as HTMLButtonElement | null;
+    const momentSubmitText = document.getElementById('moment-submit-text');
+    const momentEditBar = document.getElementById('moment-edit-bar');
+    const momentEditLabel = document.getElementById('moment-edit-label');
+    const momentCancelEdit = document.getElementById('moment-cancel-edit');
+
+    // Post form elements
+    const postForm = document.getElementById('post-form') as HTMLFormElement | null;
+    const postTitle = document.getElementById('post-title') as HTMLInputElement | null;
+    const postSlug = document.getElementById('post-slug') as HTMLInputElement | null;
+    const postCategory = document.getElementById('post-category') as HTMLInputElement | null;
+    const postTags = document.getElementById('post-tags') as HTMLInputElement | null;
+    const postDescription = document.getElementById('post-description') as HTMLInputElement | null;
+    const postCover = document.getElementById('post-cover') as HTMLInputElement | null;
+    const postCoverUpload = document.getElementById('post-cover-upload') as HTMLInputElement | null;
+    const postInlineImageUpload = document.getElementById('post-inline-image-upload') as HTMLInputElement | null;
+    const postBody = document.getElementById('post-body') as HTMLTextAreaElement | null;
+    const postPreviewPane = document.getElementById('post-preview-pane');
+    const postModeEdit = document.getElementById('post-mode-edit');
+    const postModePreview = document.getElementById('post-mode-preview');
+    const postPinned = document.getElementById('post-pinned') as HTMLInputElement | null;
+    const postDraft = document.getElementById('post-draft') as HTMLInputElement | null;
+    const postEncrypted = document.getElementById('post-encrypted') as HTMLInputElement | null;
+    const postEncryptFields = document.getElementById('post-encrypt-fields');
+    const postPassword = document.getElementById('post-password') as HTMLInputElement | null;
+    const postPasswordHint = document.getElementById('post-password-hint') as HTMLInputElement | null;
+    const postSubmitBtn = document.getElementById('post-submit-btn') as HTMLButtonElement | null;
+    const postSubmitText = document.getElementById('post-submit-text');
+    const postEditBar = document.getElementById('post-edit-bar');
+    const postEditLabel = document.getElementById('post-edit-label');
+    const postCancelEdit = document.getElementById('post-cancel-edit');
+
+    // Manage elements
+    const manageList = document.getElementById('manage-list');
+    const manageRefreshBtn = document.getElementById('manage-refresh-btn');
+
+    let momentImages: UploadedImageItem[] = [];
+    let editingMoment: { path: string; sha: string; pubDate: string } | null = null;
+    let editingPost: { path: string; sha: string; pubDate: string } | null = null;
+    let activeManageType: 'posts' | 'moments' = 'posts';
+
+    const showBanner = (kind: 'success' | 'error' | 'info', html: string) => {
+      if (!banner || !bannerBody) return;
+      bannerBody.innerHTML = html;
+      banner.classList.remove(
+        'hidden',
+        'border-primary/35',
+        'bg-primary-container/60',
+        'text-on-primary-container',
+        'border-error/35',
+        'bg-error-container/60',
+        'text-on-error-container',
+        'border-outline-variant',
+        'bg-surface-container-high',
+        'text-on-surface'
+      );
+      banner.classList.add('flex');
+      if (kind === 'success') {
+        banner.classList.add('border-primary/35', 'bg-primary-container/60', 'text-on-primary-container');
+      } else if (kind === 'error') {
+        banner.classList.add('border-error/35', 'bg-error-container/60', 'text-on-error-container');
+      } else {
+        banner.classList.add('border-outline-variant', 'bg-surface-container-high', 'text-on-surface');
+      }
+    };
+
+    const hideBanner = () => {
+      banner?.classList.add('hidden');
+      banner?.classList.remove('flex');
+    };
+    bannerClose?.addEventListener('click', hideBanner);
+
+    const switchMainTab = (tabName: 'moment' | 'post' | 'manage') => {
+      document.querySelectorAll<HTMLButtonElement>('#admin-tabs [data-admin-tab]').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.adminTab === tabName);
+      });
+      document.querySelectorAll<HTMLElement>('[data-admin-panel]').forEach((panel) => {
+        panel.classList.toggle('hidden', panel.dataset.adminPanel !== tabName);
+      });
+      if (tabName === 'manage') {
+        loadManageList(activeManageType);
+      }
+    };
+
+    document.querySelectorAll<HTMLButtonElement>('#admin-tabs [data-admin-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const target = (btn.dataset.adminTab || 'moment') as 'moment' | 'post' | 'manage';
+        switchMainTab(target);
+      });
+    });
+
+    /* ---------- Image Upload Helper ---------- */
+    async function uploadImageFile(file: File): Promise<UploadedImageItem> {
+      const form = new FormData();
+      form.append('file', file);
+      const res = await fetch('/api/admin/upload-image', {
+        method: 'POST',
+        body: form,
+      });
+      const data = (await res.json()) as { ok?: boolean; url?: string; error?: string };
+      if (!res.ok || !data.url) {
+        throw new Error(data.error || `上传失败 (${res.status})`);
+      }
+      return {
+        url: data.url,
+        previewUrl: URL.createObjectURL(file),
+      };
+    }
+
+    function renderMomentImages() {
+      if (!momentImagesPreview) return;
+      if (momentImages.length === 0) {
+        momentImagesPreview.innerHTML = '';
+        momentImagesPreview.classList.add('hidden');
+        momentImagesPreview.classList.remove('grid');
+        return;
+      }
+      momentImagesPreview.classList.remove('hidden');
+      momentImagesPreview.classList.add('grid');
+      momentImagesPreview.innerHTML = momentImages
+        .map(
+          (img, idx) => `
+          <div class="group relative overflow-hidden rounded-xl border border-outline-variant/60 bg-surface-container-highest">
+            <img src="${escapeHtml(img.previewUrl)}" alt="配图 ${idx + 1}" class="aspect-[4/3] w-full object-cover" />
+            <button
+              type="button"
+              data-remove-moment-img="${idx}"
+              class="absolute top-1 right-1 flex h-6 w-6 items-center justify-center rounded-full bg-black/65 text-xs font-bold text-white cursor-pointer hover:bg-error"
+              aria-label="移除图片"
+            >
+              ×
+            </button>
+          </div>
+        `
+        )
+        .join('');
+    }
+
+    momentImagesPreview?.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>('[data-remove-moment-img]');
+      if (!btn) return;
+      const idx = Number(btn.dataset.removeMomentImg || -1);
+      if (idx >= 0) {
+        momentImages.splice(idx, 1);
+        renderMomentImages();
+      }
+    });
+
+    momentImageInput?.addEventListener('change', async () => {
+      const files = Array.from(momentImageInput.files || []);
+      if (files.length === 0) return;
+      showBanner('info', `正在上传 ${files.length} 张图片到仓库...`);
+      try {
+        for (const f of files) {
+          const uploaded = await uploadImageFile(f);
+          momentImages.push(uploaded);
+        }
+        renderMomentImages();
+        showBanner('success', `已成功上传 ${files.length} 张配图，发布动态后会自动随站部署生效。`);
+      } catch (err) {
+        showBanner('error', escapeHtml(err instanceof Error ? err.message : '图片上传失败'));
+      } finally {
+        momentImageInput.value = '';
+      }
+    });
+
+    /* ---------- Moment Draft & Controls ---------- */
+    const updateMomentCount = () => {
+      if (momentCharCount && momentBody) {
+        momentCharCount.textContent = `${momentBody.value.trim().length} 字`;
+      }
+    };
+
+    const saveMomentDraft = () => {
+      if (editingMoment) return;
+      try {
+        localStorage.setItem(
+          MOMENT_DRAFT_KEY,
+          JSON.stringify({
+            body: momentBody?.value || '',
+            mood: momentMood?.value || '',
+            location: momentLocation?.value || '',
+            tags: momentTags?.value || '',
+          })
+        );
+      } catch {}
+    };
+
+    const restoreMomentDraft = () => {
+      try {
+        const raw = localStorage.getItem(MOMENT_DRAFT_KEY);
+        if (!raw) return;
+        const d = JSON.parse(raw);
+        if (momentBody && d.body) momentBody.value = d.body;
+        if (momentMood && d.mood) momentMood.value = d.mood;
+        if (momentLocation && d.location) momentLocation.value = d.location;
+        if (momentTags && d.tags) momentTags.value = d.tags;
+        updateMomentCount();
+      } catch {}
+    };
+
+    momentBody?.addEventListener('input', () => {
+      updateMomentCount();
+      saveMomentDraft();
+    });
+    [momentMood, momentLocation, momentTags].forEach((el) => el?.addEventListener('input', saveMomentDraft));
+
+    document.querySelectorAll<HTMLButtonElement>('[data-quick-mood]').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        if (momentMood) {
+          momentMood.value = chip.dataset.quickMood || '';
+          saveMomentDraft();
+        }
+      });
+    });
+
+    const resetMomentEditMode = () => {
+      editingMoment = null;
+      momentEditBar?.classList.add('hidden');
+      momentEditBar?.classList.remove('flex');
+      if (momentSubmitText) momentSubmitText.textContent = '立即发布动态';
+      momentForm?.reset();
+      momentImages = [];
+      renderMomentImages();
+      updateMomentCount();
+    };
+    momentCancelEdit?.addEventListener('click', resetMomentEditMode);
+
+    momentForm?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!momentBody?.value.trim()) return;
+      if (momentSubmitBtn) momentSubmitBtn.disabled = true;
+      if (momentSubmitText) momentSubmitText.textContent = editingMoment ? '正在保存...' : '正在发布...';
+      hideBanner();
+
+      try {
+        const res = await fetch('/api/admin/publish', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            kind: 'moment',
+            existingPath: editingMoment?.path || '',
+            sha: editingMoment?.sha || '',
+            pubDate: editingMoment?.pubDate || '',
+            body: momentBody.value.trim(),
+            mood: momentMood?.value.trim() || '',
+            location: momentLocation?.value.trim() || '',
+            tags: momentTags?.value || '',
+            images: momentImages.map((img) => img.url),
+            pinned: Boolean(momentPinned?.checked),
+          }),
+        });
+        const data = (await res.json()) as { ok?: boolean; path?: string; commitUrl?: string; error?: string };
+        if (!res.ok || !data.ok) {
+          throw new Error(data.error || `发布失败 (${res.status})`);
+        }
+        try {
+          localStorage.removeItem(MOMENT_DRAFT_KEY);
+        } catch {}
+        const wasEdit = Boolean(editingMoment);
+        resetMomentEditMode();
+        const commitLink = data.commitUrl
+          ? ` <a href="${escapeHtml(data.commitUrl)}" target="_blank" rel="noopener noreferrer" class="underline font-bold">查看 GitHub 提交 ↗</a>`
+          : '';
+        showBanner(
+          'success',
+          `<strong>${wasEdit ? '动态已更新' : '动态已发布'}！</strong> 文件：<code class="font-mono">${escapeHtml(data.path || '')}</code>${commitLink}<br/>Cloudflare Workers Builds 正在自动构建，约 30~60 秒后将在 <a href="/moments" class="underline font-bold">/moments</a> 显示。`
+        );
+      } catch (err) {
+        showBanner('error', escapeHtml(err instanceof Error ? err.message : '发布动态失败'));
+      } finally {
+        if (momentSubmitBtn) momentSubmitBtn.disabled = false;
+        if (momentSubmitText) momentSubmitText.textContent = editingMoment ? '保存动态修改' : '立即发布动态';
+      }
+    });
+
+    /* ---------- Post Draft, Toolbar, Preview & Submit ---------- */
+    const savePostDraft = () => {
+      if (editingPost) return;
+      try {
+        localStorage.setItem(
+          POST_DRAFT_KEY,
+          JSON.stringify({
+            title: postTitle?.value || '',
+            slug: postSlug?.value || '',
+            category: postCategory?.value || '随笔',
+            tags: postTags?.value || '',
+            description: postDescription?.value || '',
+            cover: postCover?.value || '',
+            body: postBody?.value || '',
+          })
+        );
+      } catch {}
+    };
+
+    const restorePostDraft = () => {
+      try {
+        const raw = localStorage.getItem(POST_DRAFT_KEY);
+        if (!raw) return;
+        const d = JSON.parse(raw);
+        if (postTitle && d.title) postTitle.value = d.title;
+        if (postSlug && d.slug) postSlug.value = d.slug;
+        if (postCategory && d.category) postCategory.value = d.category;
+        if (postTags && d.tags) postTags.value = d.tags;
+        if (postDescription && d.description) postDescription.value = d.description;
+        if (postCover && d.cover) postCover.value = d.cover;
+        if (postBody && d.body) postBody.value = d.body;
+      } catch {}
+    };
+
+    [postTitle, postSlug, postCategory, postTags, postDescription, postCover, postBody].forEach((el) =>
+      el?.addEventListener('input', savePostDraft)
+    );
+
+    const insertAtCursor = (textarea: HTMLTextAreaElement, snippet: string) => {
+      const start = textarea.selectionStart ?? textarea.value.length;
+      const end = textarea.selectionEnd ?? textarea.value.length;
+      textarea.value = textarea.value.slice(0, start) + snippet + textarea.value.slice(end);
+      const nextPos = start + snippet.length;
+      textarea.focus();
+      textarea.setSelectionRange(nextPos, nextPos);
+      savePostDraft();
+    };
+
+    document.querySelectorAll<HTMLButtonElement>('[data-md-insert]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (!postBody) return;
+        const snippet = (btn.dataset.mdInsert || '').replace(/\\n/g, '\n');
+        insertAtCursor(postBody, snippet);
+      });
+    });
+
+    document.querySelectorAll<HTMLButtonElement>('[data-md-wrap]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (!postBody) return;
+        const wrap = btn.dataset.mdWrap || '**';
+        const start = postBody.selectionStart ?? postBody.value.length;
+        const end = postBody.selectionEnd ?? postBody.value.length;
+        const selected = postBody.value.slice(start, end) || '文字';
+        const snippet = `${wrap}${selected}${wrap}`;
+        postBody.value = postBody.value.slice(0, start) + snippet + postBody.value.slice(end);
+        postBody.focus();
+        postBody.setSelectionRange(start + wrap.length, start + wrap.length + selected.length);
+        savePostDraft();
+      });
+    });
+
+    const setPostEditorMode = (mode: 'edit' | 'preview') => {
+      const isPrev = mode === 'preview';
+      postBody?.classList.toggle('hidden', isPrev);
+      postPreviewPane?.classList.toggle('hidden', !isPrev);
+      if (isPrev && postPreviewPane && postBody) {
+        postPreviewPane.innerHTML = renderPreviewMarkdown(postBody.value);
+      }
+      postModeEdit?.classList.toggle('bg-primary', !isPrev);
+      postModeEdit?.classList.toggle('text-on-primary', !isPrev);
+      postModeEdit?.classList.toggle('text-on-surface-variant', isPrev);
+      postModePreview?.classList.toggle('bg-primary', isPrev);
+      postModePreview?.classList.toggle('text-on-primary', isPrev);
+      postModePreview?.classList.toggle('text-on-surface-variant', !isPrev);
+    };
+
+    postModeEdit?.addEventListener('click', () => setPostEditorMode('edit'));
+    postModePreview?.addEventListener('click', () => setPostEditorMode('preview'));
+
+    postEncrypted?.addEventListener('change', () => {
+      postEncryptFields?.classList.toggle('hidden', !postEncrypted.checked);
+    });
+
+    postCoverUpload?.addEventListener('change', async () => {
+      const file = postCoverUpload.files?.[0];
+      if (!file) return;
+      showBanner('info', '正在上传文章封面...');
+      try {
+        const uploaded = await uploadImageFile(file);
+        if (postCover) postCover.value = uploaded.url;
+        savePostDraft();
+        showBanner('success', `封面上传成功：<code class="font-mono">${escapeHtml(uploaded.url)}</code>`);
+      } catch (err) {
+        showBanner('error', escapeHtml(err instanceof Error ? err.message : '封面上传失败'));
+      } finally {
+        postCoverUpload.value = '';
+      }
+    });
+
+    postInlineImageUpload?.addEventListener('change', async () => {
+      const file = postInlineImageUpload.files?.[0];
+      if (!file || !postBody) return;
+      showBanner('info', '正在上传正文图片...');
+      try {
+        const uploaded = await uploadImageFile(file);
+        insertAtCursor(postBody, `\n![图片](${uploaded.url})\n`);
+        showBanner('success', `图片已上传并插入正文：<code class="font-mono">${escapeHtml(uploaded.url)}</code>`);
+      } catch (err) {
+        showBanner('error', escapeHtml(err instanceof Error ? err.message : '图片上传失败'));
+      } finally {
+        postInlineImageUpload.value = '';
+      }
+    });
+
+    const resetPostEditMode = () => {
+      editingPost = null;
+      postEditBar?.classList.add('hidden');
+      postEditBar?.classList.remove('flex');
+      if (postSlug) postSlug.disabled = false;
+      if (postSubmitText) postSubmitText.textContent = '发布文章';
+      postForm?.reset();
+      if (postCategory) postCategory.value = '随笔';
+      postEncryptFields?.classList.add('hidden');
+      setPostEditorMode('edit');
+    };
+    postCancelEdit?.addEventListener('click', resetPostEditMode);
+
+    postForm?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!postTitle?.value.trim() || !postBody?.value.trim()) return;
+      if (postEncrypted?.checked && !postPassword?.value.trim()) {
+        showBanner('error', '勾选加密文章后请填写访问密码');
+        return;
+      }
+      if (postSubmitBtn) postSubmitBtn.disabled = true;
+      if (postSubmitText) postSubmitText.textContent = editingPost ? '正在保存...' : '正在发布...';
+      hideBanner();
+
+      try {
+        const res = await fetch('/api/admin/publish', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            kind: 'post',
+            existingPath: editingPost?.path || '',
+            sha: editingPost?.sha || '',
+            pubDate: editingPost?.pubDate || '',
+            title: postTitle.value.trim(),
+            slug: postSlug?.value.trim() || '',
+            category: postCategory?.value.trim() || '随笔',
+            tags: postTags?.value || '',
+            description: postDescription?.value.trim() || '',
+            cover: postCover?.value.trim() || '',
+            pinned: Boolean(postPinned?.checked),
+            draft: Boolean(postDraft?.checked),
+            encrypted: Boolean(postEncrypted?.checked),
+            password: postPassword?.value.trim() || '',
+            passwordHint: postPasswordHint?.value.trim() || '',
+            body: postBody.value.trim(),
+          }),
+        });
+        const data = (await res.json()) as {
+          ok?: boolean;
+          path?: string;
+          sitePath?: string;
+          commitUrl?: string;
+          error?: string;
+        };
+        if (!res.ok || !data.ok) {
+          throw new Error(data.error || `发布失败 (${res.status})`);
+        }
+        try {
+          localStorage.removeItem(POST_DRAFT_KEY);
+        } catch {}
+        const wasEdit = Boolean(editingPost);
+        resetPostEditMode();
+        const commitLink = data.commitUrl
+          ? ` <a href="${escapeHtml(data.commitUrl)}" target="_blank" rel="noopener noreferrer" class="underline font-bold">查看 GitHub 提交 ↗</a>`
+          : '';
+        showBanner(
+          'success',
+          `<strong>${wasEdit ? '文章已更新' : '文章已发布'}！</strong> 文件：<code class="font-mono">${escapeHtml(data.path || '')}</code>${commitLink}<br/>Cloudflare Workers Builds 正在自动构建，约 30~60 秒后将在 <a href="${escapeHtml(data.sitePath || '/')}" class="underline font-bold">${escapeHtml(data.sitePath || '/')}</a> 上线。`
+        );
+      } catch (err) {
+        showBanner('error', escapeHtml(err instanceof Error ? err.message : '发布文章失败'));
+      } finally {
+        if (postSubmitBtn) postSubmitBtn.disabled = false;
+        if (postSubmitText) postSubmitText.textContent = editingPost ? '保存文章修改' : '发布文章';
+      }
+    });
+
+    /* ---------- Content Manager (List / Load for Edit / Delete) ---------- */
+    async function loadManageList(type: 'posts' | 'moments') {
+      activeManageType = type;
+      document.querySelectorAll<HTMLButtonElement>('[data-manage-type]').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.manageType === type);
+      });
+      if (!manageList) return;
+      manageList.innerHTML = `<p class="py-8 text-center text-xs text-on-surface-variant">正在从 GitHub 读取列表...</p>`;
+
+      try {
+        const res = await fetch(`/api/admin/content?type=${type}`);
+        const data = (await res.json()) as { items?: ContentItem[]; error?: string };
+        if (!res.ok) throw new Error(data.error || `读取失败 (${res.status})`);
+        const items = data.items || [];
+        if (items.length === 0) {
+          manageList.innerHTML = `<p class="py-8 text-center text-xs text-on-surface-variant">当前暂无${type === 'posts' ? '文章' : '动态'}文件</p>`;
+          return;
+        }
+        manageList.innerHTML = items
+          .map(
+            (item) => `
+            <div class="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-outline-variant/55 bg-surface-container px-4 py-3">
+              <div class="min-w-0 flex-1">
+                <div class="truncate font-mono text-xs font-bold text-on-surface">${escapeHtml(item.name)}</div>
+                <div class="mt-0.5 font-mono text-[11px] text-on-surface-variant">${escapeHtml(item.path)} · ${Math.max(1, Math.round(item.size / 1024))} KB</div>
+              </div>
+              <div class="flex shrink-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  data-edit-path="${escapeHtml(item.path)}"
+                  data-edit-kind="${type === 'posts' ? 'post' : 'moment'}"
+                  class="md3-btn md3-btn-tonal px-3 py-1.5 text-xs"
+                >
+                  编辑
+                </button>
+                <button
+                  type="button"
+                  data-delete-path="${escapeHtml(item.path)}"
+                  data-delete-sha="${escapeHtml(item.sha)}"
+                  class="rounded-full border border-error/40 px-3 py-1.5 text-xs font-bold text-error cursor-pointer hover:bg-error-container"
+                >
+                  删除
+                </button>
+              </div>
+            </div>
+          `
+          )
+          .join('');
+      } catch (err) {
+        manageList.innerHTML = `<p class="py-8 text-center text-xs font-semibold text-error">${escapeHtml(err instanceof Error ? err.message : '加载失败')}</p>`;
+      }
+    }
+
+    document.querySelectorAll<HTMLButtonElement>('[data-manage-type]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        loadManageList((btn.dataset.manageType || 'posts') as 'posts' | 'moments');
+      });
+    });
+    manageRefreshBtn?.addEventListener('click', () => loadManageList(activeManageType));
+
+    manageList?.addEventListener('click', async (e) => {
+      const target = e.target as HTMLElement | null;
+      const editBtn = target?.closest<HTMLButtonElement>('[data-edit-path]');
+      if (editBtn) {
+        const filePath = editBtn.dataset.editPath || '';
+        const kind = editBtn.dataset.editKind === 'moment' ? 'moment' : 'post';
+        showBanner('info', `正在读取 ${escapeHtml(filePath)}...`);
+        try {
+          const res = await fetch(`/api/admin/file?path=${encodeURIComponent(filePath)}`);
+          const data = (await res.json()) as { path?: string; sha?: string; raw?: string; error?: string };
+          if (!res.ok || !data.sha) throw new Error(data.error || '读取文件失败');
+          const { meta, body } = parseFrontmatter(data.raw || '');
+          hideBanner();
+
+          if (kind === 'post') {
+            editingPost = {
+              path: data.path || filePath,
+              sha: data.sha,
+              pubDate: String(meta.pubDate || ''),
+            };
+            if (postTitle) postTitle.value = String(meta.title || '');
+            if (postSlug) {
+              postSlug.value = filePath.replace(/^src\/content\/posts\//, '').replace(/\.(md|mdx)$/i, '');
+              postSlug.disabled = true;
+            }
+            if (postCategory) postCategory.value = String(meta.category || '随笔');
+            if (postTags) postTags.value = Array.isArray(meta.tags) ? meta.tags.join(', ') : String(meta.tags || '');
+            if (postDescription) postDescription.value = String(meta.description || '');
+            if (postCover) postCover.value = String(meta.cover || '');
+            if (postBody) postBody.value = body;
+            if (postPinned) postPinned.checked = Boolean(meta.pinned);
+            if (postDraft) postDraft.checked = Boolean(meta.draft);
+            if (postEncrypted) postEncrypted.checked = Boolean(meta.encrypted);
+            postEncryptFields?.classList.toggle('hidden', !meta.encrypted);
+            if (postPassword) postPassword.value = String(meta.password || '');
+            if (postPasswordHint) postPasswordHint.value = String(meta.passwordHint || '');
+            if (postEditLabel) postEditLabel.textContent = `正在编辑文章：${filePath}`;
+            postEditBar?.classList.remove('hidden');
+            postEditBar?.classList.add('flex');
+            if (postSubmitText) postSubmitText.textContent = '保存文章修改';
+            setPostEditorMode('edit');
+            switchMainTab('post');
+          } else {
+            editingMoment = {
+              path: data.path || filePath,
+              sha: data.sha,
+              pubDate: String(meta.pubDate || ''),
+            };
+            if (momentBody) momentBody.value = body;
+            if (momentMood) momentMood.value = String(meta.mood || '');
+            if (momentLocation) momentLocation.value = String(meta.location || '');
+            if (momentTags) momentTags.value = Array.isArray(meta.tags) ? meta.tags.join(', ') : String(meta.tags || '');
+            if (momentPinned) momentPinned.checked = Boolean(meta.pinned);
+            const imgs = Array.isArray(meta.images) ? meta.images : [];
+            momentImages = imgs.map((u: string) => ({ url: u, previewUrl: u }));
+            renderMomentImages();
+            updateMomentCount();
+            if (momentEditLabel) momentEditLabel.textContent = `正在编辑动态：${filePath}`;
+            momentEditBar?.classList.remove('hidden');
+            momentEditBar?.classList.add('flex');
+            if (momentSubmitText) momentSubmitText.textContent = '保存动态修改';
+            switchMainTab('moment');
+          }
+        } catch (err) {
+          showBanner('error', escapeHtml(err instanceof Error ? err.message : '读取失败'));
+        }
+        return;
+      }
+
+      const delBtn = target?.closest<HTMLButtonElement>('[data-delete-path]');
+      if (delBtn) {
+        const filePath = delBtn.dataset.deletePath || '';
+        const sha = delBtn.dataset.deleteSha || '';
+        if (!window.confirm(`确定要从 GitHub 永久删除 ${filePath} 吗？`)) return;
+        showBanner('info', `正在删除 ${escapeHtml(filePath)}...`);
+        try {
+          const res = await fetch('/api/admin/file', {
+            method: 'DELETE',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ path: filePath, sha }),
+          });
+          const data = (await res.json()) as { ok?: boolean; error?: string };
+          if (!res.ok || !data.ok) throw new Error(data.error || '删除失败');
+          showBanner('success', `已删除 <code class="font-mono">${escapeHtml(filePath)}</code>，站点将自动重新构建。`);
+          loadManageList(activeManageType);
+        } catch (err) {
+          showBanner('error', escapeHtml(err instanceof Error ? err.message : '删除失败'));
+        }
+      }
+    });
+
+    /* ---------- Auth Lifecycle ---------- */
+    const enterStudio = (repo?: string, branch?: string) => {
+      loadingView.classList.add('hidden');
+      loginView.classList.add('hidden');
+      studioView.classList.remove('hidden');
+      if (repoBadge && repo) repoBadge.textContent = `${repo} · ${branch || 'main'}`;
+      restoreMomentDraft();
+      restorePostDraft();
+    };
+
+    const enterLogin = (missing: string[] = []) => {
+      loadingView.classList.add('hidden');
+      studioView.classList.add('hidden');
+      loginView.classList.remove('hidden');
+      if (unconfiguredAlert && unconfiguredMsg) {
+        if (missing.length > 0) {
+          unconfiguredMsg.textContent = `请在 Cloudflare 控制台（material-design-website → 设置 → 变量和机密）添加以下机密变量（Secret）：${missing.join('、')}。`;
+          unconfiguredAlert.classList.remove('hidden');
+        } else {
+          unconfiguredAlert.classList.add('hidden');
+        }
+      }
+    };
+
+    loginForm?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!passwordInput?.value) return;
+      loginError?.classList.add('hidden');
+      if (loginSubmit) loginSubmit.disabled = true;
+      try {
+        const res = await fetch('/api/admin/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ password: passwordInput.value }),
+        });
+        const data = (await res.json()) as { ok?: boolean; repo?: string; branch?: string; error?: string };
+        if (!res.ok || !data.ok) {
+          throw new Error(data.error || '登录失败');
+        }
+        passwordInput.value = '';
+        enterStudio(data.repo, data.branch);
+      } catch (err) {
+        if (loginError) {
+          loginError.textContent = err instanceof Error ? err.message : '登录失败';
+          loginError.classList.remove('hidden');
+        }
+      } finally {
+        if (loginSubmit) loginSubmit.disabled = false;
+      }
+    });
+
+    logoutBtn?.addEventListener('click', async () => {
+      try {
+        await fetch('/api/admin/logout', { method: 'POST' });
+      } catch {}
+      hideBanner();
+      enterLogin();
+    });
+
+    (async () => {
+      try {
+        const res = await fetch('/api/admin/session');
+        const contentType = res.headers.get('content-type') || '';
+        if (!res.ok || !contentType.includes('application/json')) {
+          enterLogin(['ADMIN_PASSWORD', 'GITHUB_TOKEN']);
+          return;
+        }
+        const data = (await res.json()) as {
+          configured?: boolean;
+          missing?: string[];
+          authenticated?: boolean;
+          repo?: string;
+          branch?: string;
+        };
+        if (data.authenticated) {
+          enterStudio(data.repo, data.branch);
+        } else {
+          enterLogin(data.missing || []);
+        }
+      } catch {
+        enterLogin(['ADMIN_PASSWORD', 'GITHUB_TOKEN']);
+      }
+    })();
+  }
+
+  document.addEventListener('astro:page-load', initAdminPage);
+</script>

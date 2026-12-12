@@ -1,18 +1,30 @@
 /**
- * Cloudflare Worker entrypoint for Sonetto_Library (Static Assets + Live Sponsor API).
+ * Cloudflare Worker entrypoint for Sonetto_Library (Static Assets + Live Sponsor API + Private Admin CMS).
  *
  * Routes handled by Worker (`run_worker_first: ["/api/*"]` in wrangler.jsonc):
- *  - GET  /api/sponsors       -> Returns live Afdian sponsors (cached via KV or Edge Cache API)
- *  - POST /api/afdian-webhook -> Receives Afdian order webhook, refreshes cache, returns {"ec":200,"em":""}
- *  - All other routes         -> Served directly by Cloudflare Static Assets (env.ASSETS)
+ *  - GET    /api/sponsors           -> Live Afdian sponsors (KV or Edge Cache)
+ *  - POST   /api/afdian-webhook     -> Afdian order webhook (refreshes cache, returns {"ec":200,"em":""})
+ *  - GET    /api/admin/session      -> Check Admin configuration & login session
+ *  - POST   /api/admin/login        -> Authenticate with ADMIN_PASSWORD, issue HttpOnly HMAC cookie
+ *  - POST   /api/admin/logout       -> Clear Admin session cookie
+ *  - GET    /api/admin/content      -> List Markdown posts or moments in GitHub repo
+ *  - GET    /api/admin/file         -> Read a single Markdown post/moment from GitHub repo
+ *  - POST   /api/admin/publish      -> Create or update a post/moment directly via GitHub Contents API
+ *  - DELETE /api/admin/file         -> Delete a post/moment from GitHub repo
+ *  - POST   /api/admin/upload-image -> Upload an image to public/images/uploads/ via GitHub Contents API
+ *  - All other routes               -> Served directly by Cloudflare Static Assets (env.ASSETS)
  *
- * Required Cloudflare Worker Secrets (Dashboard -> Settings -> Variables and Secrets):
- *  - AFDIAN_USER_ID : Your Afdian developer user_id (https://afdian.com/dashboard/dev)
- *  - AFDIAN_TOKEN   : Your Afdian developer API token
- *
- * Optional:
- *  - AFDIAN_WEBHOOK_SECRET : Optional shared secret verified against ?secret=... on webhook URL
- *  - SPONSORS_KV           : Optional Cloudflare KV binding for cross-PoP persistent cache
+ * Cloudflare Worker Secrets (Dashboard -> Settings -> Variables and Secrets):
+ *  [Admin Publishing]
+ *   - ADMIN_PASSWORD : Your private password for https://sonetto.wiki/admin
+ *   - GITHUB_TOKEN   : GitHub Fine-grained PAT with Contents (Read and write) on oupawa/Material-Design-website
+ *   - GITHUB_REPO    : Optional (defaults to "oupawa/Material-Design-website")
+ *   - GITHUB_BRANCH  : Optional (defaults to "main")
+ *  [Afdian Live Sponsors]
+ *   - AFDIAN_USER_ID        : Afdian developer user_id
+ *   - AFDIAN_TOKEN          : Afdian developer API token
+ *   - AFDIAN_WEBHOOK_SECRET : Optional shared secret for ?secret=... on webhook URL
+ *   - SPONSORS_KV           : Optional Cloudflare KV binding
  */
 
 interface FetcherLike {
@@ -35,6 +47,10 @@ interface Env {
   AFDIAN_USER_ID?: string;
   AFDIAN_TOKEN?: string;
   AFDIAN_WEBHOOK_SECRET?: string;
+  ADMIN_PASSWORD?: string;
+  GITHUB_TOKEN?: string;
+  GITHUB_REPO?: string;
+  GITHUB_BRANCH?: string;
 }
 
 export interface PublicSponsor {
@@ -59,6 +75,13 @@ const AFDIAN_QUERY_SPONSOR_URL = 'https://afdian.com/api/open/query-sponsor';
 const CACHE_TTL_SECONDS = 300;
 const KV_CACHE_KEY = 'afdian_sponsors_v1';
 const EDGE_CACHE_URL = 'https://sponsors-cache.sonetto.internal/v1/afdian';
+
+const DEFAULT_GITHUB_REPO = 'oupawa/Material-Design-website';
+const DEFAULT_GITHUB_BRANCH = 'main';
+const ADMIN_COOKIE_NAME = 'sonetto_admin_session';
+const ADMIN_SESSION_TTL_SEC = 60 * 60 * 24 * 7; // 7 days
+const MAX_UPLOAD_BYTES = 5 * 1024 * 1024; // 5 MB
+const ALLOWED_IMAGE_EXTS = new Set(['png', 'jpg', 'jpeg', 'webp', 'gif', 'avif']);
 
 /* ============================================================================
    Zero-dependency RFC 1321 MD5 (UTF-8 safe, verified against Afdian sign spec)
@@ -342,13 +365,19 @@ async function clearCachedPayload(env: Env): Promise<void> {
   }
 }
 
-function jsonResponse(body: unknown, status = 200, cacheControl = 'no-store'): Response {
+function jsonResponse(
+  body: unknown,
+  status = 200,
+  cacheControl = 'no-store',
+  extraHeaders?: Record<string, string>
+): Response {
   return new Response(JSON.stringify(body), {
     status,
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
       'Cache-Control': cacheControl,
       'X-Content-Type-Options': 'nosniff',
+      ...(extraHeaders || {}),
     },
   });
 }
@@ -376,13 +405,691 @@ async function refreshSponsorsCache(env: Env): Promise<SponsorsPayload> {
 }
 
 /* ============================================================================
+   Private Admin Auth (HMAC-SHA256 HttpOnly Cookie) & GitHub Publishing Helpers
+   ============================================================================ */
+async function hmacSha256Hex(secret: string, message: string): Promise<string> {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    'raw',
+    enc.encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const sig = await crypto.subtle.sign('HMAC', key, enc.encode(message));
+  return Array.from(new Uint8Array(sig))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+function timingSafeEqualStr(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+async function verifyAdminPassword(input: string, expected: string): Promise<boolean> {
+  const [h1, h2] = await Promise.all([
+    hmacSha256Hex('sonetto-admin-pw-v1', input),
+    hmacSha256Hex('sonetto-admin-pw-v1', expected),
+  ]);
+  return timingSafeEqualStr(h1, h2);
+}
+
+export async function createAdminSessionToken(secret: string, nowSec = Math.floor(Date.now() / 1000)): Promise<string> {
+  const exp = nowSec + ADMIN_SESSION_TTL_SEC;
+  const sig = await hmacSha256Hex(secret, `sonetto-admin-session-v1:${exp}`);
+  return `${exp}.${sig}`;
+}
+
+export async function verifyAdminSessionToken(
+  token: string,
+  secret: string,
+  nowSec = Math.floor(Date.now() / 1000)
+): Promise<boolean> {
+  const dot = token.indexOf('.');
+  if (dot <= 0) return false;
+  const expStr = token.slice(0, dot);
+  const sig = token.slice(dot + 1);
+  if (!/^\d+$/.test(expStr) || !/^[0-9a-f]{64}$/.test(sig)) return false;
+  const exp = Number(expStr);
+  if (!Number.isFinite(exp) || exp <= nowSec) return false;
+  const expectedSig = await hmacSha256Hex(secret, `sonetto-admin-session-v1:${exp}`);
+  return timingSafeEqualStr(sig, expectedSig);
+}
+
+function getCookie(request: Request, name: string): string {
+  const raw = request.headers.get('Cookie') || '';
+  for (const part of raw.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx === -1) continue;
+    const k = part.slice(0, idx).trim();
+    if (k === name) return decodeURIComponent(part.slice(idx + 1).trim());
+  }
+  return '';
+}
+
+function buildSessionCookieHeader(value: string, maxAge: number, isHttps: boolean): string {
+  const parts = [
+    `${ADMIN_COOKIE_NAME}=${encodeURIComponent(value)}`,
+    'Path=/api/admin',
+    'HttpOnly',
+    'SameSite=Strict',
+    `Max-Age=${maxAge}`,
+  ];
+  if (isHttps) parts.push('Secure');
+  return parts.join('; ');
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = '';
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const chunk = bytes.subarray(i, i + chunkSize);
+    for (let j = 0; j < chunk.length; j++) {
+      binary += String.fromCharCode(chunk[j]);
+    }
+  }
+  return btoa(binary);
+}
+
+function utf8ToBase64(str: string): string {
+  return bytesToBase64(new TextEncoder().encode(str));
+}
+
+function base64ToUtf8(b64: string): string {
+  const clean = b64.replace(/\s+/g, '');
+  const binary = atob(clean);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new TextDecoder().decode(bytes);
+}
+
+function formatNowPartsUtc8(date = new Date()): { iso: string; stamp: string } {
+  const shifted = new Date(date.getTime() + 8 * 3600 * 1000);
+  const y = shifted.getUTCFullYear();
+  const mo = String(shifted.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(shifted.getUTCDate()).padStart(2, '0');
+  const h = String(shifted.getUTCHours()).padStart(2, '0');
+  const mi = String(shifted.getUTCMinutes()).padStart(2, '0');
+  const s = String(shifted.getUTCSeconds()).padStart(2, '0');
+  return {
+    iso: `${y}-${mo}-${d}T${h}:${mi}:${s}+08:00`,
+    stamp: `${y}${mo}${d}-${h}${mi}${s}`,
+  };
+}
+
+export function sanitizeSlug(raw: string, fallbackStamp: string): string {
+  const cleaned = raw
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 80);
+  return cleaned || fallbackStamp;
+}
+
+export function isAllowedContentPath(path: string): boolean {
+  if (!/^src\/content\/(posts|moments)\/[a-zA-Z0-9._-]+\.(md|mdx)$/.test(path)) return false;
+  if (path.includes('..')) return false;
+  return true;
+}
+
+function yamlStr(val: string): string {
+  return JSON.stringify(val);
+}
+
+function normalizeStringArray(input: unknown): string[] {
+  if (Array.isArray(input)) {
+    return input.map((item) => String(item).trim()).filter(Boolean);
+  }
+  if (typeof input === 'string') {
+    return input
+      .split(/[,，\n]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }
+  return [];
+}
+
+export interface PublishPostInput {
+  title: string;
+  description?: string;
+  pubDate?: string;
+  updatedDate?: string;
+  category?: string;
+  tags?: string[] | string;
+  cover?: string;
+  pinned?: boolean;
+  draft?: boolean;
+  encrypted?: boolean;
+  password?: string;
+  passwordHint?: string;
+  body: string;
+}
+
+export interface PublishMomentInput {
+  pubDate?: string;
+  location?: string;
+  mood?: string;
+  tags?: string[] | string;
+  images?: string[] | string;
+  pinned?: boolean;
+  body: string;
+}
+
+export function buildPostMarkdown(input: PublishPostInput, nowIso: string): string {
+  const title = input.title.trim();
+  const body = input.body.trim();
+  const autoDesc = body
+    .replace(/```[\s\S]*?```/g, '')
+    .replace(/[#>*_`[\]()!-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 120);
+  const description = (input.description || '').trim() || autoDesc || title;
+  const pubDate = (input.pubDate || '').trim() || nowIso;
+  const category = (input.category || '').trim() || '随笔';
+  const tags = normalizeStringArray(input.tags);
+  const cover = (input.cover || '').trim();
+  const pinned = Boolean(input.pinned);
+  const draft = Boolean(input.draft);
+  const encrypted = Boolean(input.encrypted);
+  const password = (input.password || '').trim();
+  const passwordHint = (input.passwordHint || '').trim();
+
+  const lines: string[] = [
+    '---',
+    `title: ${yamlStr(title)}`,
+    `description: ${yamlStr(description)}`,
+    `pubDate: ${pubDate}`,
+  ];
+  if (input.updatedDate?.trim()) {
+    lines.push(`updatedDate: ${input.updatedDate.trim()}`);
+  }
+  lines.push(`category: ${yamlStr(category)}`);
+  if (tags.length > 0) {
+    lines.push('tags:');
+    for (const tag of tags) lines.push(`  - ${yamlStr(tag)}`);
+  } else {
+    lines.push('tags: []');
+  }
+  if (cover) lines.push(`cover: ${yamlStr(cover)}`);
+  lines.push(`pinned: ${pinned ? 'true' : 'false'}`);
+  lines.push(`draft: ${draft ? 'true' : 'false'}`);
+  if (encrypted && password) {
+    lines.push('encrypted: true');
+    lines.push(`password: ${yamlStr(password)}`);
+    if (passwordHint) lines.push(`passwordHint: ${yamlStr(passwordHint)}`);
+  }
+  lines.push('---', '', body, '');
+  return lines.join('\n');
+}
+
+export function buildMomentMarkdown(input: PublishMomentInput, nowIso: string): string {
+  const body = input.body.trim();
+  const pubDate = (input.pubDate || '').trim() || nowIso;
+  const location = (input.location || '').trim();
+  const mood = (input.mood || '').trim();
+  const tags = normalizeStringArray(input.tags);
+  const images = normalizeStringArray(input.images);
+  const pinned = Boolean(input.pinned);
+
+  const lines: string[] = ['---', `pubDate: ${pubDate}`];
+  if (location) lines.push(`location: ${yamlStr(location)}`);
+  if (mood) lines.push(`mood: ${yamlStr(mood)}`);
+  if (tags.length > 0) {
+    lines.push('tags:');
+    for (const tag of tags) lines.push(`  - ${yamlStr(tag)}`);
+  } else {
+    lines.push('tags: []');
+  }
+  if (images.length > 0) {
+    lines.push('images:');
+    for (const img of images) lines.push(`  - ${yamlStr(img)}`);
+  } else {
+    lines.push('images: []');
+  }
+  lines.push(`pinned: ${pinned ? 'true' : 'false'}`);
+  lines.push('---', '', body, '');
+  return lines.join('\n');
+}
+
+function getGitHubConfig(env: Env): { token: string; repo: string; branch: string } {
+  return {
+    token: env.GITHUB_TOKEN?.trim() || '',
+    repo: env.GITHUB_REPO?.trim() || DEFAULT_GITHUB_REPO,
+    branch: env.GITHUB_BRANCH?.trim() || DEFAULT_GITHUB_BRANCH,
+  };
+}
+
+function encodeGitHubPath(path: string): string {
+  return path.split('/').map(encodeURIComponent).join('/');
+}
+
+async function githubRequest(
+  token: string,
+  endpoint: string,
+  init?: RequestInit
+): Promise<Response> {
+  return fetch(`https://api.github.com${endpoint}`, {
+    ...init,
+    headers: {
+      Authorization: `Bearer ${token}`,
+      Accept: 'application/vnd.github+json',
+      'X-GitHub-Api-Version': '2022-11-28',
+      'User-Agent': 'Sonetto-Library-Admin-Worker',
+      ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
+      ...(init?.headers || {}),
+    },
+  });
+}
+
+async function requireAdminAuth(request: Request, env: Env): Promise<Response | null> {
+  const adminPw = env.ADMIN_PASSWORD?.trim();
+  const ghToken = env.GITHUB_TOKEN?.trim();
+  if (!adminPw || !ghToken) {
+    return jsonResponse(
+      {
+        error: '后台尚未配置完整密钥，请在 Cloudflare Worker Secrets 中设置 ADMIN_PASSWORD 与 GITHUB_TOKEN',
+      },
+      503
+    );
+  }
+  const cookieToken = getCookie(request, ADMIN_COOKIE_NAME);
+  if (!cookieToken || !(await verifyAdminSessionToken(cookieToken, adminPw))) {
+    return jsonResponse({ error: '登录已过期或未登录，请重新输入管理密码' }, 401);
+  }
+  return null;
+}
+
+async function handleAdminRoute(request: Request, env: Env, url: URL): Promise<Response> {
+  const path = url.pathname.replace(/\/+$/, '');
+  const adminPw = env.ADMIN_PASSWORD?.trim() || '';
+  const gh = getGitHubConfig(env);
+  const missing: string[] = [];
+  if (!adminPw) missing.push('ADMIN_PASSWORD');
+  if (!gh.token) missing.push('GITHUB_TOKEN');
+  const configured = missing.length === 0;
+  const isHttps = url.protocol === 'https:';
+
+  // 1. GET /api/admin/session
+  if (path === '/api/admin/session') {
+    if (request.method !== 'GET') return jsonResponse({ error: 'Method Not Allowed' }, 405);
+    const cookieToken = getCookie(request, ADMIN_COOKIE_NAME);
+    const authenticated =
+      configured && Boolean(cookieToken) && (await verifyAdminSessionToken(cookieToken, adminPw));
+    return jsonResponse({
+      configured,
+      missing,
+      authenticated,
+      repo: gh.repo,
+      branch: gh.branch,
+    });
+  }
+
+  // 2. POST /api/admin/login
+  if (path === '/api/admin/login') {
+    if (request.method !== 'POST') return jsonResponse({ error: 'Method Not Allowed' }, 405);
+    if (!configured) {
+      return jsonResponse({ error: `缺少 Cloudflare Secrets：${missing.join(', ')}`, missing }, 503);
+    }
+    let body: { password?: string };
+    try {
+      body = (await request.json()) as { password?: string };
+    } catch {
+      return jsonResponse({ error: '请求格式错误' }, 400);
+    }
+    const inputPw = typeof body.password === 'string' ? body.password : '';
+    if (!inputPw || !(await verifyAdminPassword(inputPw, adminPw))) {
+      return jsonResponse({ error: '管理密码错误' }, 401);
+    }
+    const sessionToken = await createAdminSessionToken(adminPw);
+    return jsonResponse(
+      { ok: true, repo: gh.repo, branch: gh.branch },
+      200,
+      'no-store',
+      { 'Set-Cookie': buildSessionCookieHeader(sessionToken, ADMIN_SESSION_TTL_SEC, isHttps) }
+    );
+  }
+
+  // 3. POST /api/admin/logout
+  if (path === '/api/admin/logout') {
+    if (request.method !== 'POST') return jsonResponse({ error: 'Method Not Allowed' }, 405);
+    return jsonResponse(
+      { ok: true },
+      200,
+      'no-store',
+      { 'Set-Cookie': buildSessionCookieHeader('', 0, isHttps) }
+    );
+  }
+
+  // All routes below require authenticated Admin session
+  const authErr = await requireAdminAuth(request, env);
+  if (authErr) return authErr;
+
+  // 4. GET /api/admin/content?type=posts|moments
+  if (path === '/api/admin/content') {
+    if (request.method !== 'GET') return jsonResponse({ error: 'Method Not Allowed' }, 405);
+    const type = url.searchParams.get('type') === 'moments' ? 'moments' : 'posts';
+    const dir = `src/content/${type}`;
+    const res = await githubRequest(
+      gh.token,
+      `/repos/${gh.repo}/contents/${encodeGitHubPath(dir)}?ref=${encodeURIComponent(gh.branch)}`
+    );
+    if (res.status === 404) {
+      return jsonResponse({ type, items: [] });
+    }
+    if (!res.ok) {
+      const errText = await res.text();
+      return jsonResponse({ error: `读取 GitHub 目录失败 (${res.status})`, detail: errText.slice(0, 240) }, 502);
+    }
+    const rawItems = (await res.json()) as Array<{
+      name?: string;
+      path?: string;
+      sha?: string;
+      size?: number;
+      type?: string;
+      html_url?: string;
+    }>;
+    const items = (Array.isArray(rawItems) ? rawItems : [])
+      .filter((item) => item.type === 'file' && item.name && /\.(md|mdx)$/i.test(item.name))
+      .map((item) => ({
+        name: item.name || '',
+        slug: (item.name || '').replace(/\.(md|mdx)$/i, ''),
+        path: item.path || '',
+        sha: item.sha || '',
+        size: Number(item.size || 0),
+        htmlUrl: item.html_url || '',
+      }))
+      .sort((a, b) => b.name.localeCompare(a.name));
+    return jsonResponse({ type, items });
+  }
+
+  // 5. GET /api/admin/file?path=... or DELETE /api/admin/file
+  if (path === '/api/admin/file') {
+    if (request.method === 'GET') {
+      const targetPath = (url.searchParams.get('path') || '').trim();
+      if (!isAllowedContentPath(targetPath)) {
+        return jsonResponse({ error: '不允许访问该路径' }, 400);
+      }
+      const res = await githubRequest(
+        gh.token,
+        `/repos/${gh.repo}/contents/${encodeGitHubPath(targetPath)}?ref=${encodeURIComponent(gh.branch)}`
+      );
+      if (!res.ok) {
+        return jsonResponse({ error: `读取文件失败 (${res.status})` }, res.status === 404 ? 404 : 502);
+      }
+      const data = (await res.json()) as { path?: string; sha?: string; content?: string; html_url?: string };
+      return jsonResponse({
+        path: data.path || targetPath,
+        sha: data.sha || '',
+        raw: data.content ? base64ToUtf8(data.content) : '',
+        htmlUrl: data.html_url || '',
+      });
+    }
+
+    if (request.method === 'DELETE') {
+      let body: { path?: string; sha?: string };
+      try {
+        body = (await request.json()) as { path?: string; sha?: string };
+      } catch {
+        return jsonResponse({ error: '请求格式错误' }, 400);
+      }
+      const targetPath = (body.path || '').trim();
+      const sha = (body.sha || '').trim();
+      if (!isAllowedContentPath(targetPath) || !sha) {
+        return jsonResponse({ error: '缺少有效文件路径或 SHA' }, 400);
+      }
+      const res = await githubRequest(
+        gh.token,
+        `/repos/${gh.repo}/contents/${encodeGitHubPath(targetPath)}`,
+        {
+          method: 'DELETE',
+          body: JSON.stringify({
+            message: `chore(admin): delete ${targetPath}`,
+            sha,
+            branch: gh.branch,
+          }),
+        }
+      );
+      if (!res.ok) {
+        const errText = await res.text();
+        return jsonResponse({ error: `删除失败 (${res.status})`, detail: errText.slice(0, 240) }, 502);
+      }
+      const data = (await res.json()) as { commit?: { html_url?: string } };
+      return jsonResponse({ ok: true, path: targetPath, commitUrl: data.commit?.html_url || '' });
+    }
+
+    return jsonResponse({ error: 'Method Not Allowed' }, 405);
+  }
+
+  // 6. POST /api/admin/publish
+  if (path === '/api/admin/publish') {
+    if (request.method !== 'POST') return jsonResponse({ error: 'Method Not Allowed' }, 405);
+    let payload: Record<string, unknown>;
+    try {
+      payload = (await request.json()) as Record<string, unknown>;
+    } catch {
+      return jsonResponse({ error: '请求格式错误' }, 400);
+    }
+
+    const kind = payload.kind === 'moment' ? 'moment' : payload.kind === 'post' ? 'post' : null;
+    if (!kind) return jsonResponse({ error: '无效的发布类型' }, 400);
+
+    const { iso: nowIso, stamp } = formatNowPartsUtc8();
+    const existingPath = typeof payload.existingPath === 'string' ? payload.existingPath.trim() : '';
+    const existingSha = typeof payload.sha === 'string' ? payload.sha.trim() : '';
+    const isEditing = Boolean(existingPath && existingSha);
+
+    if (isEditing && !isAllowedContentPath(existingPath)) {
+      return jsonResponse({ error: '不允许修改该文件路径' }, 400);
+    }
+
+    let targetPath: string;
+    let markdown: string;
+    let commitMsg: string;
+    let sitePath: string;
+
+    if (kind === 'post') {
+      const title = typeof payload.title === 'string' ? payload.title.trim() : '';
+      const bodyText = typeof payload.body === 'string' ? payload.body.trim() : '';
+      if (!title) return jsonResponse({ error: '请填写文章标题' }, 400);
+      if (!bodyText) return jsonResponse({ error: '请填写文章正文' }, 400);
+
+      const rawSlug = typeof payload.slug === 'string' ? payload.slug : '';
+      const slug = sanitizeSlug(rawSlug, `post-${stamp}`);
+      targetPath = isEditing ? existingPath : `src/content/posts/${slug}.md`;
+      const finalSlug = targetPath.replace(/^src\/content\/posts\//, '').replace(/\.(md|mdx)$/i, '');
+      sitePath = `/posts/${finalSlug}`;
+
+      markdown = buildPostMarkdown(
+        {
+          title,
+          description: typeof payload.description === 'string' ? payload.description : '',
+          pubDate: typeof payload.pubDate === 'string' && payload.pubDate.trim() ? payload.pubDate : nowIso,
+          updatedDate: isEditing ? nowIso : undefined,
+          category: typeof payload.category === 'string' ? payload.category : '随笔',
+          tags: (payload.tags as string[] | string | undefined) || [],
+          cover: typeof payload.cover === 'string' ? payload.cover : '',
+          pinned: Boolean(payload.pinned),
+          draft: Boolean(payload.draft),
+          encrypted: Boolean(payload.encrypted),
+          password: typeof payload.password === 'string' ? payload.password : '',
+          passwordHint: typeof payload.passwordHint === 'string' ? payload.passwordHint : '',
+          body: bodyText,
+        },
+        nowIso
+      );
+      commitMsg = isEditing ? `content(post): update ${title}` : `content(post): publish ${title}`;
+    } else {
+      const bodyText = typeof payload.body === 'string' ? payload.body.trim() : '';
+      if (!bodyText) return jsonResponse({ error: '请填写动态内容' }, 400);
+
+      targetPath = isEditing ? existingPath : `src/content/moments/${stamp}.md`;
+      sitePath = '/moments';
+
+      markdown = buildMomentMarkdown(
+        {
+          pubDate: typeof payload.pubDate === 'string' && payload.pubDate.trim() ? payload.pubDate : nowIso,
+          location: typeof payload.location === 'string' ? payload.location : '',
+          mood: typeof payload.mood === 'string' ? payload.mood : '',
+          tags: (payload.tags as string[] | string | undefined) || [],
+          images: (payload.images as string[] | string | undefined) || [],
+          pinned: Boolean(payload.pinned),
+          body: bodyText,
+        },
+        nowIso
+      );
+      const previewText = bodyText.replace(/\s+/g, ' ').slice(0, 32);
+      commitMsg = isEditing ? `content(moment): update ${targetPath}` : `content(moment): ${previewText}`;
+    }
+
+    // Prevent accidental overwrite when creating a brand-new post with an existing slug
+    if (!isEditing) {
+      const checkRes = await githubRequest(
+        gh.token,
+        `/repos/${gh.repo}/contents/${encodeGitHubPath(targetPath)}?ref=${encodeURIComponent(gh.branch)}`
+      );
+      if (checkRes.ok) {
+        return jsonResponse(
+          { error: `文件 ${targetPath} 已存在，请更换自定义链接名（Slug）或在「内容管理」中编辑` },
+          409
+        );
+      }
+    }
+
+    const putBody: Record<string, string> = {
+      message: commitMsg,
+      content: utf8ToBase64(markdown),
+      branch: gh.branch,
+    };
+    if (isEditing) putBody.sha = existingSha;
+
+    const putRes = await githubRequest(
+      gh.token,
+      `/repos/${gh.repo}/contents/${encodeGitHubPath(targetPath)}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify(putBody),
+      }
+    );
+
+    if (!putRes.ok) {
+      const errText = await putRes.text();
+      return jsonResponse({ error: `提交到 GitHub 失败 (${putRes.status})`, detail: errText.slice(0, 260) }, 502);
+    }
+
+    const putData = (await putRes.json()) as {
+      content?: { path?: string; sha?: string };
+      commit?: { html_url?: string };
+    };
+    return jsonResponse({
+      ok: true,
+      path: putData.content?.path || targetPath,
+      sha: putData.content?.sha || '',
+      commitUrl: putData.commit?.html_url || '',
+      sitePath,
+    });
+  }
+
+  // 7. POST /api/admin/upload-image
+  if (path === '/api/admin/upload-image') {
+    if (request.method !== 'POST') return jsonResponse({ error: 'Method Not Allowed' }, 405);
+    let bytes: Uint8Array;
+    let origName = 'image.png';
+
+    const contentType = request.headers.get('Content-Type') || '';
+    if (contentType.includes('multipart/form-data')) {
+      const form = await request.formData();
+      const file = form.get('file');
+      if (!file || typeof file === 'string') {
+        return jsonResponse({ error: '未选择图片文件' }, 400);
+      }
+      origName = file.name || 'image.png';
+      bytes = new Uint8Array(await file.arrayBuffer());
+    } else {
+      let body: { filename?: string; base64?: string };
+      try {
+        body = (await request.json()) as { filename?: string; base64?: string };
+      } catch {
+        return jsonResponse({ error: '请求格式错误' }, 400);
+      }
+      origName = body.filename || 'image.png';
+      const rawB64 = (body.base64 || '').replace(/^data:image\/[a-zA-Z0-9.+-]+;base64,/, '');
+      if (!rawB64) return jsonResponse({ error: '缺少图片数据' }, 400);
+      const bin = atob(rawB64);
+      bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    }
+
+    if (bytes.byteLength === 0 || bytes.byteLength > MAX_UPLOAD_BYTES) {
+      return jsonResponse({ error: '图片大小须在 1B ~ 5MB 之间' }, 400);
+    }
+
+    const extMatch = origName.toLowerCase().match(/\.([a-z0-9]+)$/);
+    const ext = extMatch ? extMatch[1] : 'png';
+    if (!ALLOWED_IMAGE_EXTS.has(ext)) {
+      return jsonResponse({ error: `仅支持上传 ${Array.from(ALLOWED_IMAGE_EXTS).join(', ')} 格式图片` }, 400);
+    }
+
+    const { stamp } = formatNowPartsUtc8();
+    const rand = Array.from(crypto.getRandomValues(new Uint8Array(3)))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+    const filename = `${stamp}-${rand}.${ext}`;
+    const targetPath = `public/images/uploads/${filename}`;
+    const publicUrl = `/images/uploads/${filename}`;
+
+    const putRes = await githubRequest(
+      gh.token,
+      `/repos/${gh.repo}/contents/${encodeGitHubPath(targetPath)}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify({
+          message: `assets(admin): upload ${filename}`,
+          content: bytesToBase64(bytes),
+          branch: gh.branch,
+        }),
+      }
+    );
+
+    if (!putRes.ok) {
+      const errText = await putRes.text();
+      return jsonResponse({ error: `上传图片到 GitHub 失败 (${putRes.status})`, detail: errText.slice(0, 240) }, 502);
+    }
+
+    const putData = (await putRes.json()) as { commit?: { html_url?: string } };
+    return jsonResponse({
+      ok: true,
+      path: targetPath,
+      url: publicUrl,
+      commitUrl: putData.commit?.html_url || '',
+    });
+  }
+
+  return jsonResponse({ error: 'Not Found' }, 404);
+}
+
+/* ============================================================================
    Cloudflare Worker Fetch Handler
    ============================================================================ */
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContextLike): Promise<Response> {
     const url = new URL(request.url);
 
-    // 1. Live Sponsors Endpoint
+    // 1. Private Admin Publishing API
+    if (url.pathname.startsWith('/api/admin')) {
+      return handleAdminRoute(request, env, url);
+    }
+
+    // 2. Live Sponsors Endpoint
     if (url.pathname === '/api/sponsors' || url.pathname === '/api/sponsors/') {
       if (request.method !== 'GET' && request.method !== 'HEAD') {
         return jsonResponse({ error: 'Method Not Allowed' }, 405);
@@ -426,7 +1133,7 @@ export default {
       }
     }
 
-    // 2. Afdian Order Webhook Endpoint (invalidates & refreshes verified Open API cache)
+    // 3. Afdian Order Webhook Endpoint (invalidates & refreshes verified Open API cache)
     if (url.pathname === '/api/afdian-webhook' || url.pathname === '/api/afdian-webhook/') {
       if (request.method !== 'POST') {
         return jsonResponse({ ec: 405, em: 'Method Not Allowed' }, 405);
@@ -464,12 +1171,12 @@ export default {
       return jsonResponse({ ec: 200, em: '' }, 200, 'no-store');
     }
 
-    // 3. Unknown API route
+    // 4. Unknown API route
     if (url.pathname.startsWith('/api/')) {
       return jsonResponse({ error: 'Not Found' }, 404);
     }
 
-    // 4. Fallback to Astro Static Assets
+    // 5. Fallback to Astro Static Assets
     return env.ASSETS.fetch(request);
   },
 };
