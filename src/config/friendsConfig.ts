@@ -23,10 +23,10 @@ export interface FriendsConfig {
 export const friendsConfig: FriendsConfig = {
   applyInfo: {
     name: 'Sonetto_Library',
-    url: 'https://material-design-website.pages.dev',
-    avatar: 'https://material-design-website.pages.dev/images/avatar.png',
+    url: 'https://sonetto.wiki',
+    avatar: 'https://sonetto.wiki/images/avatar.png',
     description: 'Tranquil Repose · May the peace be with us.',
-    rss: 'https://material-design-website.pages.dev/rss.xml',
+    rss: 'https://sonetto.wiki/rss.xml',
   },
   requirements: [
     '原创内容为主，保持稳定更新与整洁的阅读体验',

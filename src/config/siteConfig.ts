@@ -58,7 +58,7 @@ export const siteConfig: SiteConfig = {
   subtitle: 'Tranquil Repose',
   description: 'May the peace be with us. · Sonetto_Library — Google Material Design 3 Expressive 个人空间',
   author: 'oupawa',
-  url: 'https://material-design-website.pages.dev',
+  url: 'https://sonetto.wiki',
   lang: 'zh-CN',
   favicon: '/favicon.svg',
   startYear: 2026,
