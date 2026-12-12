@@ -11,11 +11,12 @@
     "html_handling": "auto-trailing-slash",
     "run_worker_first": ["/api/*"]
   },
-  // Create one Cloudflare Workers KV namespace (Dashboard -> Storage & Databases -> Workers KV),
-  // then uncomment below with its 32-char ID so real-time moment likes & sponsor caching persist across deploys:
-  // "kv_namespaces": [
-  //   { "binding": "SITE_KV", "id": "YOUR_KV_NAMESPACE_ID" }
-  // ],
+  "kv_namespaces": [
+    {
+      "binding": "SITE_KV",
+      "id": "74cea310b54b4576ae13ca3471e7f5fd"
+    }
+  ],
   "observability": {
     "enabled": true
   }
