@@ -436,15 +436,27 @@ import { wallpaperConfig } from '../config';
             </div>
 
             <div class="space-y-2.5 border-t border-outline-variant/40 pt-3">
-              <div class="flex items-center justify-between text-xs text-on-surface-variant">
-                <span class="font-semibold">显示范围（拖拽移动焦点）</span>
-                <button
-                  id="reset-bg-pos-btn"
-                  type="button"
-                  class="cursor-pointer text-[11px] font-bold text-primary transition-opacity hover:opacity-80"
-                >
-                  重置居中
-                </button>
+              <div class="flex items-center justify-between gap-2 text-xs text-on-surface-variant">
+                <span class="font-semibold">显示范围与焦点</span>
+                <div class="flex items-center gap-2">
+                  <button
+                    id="toggle-auto-focus-btn"
+                    type="button"
+                    aria-pressed="true"
+                    title="自动识别人物面部与视觉主体，防止横幅文字遮挡脸部"
+                    class="auto-focus-btn md3-ripple inline-flex cursor-pointer items-center gap-1 rounded-full border border-outline-variant/80 bg-surface-container-lowest px-2.5 py-0.5 text-[11px] font-bold text-on-surface-variant"
+                  >
+                    <Icon name="auto_awesome" size={12} class="shrink-0" />
+                    <span id="auto-focus-label">智能识别</span>
+                  </button>
+                  <button
+                    id="reset-bg-pos-btn"
+                    type="button"
+                    class="cursor-pointer text-[11px] font-bold text-primary transition-opacity hover:opacity-80"
+                  >
+                    重置
+                  </button>
+                </div>
               </div>
 
               <div
@@ -825,6 +837,16 @@ import { wallpaperConfig } from '../config';
     background-color: var(--md-sys-color-primary-container);
     color: var(--md-sys-color-on-primary-container);
   }
+  .auto-focus-btn {
+    transition: border-color 180ms var(--md-sys-motion-emphasized),
+                background-color 180ms var(--md-sys-motion-emphasized),
+                color 180ms var(--md-sys-motion-emphasized);
+  }
+  .auto-focus-btn.active {
+    border-color: var(--md-sys-color-primary);
+    background-color: var(--md-sys-color-primary-container);
+    color: var(--md-sys-color-on-primary-container);
+  }
 
   /* M3 Expressive Collapsible Disclosure Cards */
   .m3e-disclosure-summary {
@@ -936,6 +958,8 @@ import { wallpaperConfig } from '../config';
     const bgPosXLabel = document.getElementById('bg-pos-x-label');
     const bgPosYSlider = document.getElementById('bg-pos-y-slider') as HTMLInputElement | null;
     const bgPosYLabel = document.getElementById('bg-pos-y-label');
+    const toggleAutoFocusBtn = document.getElementById('toggle-auto-focus-btn');
+    const autoFocusLabel = document.getElementById('auto-focus-label');
     const resetBgPosBtn = document.getElementById('reset-bg-pos-btn');
     const profileBgSection = document.getElementById('profile-bg-section');
     const profileBgStatus = document.getElementById('profile-bg-status');
@@ -1156,8 +1180,20 @@ import { wallpaperConfig } from '../config';
 
       const dimVal = Number.isFinite(prefs.wallpaperDim) ? prefs.wallpaperDim : 50;
       const blurVal = Number.isFinite(prefs.wallpaperBlur) ? prefs.wallpaperBlur : 0;
-      const posXVal = Number.isFinite(prefs.wallpaperPosX) ? Math.round(prefs.wallpaperPosX) : 50;
-      const posYVal = Number.isFinite(prefs.wallpaperPosY) ? Math.round(prefs.wallpaperPosY) : 50;
+      const autoFocus = prefs.wallpaperAutoFocus !== false;
+      const focalState = api.getAutoFocalState?.();
+      const posXVal =
+        autoFocus && focalState?.enabled && Number.isFinite(focalState.heroPos?.x)
+          ? Math.round(focalState.heroPos.x)
+          : Number.isFinite(prefs.wallpaperPosX)
+            ? Math.round(prefs.wallpaperPosX)
+            : 50;
+      const posYVal =
+        autoFocus && focalState?.enabled && Number.isFinite(focalState.heroPos?.y)
+          ? Math.round(focalState.heroPos.y)
+          : Number.isFinite(prefs.wallpaperPosY)
+            ? Math.round(prefs.wallpaperPosY)
+            : 50;
       if (bgDimSlider) {
         bgDimSlider.value = String(dimVal);
         syncM3Slider(bgDimSlider);
@@ -1168,6 +1204,13 @@ import { wallpaperConfig } from '../config';
         syncM3Slider(bgBlurSlider);
       }
       if (bgBlurLabel) bgBlurLabel.textContent = `${blurVal}px`;
+      if (toggleAutoFocusBtn) {
+        toggleAutoFocusBtn.classList.toggle('active', autoFocus);
+        toggleAutoFocusBtn.setAttribute('aria-pressed', autoFocus ? 'true' : 'false');
+      }
+      if (autoFocusLabel) {
+        autoFocusLabel.textContent = autoFocus ? '智能识别中' : '智能识别';
+      }
       if (bgPosXSlider) {
         bgPosXSlider.value = String(posXVal);
         syncM3Slider(bgPosXSlider);
@@ -1182,7 +1225,11 @@ import { wallpaperConfig } from '../config';
         bgPosDot.style.left = `${posXVal}%`;
         bgPosDot.style.top = `${posYVal}%`;
       }
-      if (bgPosPill) bgPosPill.textContent = `X ${posXVal}% · Y ${posYVal}%`;
+      if (bgPosPill) {
+        bgPosPill.textContent = autoFocus
+          ? `智能 · X ${posXVal}% · Y ${posYVal}%`
+          : `手动 · X ${posXVal}% · Y ${posYVal}%`;
+      }
       if (bgPosPreviewImg) {
         bgPosPreviewImg.style.objectPosition = `${posXVal}% ${posYVal}%`;
         const currentUrl = api.getCurrentWallpaperUrl?.() || api.resolveWallpaperUrl?.(prefs.wallpaperImage) || '';
@@ -1229,7 +1276,11 @@ import { wallpaperConfig } from '../config';
         advThemeSummary.textContent = `${variantMap[prefs.variant] || 'Tonal'} · ${contrastText} · ROND ${prefs.roundness}`;
       }
       if (bgTuneSummary) {
-        const posLabel = posXVal === 50 && posYVal === 50 ? '居中' : `X ${posXVal}% Y ${posYVal}%`;
+        const posLabel = autoFocus
+          ? '智能人脸居中'
+          : posXVal === 50 && posYVal === 50
+            ? '手动居中'
+            : `手动 X ${posXVal}% Y ${posYVal}%`;
         bgTuneSummary.textContent = `遮罩 ${dimVal}% · 模糊 ${blurVal}px · ${posLabel}`;
       }
       if (bgSourceSummary) {
@@ -1345,6 +1396,7 @@ import { wallpaperConfig } from '../config';
     window.addEventListener('lumina:close-overlays', closeSheet, { signal });
     window.addEventListener('lumina:prefs-changed', syncUI, { signal });
     window.addEventListener('lumina:wallpaper-resolved', syncUI, { signal });
+    window.addEventListener('lumina:focal-updated', syncUI, { signal });
 
     document.addEventListener(
       'astro:before-swap',
@@ -1581,15 +1633,21 @@ import { wallpaperConfig } from '../config';
     );
 
     const previewFocalPos = (posX: number, posY: number) => {
-      document.documentElement.style.setProperty('--md-wallpaper-pos-x', `${posX}%`);
-      document.documentElement.style.setProperty('--md-wallpaper-pos-y', `${posY}%`);
+      const rootEl = document.documentElement;
+      rootEl.classList.add('md3-focal-dragging');
+      rootEl.style.removeProperty('--md-hero-pos-x');
+      rootEl.style.removeProperty('--md-hero-pos-y');
+      rootEl.style.removeProperty('--md-bg-pos-x');
+      rootEl.style.removeProperty('--md-bg-pos-y');
+      rootEl.style.setProperty('--md-wallpaper-pos-x', `${posX}%`);
+      rootEl.style.setProperty('--md-wallpaper-pos-y', `${posY}%`);
       if (bgPosXLabel) bgPosXLabel.textContent = `${posX}%`;
       if (bgPosYLabel) bgPosYLabel.textContent = `${posY}%`;
       if (bgPosDot) {
         bgPosDot.style.left = `${posX}%`;
         bgPosDot.style.top = `${posY}%`;
       }
-      if (bgPosPill) bgPosPill.textContent = `X ${posX}% · Y ${posY}%`;
+      if (bgPosPill) bgPosPill.textContent = `手动 · X ${posX}% · Y ${posY}%`;
       if (bgPosPreviewImg) bgPosPreviewImg.style.objectPosition = `${posX}% ${posY}%`;
     };
 
@@ -1600,7 +1658,9 @@ import { wallpaperConfig } from '../config';
         previewFocalPos(posX, posY);
       },
       (wallpaperPosX) => {
-        getApi()?.updatePrefs({ wallpaperPosX });
+        document.documentElement.classList.remove('md3-focal-dragging');
+        const wallpaperPosY = Number(bgPosYSlider?.value ?? 50);
+        getApi()?.updatePrefs({ wallpaperPosX, wallpaperPosY, wallpaperAutoFocus: false });
       }
     );
 
@@ -1611,12 +1671,22 @@ import { wallpaperConfig } from '../config';
         previewFocalPos(posX, posY);
       },
       (wallpaperPosY) => {
-        getApi()?.updatePrefs({ wallpaperPosY });
+        document.documentElement.classList.remove('md3-focal-dragging');
+        const wallpaperPosX = Number(bgPosXSlider?.value ?? 50);
+        getApi()?.updatePrefs({ wallpaperPosX, wallpaperPosY, wallpaperAutoFocus: false });
       }
     );
 
+    toggleAutoFocusBtn?.addEventListener('click', () => {
+      const api = getApi();
+      if (!api) return;
+      const cur = api.loadPrefs();
+      const nextAuto = cur.wallpaperAutoFocus === false;
+      api.updatePrefs({ wallpaperAutoFocus: nextAuto });
+    });
+
     resetBgPosBtn?.addEventListener('click', () => {
-      getApi()?.updatePrefs({ wallpaperPosX: 50, wallpaperPosY: 50 });
+      getApi()?.updatePrefs({ wallpaperPosX: 50, wallpaperPosY: 50, wallpaperAutoFocus: true });
     });
 
     // Interactive pointer drag on focal preview pad (lightweight 120Hz preview, commit on release)
@@ -1653,7 +1723,8 @@ import { wallpaperConfig } from '../config';
       const stopDrag = () => {
         if (!draggingPos) return;
         draggingPos = false;
-        getApi()?.updatePrefs({ wallpaperPosX: latestPosX, wallpaperPosY: latestPosY });
+        document.documentElement.classList.remove('md3-focal-dragging');
+        getApi()?.updatePrefs({ wallpaperPosX: latestPosX, wallpaperPosY: latestPosY, wallpaperAutoFocus: false });
       };
       bgPosPad.addEventListener('pointerup', stopDrag);
       bgPosPad.addEventListener('pointercancel', stopDrag);

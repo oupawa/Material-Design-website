@@ -820,9 +820,17 @@ h1, h2, h3, .m3e-display {
   transition: opacity 420ms var(--md-sys-motion-emphasized),
               filter 240ms var(--md-sys-motion-emphasized);
 }
-#global-wallpaper-img,
+#global-wallpaper-img {
+  object-position: var(--md-bg-pos-x, var(--md-wallpaper-pos-x, 50%)) var(--md-bg-pos-y, var(--md-wallpaper-pos-y, 50%));
+  transition: object-position 260ms var(--md-sys-motion-emphasized);
+}
 #hero-banner-img {
-  object-position: var(--md-wallpaper-pos-x, 50%) var(--md-wallpaper-pos-y, 50%);
+  object-position: var(--md-hero-pos-x, var(--md-wallpaper-pos-x, 50%)) var(--md-hero-pos-y, var(--md-wallpaper-pos-y, 26%));
+  transition: object-position 260ms var(--md-sys-motion-emphasized);
+}
+html.md3-focal-dragging #global-wallpaper-img,
+html.md3-focal-dragging #hero-banner-img {
+  transition: none !important;
 }
 #global-wallpaper-scrim {
   position: fixed;

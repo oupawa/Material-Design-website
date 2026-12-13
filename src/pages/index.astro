@@ -16,7 +16,7 @@ const categories = getCategoriesMap(posts);
   <div class="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 lg:py-8">
     <!-- M3 Expressive Hero Banner Card -->
     <section class="relative mb-7 overflow-visible rounded-[36px] border border-outline-variant/50 bg-surface-container-low shadow-sm">
-      <div class="hero-banner-visual relative h-[240px] w-full overflow-hidden rounded-t-[36px] sm:h-[300px]">
+      <div class="hero-banner-visual relative h-[310px] w-full overflow-hidden rounded-t-[36px] sm:h-[320px]">
         <img
           id="hero-banner-img"
           src={wallpaperConfig.bannerImage}
@@ -36,8 +36,8 @@ const categories = getCategoriesMap(posts);
             } catch (e) {}
           })();
         </script>
-        <div class="absolute inset-0 bg-gradient-to-t from-black/68 via-black/25 to-transparent" />
-        <div class="absolute inset-x-0 bottom-0 p-6 text-white sm:p-10">
+        <div class="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/72 via-black/22 via-42% to-transparent" />
+        <div id="hero-text-overlay" class="absolute inset-x-0 bottom-0 p-5 text-white sm:p-10">
           <div
             id="resonance-pill"
             class="mb-2.5 inline-flex items-center gap-1.5 rounded-full bg-white/18 px-3.5 py-1 text-xs font-bold backdrop-blur-md"

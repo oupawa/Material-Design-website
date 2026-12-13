@@ -19,6 +19,13 @@ import { wallpaperConfig, type RandomWallpaperApiSource } from '../config/layout
 import { galleryConfig } from '../config/galleryConfig';
 import { profileConfig } from '../config/profileConfig';
 import { translations } from '../i18n/translations';
+import {
+  computeCoverObjectPosition,
+  detectImageFocalPoint,
+  getCachedFocalPoint,
+  getHeuristicFallbackFocal,
+  type FocalPoint,
+} from '../utils/smartFocal';
 
 export interface UserPrefs {
   mode: ThemeMode;
@@ -34,6 +41,7 @@ export interface UserPrefs {
   wallpaperBlur: number; // 0..24 backdrop blur px
   wallpaperPosX: number; // 0..100 horizontal focal position %
   wallpaperPosY: number; // 0..100 vertical focal position %
+  wallpaperAutoFocus: boolean; // true = automatic face/portrait safe-zone framing
   wallpaperLocked: boolean; // true when current random wallpaper was locked to its concrete URL
   profileBgImage: string; // '' (default gradient), '__custom__' (local upload), '__wallpaper__' (sync site bg), or URL
   profileBgPosY: number; // 0..100 vertical focal position % for profile header image
@@ -65,6 +73,7 @@ export function getDefaultPrefs(): UserPrefs {
     wallpaperBlur: 0,
     wallpaperPosX: 50,
     wallpaperPosY: 50,
+    wallpaperAutoFocus: true,
     wallpaperLocked: false,
     profileBgImage: profileConfig.headerImage || '',
     profileBgPosY: profileConfig.headerPosY ?? 50,
@@ -298,7 +307,139 @@ function getOrCreateRandomBgSeed(forceNew = false): number {
   return win.__SONETTO_BG_SEED__;
 }
 
-function setRenderedWallpaperElements(url: string): void {
+export interface AutoFocalState {
+  enabled: boolean;
+  url: string;
+  focal: FocalPoint;
+  heroPos: { x: number; y: number };
+  bgPos: { x: number; y: number };
+}
+
+let lastAutoFocalState: AutoFocalState | null = null;
+let focalRequestSeq = 0;
+
+export function getAutoFocalState(): AutoFocalState | null {
+  return lastAutoFocalState;
+}
+
+function resolveCurrentImageNaturalSize(focal?: FocalPoint | null): { w: number; h: number } {
+  if (focal?.w && focal?.h && focal.w > 0 && focal.h > 0) {
+    return { w: focal.w, h: focal.h };
+  }
+  const heroImgEl = document.getElementById('hero-banner-img') as HTMLImageElement | null;
+  if (heroImgEl && heroImgEl.naturalWidth > 0 && heroImgEl.naturalHeight > 0) {
+    return { w: heroImgEl.naturalWidth, h: heroImgEl.naturalHeight };
+  }
+  const backdropImgEl = document.getElementById('global-wallpaper-img') as HTMLImageElement | null;
+  if (backdropImgEl && backdropImgEl.naturalWidth > 0 && backdropImgEl.naturalHeight > 0) {
+    return { w: backdropImgEl.naturalWidth, h: backdropImgEl.naturalHeight };
+  }
+  return isMobileViewport() ? { w: 1440, h: 2560 } : { w: 2436, h: 1125 };
+}
+
+function applyComputedFraming(url: string, focal: FocalPoint, prefsOverride?: UserPrefs): void {
+  const prefs = prefsOverride || loadPrefs();
+  const root = document.documentElement;
+  if (prefs.wallpaperAutoFocus === false) {
+    root.style.removeProperty('--md-hero-pos-x');
+    root.style.removeProperty('--md-hero-pos-y');
+    root.style.removeProperty('--md-bg-pos-x');
+    root.style.removeProperty('--md-bg-pos-y');
+    lastAutoFocalState = {
+      enabled: false,
+      url,
+      focal,
+      heroPos: { x: prefs.wallpaperPosX, y: prefs.wallpaperPosY },
+      bgPos: { x: prefs.wallpaperPosX, y: prefs.wallpaperPosY },
+    };
+    window.dispatchEvent(new CustomEvent('lumina:focal-updated', { detail: lastAutoFocalState }));
+    return;
+  }
+
+  const { w: natW, h: natH } = resolveCurrentImageNaturalSize(focal);
+  const mobile = isMobileViewport();
+
+  // 1. Project onto Hero Banner (#hero-banner-img) keeping face inside unoccluded band above bottom text
+  const heroVisual = document.querySelector<HTMLElement>('.hero-banner-visual');
+  const heroOverlay = document.getElementById('hero-text-overlay');
+  const heroBoxW = heroVisual?.clientWidth || (mobile ? Math.max(320, window.innerWidth - 32) : 1360);
+  const heroBoxH = heroVisual?.clientHeight || (mobile ? 310 : 320);
+  const overlayH = heroOverlay?.offsetHeight || heroBoxH * 0.42;
+  const clearBandH = Math.max(heroBoxH * 0.44, heroBoxH - overlayH * 0.72);
+  const heroTargetY = Math.max(0.24, Math.min(0.42, (clearBandH * 0.5) / heroBoxH));
+  const heroPos = computeCoverObjectPosition(natW, natH, heroBoxW, heroBoxH, focal, {
+    x: 0.5,
+    y: heroTargetY,
+  });
+
+  // 2. Project onto Fullscreen / Translucent Wallpaper (#global-wallpaper-img)
+  const vw = Math.max(320, window.innerWidth || 390);
+  const vh = Math.max(320, window.innerHeight || 844);
+  const bgPos = computeCoverObjectPosition(natW, natH, vw, vh, focal, {
+    x: 0.5,
+    y: mobile ? 0.36 : 0.4,
+  });
+
+  root.style.setProperty('--md-hero-pos-x', `${heroPos.x}%`);
+  root.style.setProperty('--md-hero-pos-y', `${heroPos.y}%`);
+  root.style.setProperty('--md-bg-pos-x', `${bgPos.x}%`);
+  root.style.setProperty('--md-bg-pos-y', `${bgPos.y}%`);
+
+  lastAutoFocalState = {
+    enabled: true,
+    url,
+    focal,
+    heroPos,
+    bgPos,
+  };
+  window.dispatchEvent(new CustomEvent('lumina:focal-updated', { detail: lastAutoFocalState }));
+}
+
+export function syncSmartWallpaperFraming(urlOverride?: string, prefsOverride?: UserPrefs): void {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  const url = (urlOverride || getRandomBgWindow().__SONETTO_ACTIVE_BG__ || '').trim();
+  const prefs = prefsOverride || loadPrefs();
+  const root = document.documentElement;
+
+  if (prefs.wallpaperAutoFocus === false) {
+    root.style.removeProperty('--md-hero-pos-x');
+    root.style.removeProperty('--md-hero-pos-y');
+    root.style.removeProperty('--md-bg-pos-x');
+    root.style.removeProperty('--md-bg-pos-y');
+    const fallback = getCachedFocalPoint(url) || getHeuristicFallbackFocal();
+    lastAutoFocalState = {
+      enabled: false,
+      url,
+      focal: fallback,
+      heroPos: { x: prefs.wallpaperPosX, y: prefs.wallpaperPosY },
+      bgPos: { x: prefs.wallpaperPosX, y: prefs.wallpaperPosY },
+    };
+    window.dispatchEvent(new CustomEvent('lumina:focal-updated', { detail: lastAutoFocalState }));
+    return;
+  }
+
+  if (!url) return;
+
+  // Immediate synchronous pass using cached detection or portrait-aware heuristic
+  const cached = getCachedFocalPoint(url);
+  if (cached) {
+    applyComputedFraming(url, cached, prefs);
+    return;
+  }
+
+  const dims = resolveCurrentImageNaturalSize(null);
+  applyComputedFraming(url, getHeuristicFallbackFocal(dims.w, dims.h), prefs);
+
+  // Async pixel-level face/portrait recognition (cached in localStorage after first run)
+  const seq = ++focalRequestSeq;
+  detectImageFocalPoint(url, dims).then((detected) => {
+    if (seq !== focalRequestSeq) return;
+    if (getRandomBgWindow().__SONETTO_ACTIVE_BG__ !== url) return;
+    applyComputedFraming(url, detected);
+  });
+}
+
+function setRenderedWallpaperElements(url: string, prefsOverride?: UserPrefs): void {
   getRandomBgWindow().__SONETTO_ACTIVE_BG__ = url;
   const backdropImgEl = document.getElementById('global-wallpaper-img') as HTMLImageElement | null;
   if (backdropImgEl) {
@@ -308,6 +449,10 @@ function setRenderedWallpaperElements(url: string): void {
         if (backdropImgEl.getAttribute('src') !== wallpaperConfig.fullscreenImage) {
           backdropImgEl.src = wallpaperConfig.fullscreenImage;
         }
+      });
+      backdropImgEl.addEventListener('load', () => {
+        const cur = getRandomBgWindow().__SONETTO_ACTIVE_BG__;
+        if (cur) syncSmartWallpaperFraming(cur);
       });
     }
     if (backdropImgEl.getAttribute('src') !== url) {
@@ -324,11 +469,17 @@ function setRenderedWallpaperElements(url: string): void {
           heroImgEl.src = wallpaperConfig.bannerImage;
         }
       });
+      heroImgEl.addEventListener('load', () => {
+        const cur = getRandomBgWindow().__SONETTO_ACTIVE_BG__;
+        if (cur) syncSmartWallpaperFraming(cur);
+      });
     }
     if (heroImgEl.getAttribute('src') !== url) {
       heroImgEl.src = url;
     }
   }
+
+  syncSmartWallpaperFraming(url, prefsOverride);
 }
 
 async function fetchConcreteRandomWallpaper(forceNew = false, sourceIdOverride?: string): Promise<string> {
@@ -600,7 +751,7 @@ export function applyPrefs(prefs: UserPrefs, persist = true, options?: { silent?
   root.style.setProperty('--md-wallpaper-pos-y', `${posY}%`);
 
   if (prefs.wallpaperImage === '__reverse1999__' || !prefs.wallpaperImage) {
-    setRenderedWallpaperElements(getOrPickReverse1999Wallpaper(false));
+    setRenderedWallpaperElements(getOrPickReverse1999Wallpaper(false), prefs);
     // Warm up full live Reverse: 1999 catalog in the background for rerolls without flashing current image
     void loadLiveR1999Pool();
   } else if (prefs.wallpaperImage === '__random__') {
@@ -612,12 +763,12 @@ export function applyPrefs(prefs: UserPrefs, persist = true, options?: { silent?
       win.__SONETTO_RANDOM_DEVICE__ === device &&
       win.__SONETTO_RANDOM_SOURCE__ === activeSourceId
     ) {
-      setRenderedWallpaperElements(win.__SONETTO_RANDOM_BG__);
+      setRenderedWallpaperElements(win.__SONETTO_RANDOM_BG__, prefs);
     } else {
       fetchConcreteRandomWallpaper(false, activeSourceId).then((resolvedUrl) => {
         const latest = loadPrefs();
         if (latest.wallpaperImage === '__random__') {
-          setRenderedWallpaperElements(resolvedUrl);
+          setRenderedWallpaperElements(resolvedUrl, latest);
           if (latest.profileBgImage === '__wallpaper__') {
             setRenderedProfileBgElements(resolvedUrl, latest.profileBgPosY ?? 50);
           }
@@ -626,7 +777,7 @@ export function applyPrefs(prefs: UserPrefs, persist = true, options?: { silent?
       });
     }
   } else {
-    setRenderedWallpaperElements(resolveWallpaperUrl(prefs.wallpaperImage));
+    setRenderedWallpaperElements(resolveWallpaperUrl(prefs.wallpaperImage), prefs);
   }
 
   // Profile card header background image & vertical framing
@@ -825,6 +976,7 @@ export function clearCustomWallpaper(): UserPrefs {
     wallpaperBlur: 0,
     wallpaperPosX: 50,
     wallpaperPosY: 50,
+    wallpaperAutoFocus: true,
     wallpaperLocked: false,
   });
 }
@@ -1165,7 +1317,17 @@ export function initLuminaRuntime(): void {
       const latest = loadPrefs();
       if (latest.wallpaperImage === '__random__' || latest.wallpaperImage === '__reverse1999__') {
         applyPrefs(latest, false);
+      } else {
+        syncSmartWallpaperFraming();
       }
+    });
+
+    let focalResizeTimer = 0;
+    window.addEventListener('resize', () => {
+      window.clearTimeout(focalResizeTimer);
+      focalResizeTimer = window.setTimeout(() => {
+        syncSmartWallpaperFraming();
+      }, 120);
     });
 
     window.addEventListener('keydown', (e) => {
@@ -1212,6 +1374,8 @@ export function initLuminaRuntime(): void {
       lockPageScroll,
       unlockPageScroll,
       releaseAllScrollLocks,
+      getAutoFocalState,
+      syncSmartWallpaperFraming,
       presets: M3_SEED_PRESETS,
     };
   }

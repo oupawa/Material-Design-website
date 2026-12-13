@@ -1852,6 +1852,102 @@ async function handleRandomWallpaperRoute(request: Request, url: URL): Promise<R
 }
 
 /* ============================================================================
+   CORS-Safe Image Proxy for Client-Side Smart Portrait/Face Focal Detection
+   ============================================================================ */
+const ALLOWED_PROXY_IMAGE_MIMES = new Set([
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+  'image/avif',
+  'image/gif',
+]);
+const MAX_PROXY_IMAGE_BYTES = 15 * 1024 * 1024;
+
+async function handleImageCorsProxyRoute(request: Request, url: URL): Promise<Response> {
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    return jsonResponse({ error: 'Method Not Allowed' }, 405);
+  }
+  const rawTarget = (url.searchParams.get('url') || '').trim();
+  const target = toHttpsUrl(rawTarget);
+  if (!target || !isSafePublicHttpsUrl(target)) {
+    return jsonResponse({ error: 'Invalid image URL' }, 400);
+  }
+
+  const edgeCache = getEdgeCache();
+  const cacheKey = new Request(`https://image-cors-cache.sonetto.internal/v1?url=${encodeURIComponent(target)}`);
+  if (edgeCache && request.method === 'GET') {
+    try {
+      const hit = await edgeCache.match(cacheKey);
+      if (hit) return hit;
+    } catch {}
+  }
+
+  try {
+    let current = target;
+    let upstream: Response | null = null;
+    for (let hop = 0; hop < 4; hop++) {
+      if (!isSafePublicHttpsUrl(current)) {
+        return jsonResponse({ error: 'Blocked unsafe upstream URL' }, 400);
+      }
+      const parsedHost = new URL(current).hostname.toLowerCase();
+      const headers: Record<string, string> = {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+        Accept: 'image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8',
+      };
+      if (parsedHost.endsWith('sl916.com') || parsedHost.endsWith('bluepoch.com')) {
+        headers.Referer = 'https://re.bluepoch.com/';
+      }
+      const res = await fetch(current, { method: 'GET', redirect: 'manual', headers });
+      const loc = res.headers.get('location');
+      if (res.status >= 300 && res.status < 400 && loc) {
+        current = toHttpsUrl(new URL(loc, current).toString());
+        continue;
+      }
+      upstream = res;
+      break;
+    }
+
+    if (!upstream || !upstream.ok) {
+      return jsonResponse({ error: 'Upstream image fetch failed' }, 502);
+    }
+
+    const mime = (upstream.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+    if (!ALLOWED_PROXY_IMAGE_MIMES.has(mime)) {
+      return jsonResponse({ error: 'Unsupported content type' }, 415);
+    }
+
+    const declaredLen = Number(upstream.headers.get('content-length') || '0');
+    if (declaredLen > MAX_PROXY_IMAGE_BYTES) {
+      return jsonResponse({ error: 'Image too large' }, 413);
+    }
+
+    const body = request.method === 'HEAD' ? null : await upstream.arrayBuffer();
+    if (body && body.byteLength > MAX_PROXY_IMAGE_BYTES) {
+      return jsonResponse({ error: 'Image too large' }, 413);
+    }
+
+    const outHeaders = new Headers({
+      'Content-Type': mime,
+      'Cache-Control': 'public, max-age=86400, s-maxage=604800',
+      'Access-Control-Allow-Origin': '*',
+      'X-Content-Type-Options': 'nosniff',
+    });
+    if (body) outHeaders.set('Content-Length', String(body.byteLength));
+
+    const response = new Response(body, { status: 200, headers: outHeaders });
+    if (edgeCache && request.method === 'GET' && body && body.byteLength <= 6 * 1024 * 1024) {
+      try {
+        await edgeCache.put(cacheKey, response.clone());
+      } catch {}
+    }
+    return response;
+  } catch {
+    return jsonResponse({ error: 'Image proxy error' }, 502);
+  }
+}
+
+/* ============================================================================
    Reverse: 1999 Official Wallpaper Sync API (re.bluepoch.com)
    ============================================================================ */
 export interface Reverse1999WallpaperItem {
@@ -2062,6 +2158,11 @@ export default {
     // 3. Random Wallpaper Resolver (resolves exact CDN URL so user can lock current image)
     if (url.pathname === '/api/random-wallpaper' || url.pathname === '/api/random-wallpaper/') {
       return handleRandomWallpaperRoute(request, url);
+    }
+
+    // 3b. CORS-Safe Image Proxy for Client-Side Smart Face/Portrait Focal Detection
+    if (url.pathname === '/api/image-cors' || url.pathname === '/api/image-cors/') {
+      return handleImageCorsProxyRoute(request, url);
     }
 
     // 4. Reverse: 1999 Official Wallpaper Sync API (re.bluepoch.com)

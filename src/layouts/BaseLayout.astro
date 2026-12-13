@@ -236,6 +236,34 @@ const ogImage = new URL(image, siteConfig.url);
           window.__SONETTO_ACTIVE_BG__ = resolved;
           var bgImg = document.getElementById('global-wallpaper-img');
           if (bgImg) bgImg.setAttribute('src', resolved);
+
+          // Apply cached or portrait-smart initial focal position synchronously before first paint
+          var autoFocus = !(prefs && prefs.wallpaperAutoFocus === false);
+          if (autoFocus) {
+            var rootEl = document.documentElement;
+            var initX = 50;
+            var initHeroY = isMob ? 22 : 34;
+            var initBgY = isMob ? 32 : 40;
+            try {
+              var fcRaw = localStorage.getItem('lumina_m3e_focal_cache_v1');
+              if (fcRaw) {
+                var fc = JSON.parse(fcRaw);
+                var key = resolved.indexOf('data:image/') === 0
+                  ? 'data:' + resolved.length + ':' + resolved.slice(0, 64) + ':' + resolved.slice(-32)
+                  : resolved;
+                var hit = fc && fc[key];
+                if (hit && typeof hit.x === 'number' && typeof hit.y === 'number') {
+                  initX = Math.round(hit.x * 1000) / 10;
+                  initHeroY = Math.round(Math.max(0, Math.min(1, hit.y - 0.06)) * 1000) / 10;
+                  initBgY = Math.round(hit.y * 1000) / 10;
+                }
+              }
+            } catch (e) {}
+            rootEl.style.setProperty('--md-hero-pos-x', initX + '%');
+            rootEl.style.setProperty('--md-hero-pos-y', initHeroY + '%');
+            rootEl.style.setProperty('--md-bg-pos-x', initX + '%');
+            rootEl.style.setProperty('--md-bg-pos-y', initBgY + '%');
+          }
         } catch (e) {}
       })();
     </script>
