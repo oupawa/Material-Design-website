@@ -1347,8 +1347,8 @@ function sanitizeCollectionItem(
     if (totalEpisodes > 0 && watchedEpisodes > totalEpisodes) watchedEpisodes = totalEpisodes;
     const ratingNum = Number(raw.rating);
     const rating = Number.isFinite(ratingNum)
-      ? Math.round(Math.max(0, Math.min(5, ratingNum)) * 10) / 10
-      : 4.5;
+      ? Math.round(Math.max(0, Math.min(10, ratingNum)) * 10) / 10
+      : 0;
     const link = str('link');
     if (link && !isSafeHttpOnlyUrl(link)) {
       return { error: 'Bangumi / 详情链接须以 http:// 或 https:// 开头' };
@@ -1551,8 +1551,7 @@ async function handleBangumiSearch(q: string, kind: string): Promise<Response> {
           const eps = Number(s.eps) || Number(s.total_episodes) || 0;
           const date = (s.date || '').trim();
           const year = /^\d{4}/.test(date) ? date.slice(0, 4) : '';
-          const bgmScore = Number(s.rating?.score) || 0;
-          const rating5 = bgmScore > 0 ? Math.round((bgmScore / 2) * 10) / 10 : 4.5;
+          const bgmScore = Math.round((Number(s.rating?.score) || 0) * 10) / 10;
           return {
             id,
             title,
@@ -1563,8 +1562,8 @@ async function handleBangumiSearch(q: string, kind: string): Promise<Response> {
             year,
             date,
             platform: (s.platform || '').trim() || (s.type === 6 ? '剧集' : 'TV'),
-            bgmScore: Math.round(bgmScore * 10) / 10,
-            rating5,
+            bgmScore,
+            rating: bgmScore,
             genres: pickCleanBangumiGenres(s.tags, s.meta_tags),
             summary: cleanBangumiSummary(s.summary || ''),
             link: `https://bgm.tv/subject/${id}`,
@@ -1609,7 +1608,7 @@ async function handleBangumiSearch(q: string, kind: string): Promise<Response> {
         const thumb = toHttpsUrl(s.images?.common || s.images?.medium || s.images?.small || cover);
         const date = (s.air_date || '').trim();
         const year = /^\d{4}/.test(date) ? date.slice(0, 4) : '';
-        const bgmScore = Number(s.rating?.score) || 0;
+        const bgmScore = Math.round((Number(s.rating?.score) || 0) * 10) / 10;
         return {
           id,
           title: cnName || origName,
@@ -1620,8 +1619,8 @@ async function handleBangumiSearch(q: string, kind: string): Promise<Response> {
           year,
           date,
           platform: 'TV',
-          bgmScore: Math.round(bgmScore * 10) / 10,
-          rating5: bgmScore > 0 ? Math.round((bgmScore / 2) * 10) / 10 : 4.5,
+          bgmScore,
+          rating: bgmScore,
           genres: [],
           summary: cleanBangumiSummary(s.summary || ''),
           link: `https://bgm.tv/subject/${id}`,

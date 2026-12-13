@@ -673,8 +673,8 @@ import ExpressiveShape from '../components/ExpressiveShape.astro';
                     <input id="anime-total" type="number" min="0" value="12" class="admin-input w-full font-mono" />
                   </div>
                   <div>
-                    <label for="anime-rating" class="mb-1 block text-xs font-bold text-on-surface-variant">评分 (0~5)</label>
-                    <input id="anime-rating" type="number" min="0" max="5" step="0.1" value="4.5" class="admin-input w-full font-mono" />
+                    <label for="anime-rating" class="mb-1 block text-xs font-bold text-on-surface-variant" title="Bangumi 10 分制评分">评分 (0~10)</label>
+                    <input id="anime-rating" type="number" min="0" max="10" step="0.1" value="8.0" placeholder="8.0" class="admin-input w-full font-mono" />
                   </div>
                   <div>
                     <label for="anime-year" class="mb-1 block text-xs font-bold text-on-surface-variant">年份</label>
@@ -2060,7 +2060,7 @@ import ExpressiveShape from '../components/ExpressiveShape.astro';
       date: string;
       platform: string;
       bgmScore: number;
-      rating5: number;
+      rating?: number;
       genres: string[];
       summary: string;
       link: string;
@@ -2243,7 +2243,10 @@ import ExpressiveShape from '../components/ExpressiveShape.astro';
           animeWatched.value = String(picked.totalEpisodes);
         }
       }
-      if (animeRating && picked.rating5 > 0) animeRating.value = String(picked.rating5);
+      if (animeRating) {
+        const bgm10 = picked.bgmScore > 0 ? picked.bgmScore : 0;
+        animeRating.value = bgm10 > 0 ? bgm10.toFixed(1) : '0';
+      }
       if (animeYear && picked.year) animeYear.value = picked.year;
       if (animeGenres && picked.genres.length > 0) animeGenres.value = picked.genres.join(', ');
       if (animeLink && picked.link) animeLink.value = picked.link;
@@ -2258,7 +2261,7 @@ import ExpressiveShape from '../components/ExpressiveShape.astro';
       closeBgmDropdown();
       showBanner(
         'info',
-        `已从 Bangumi 自动回填 <strong>${escapeHtml(picked.title)}</strong>${picked.bgmScore > 0 ? `（BGM 评分 ${picked.bgmScore} → 折合 ${picked.rating5} / 5）` : ''}，可微调进度与短评后点击添加。`
+        `已从 Bangumi 自动回填 <strong>${escapeHtml(picked.title)}</strong>${picked.bgmScore > 0 ? `（Bangumi 评分 ${picked.bgmScore.toFixed(1)} / 10）` : '（暂未收录 Bangumi 评分）'}，可微调进度与描述后点击添加。`
       );
     });
 
@@ -2340,7 +2343,7 @@ import ExpressiveShape from '../components/ExpressiveShape.astro';
                   <div class="flex flex-wrap items-center gap-1.5">
                     <span class="truncate text-sm font-bold text-on-surface">${escapeHtml(item.title)}</span>
                     <span class="rounded-full bg-primary-container px-2 py-0.5 text-[10px] font-bold text-on-primary-container">${escapeHtml(animeStatusLabels[item.status] || item.status)}</span>
-                    <span class="font-mono text-[11px] font-bold text-primary">★ ${escapeHtml(String(item.rating))}</span>
+                    <span class="font-mono text-[11px] font-bold text-primary">${Number(item.rating) > 0 ? `★ ${Number(item.rating).toFixed(1)} / 10` : '暂无评分'}</span>
                   </div>
                   <div class="mt-0.5 font-mono text-[11px] text-on-surface-variant">${escapeHtml(epText)}${item.year ? ` · ${escapeHtml(item.year)}` : ''}${item.genres?.length ? ` · ${escapeHtml(item.genres.join(' / '))}` : ''}</div>
                 </div>
@@ -2512,7 +2515,7 @@ import ExpressiveShape from '../components/ExpressiveShape.astro';
       if (animeStatus) animeStatus.value = 'watching';
       if (animeWatched) animeWatched.value = '0';
       if (animeTotal) animeTotal.value = '12';
-      if (animeRating) animeRating.value = '4.5';
+      if (animeRating) animeRating.value = '8.0';
       syncImagePreview('', animePreviewImg, animePreviewEmpty);
     };
     const resetProjectForm = () => {
@@ -2598,7 +2601,7 @@ import ExpressiveShape from '../components/ExpressiveShape.astro';
               status: animeStatus?.value || 'watching',
               watchedEpisodes: Number(animeWatched?.value || 0),
               totalEpisodes: Number(animeTotal?.value || 12),
-              rating: Number(animeRating?.value || 4.5),
+              rating: animeRating && animeRating.value.trim() !== '' ? Number(animeRating.value) : 0,
               year: animeYear?.value.trim() || '',
               genres: animeGenres?.value || '',
               link: animeLink?.value.trim() || '',

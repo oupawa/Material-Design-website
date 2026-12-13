@@ -10,7 +10,7 @@ export interface AnimeItem {
   status: AnimeStatus;
   watchedEpisodes: number;
   totalEpisodes: number;
-  rating: number; // out of 5
+  rating: number; // out of 10 (Bangumi 10-point scale)
   year: string;
   genres: string[];
   review: string;
