@@ -9,7 +9,19 @@
     "binding": "ASSETS",
     "not_found_handling": "404-page",
     "html_handling": "auto-trailing-slash",
-    "run_worker_first": ["/api/*"]
+    "run_worker_first": [
+      "/*",
+      "!/_astro/*",
+      "!/images/*",
+      "!/pagefind/*",
+      "!/favicon.svg",
+      "!/favicon.ico",
+      "!/robots.txt",
+      "!/rss.xml",
+      "!/sitemap-index.xml",
+      "!/sitemap-*.xml",
+      "!/search-index.json"
+    ]
   },
   "kv_namespaces": [
     {

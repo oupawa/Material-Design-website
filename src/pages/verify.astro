@@ -1,0 +1,480 @@
+---
+import '../styles/global.css';
+import ExpressiveShape from '../components/ExpressiveShape.astro';
+import Icon from '../components/Icon.astro';
+import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
+import { siteConfig } from '../config';
+---
+
+<!doctype html>
+<html
+  lang={siteConfig.lang}
+  data-color-spec="2025"
+  data-variant={siteConfig.theme.defaultVariant}
+  data-font={siteConfig.layout.defaultFont}
+>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/svg+xml" href={siteConfig.favicon} />
+    <title>安全验证 · {siteConfig.title}</title>
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="turnstile-site-key" content="" />
+    <meta name="turnstile-ttl-hours" content="24" />
+
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+
+    <!-- Anti-FOUC synchronous Material 3 Expressive token restorer -->
+    <script is:inline>
+      (function restoreGateThemeBeforePaint() {
+        try {
+          var raw = localStorage.getItem('lumina_m3e_tokens_v3');
+          var prefsRaw = localStorage.getItem('lumina_m3e_prefs_v3');
+          var root = document.documentElement;
+          var prefs = prefsRaw ? JSON.parse(prefsRaw) : null;
+          var mode = prefs && prefs.mode ? prefs.mode : 'system';
+          var isDark =
+            mode === 'dark' ||
+            (mode === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          root.classList.toggle('dark', isDark);
+
+          if (prefs) {
+            if (prefs.font) root.dataset.font = prefs.font;
+            if (prefs.variant) root.dataset.variant = prefs.variant;
+            if (typeof prefs.roundness === 'number') {
+              var effRond = prefs.font === 'rounded' ? Math.max(85, prefs.roundness) : prefs.roundness;
+              root.style.setProperty('--md-font-rond', String(effRond));
+            }
+          }
+
+          if (raw) {
+            var cached = JSON.parse(raw);
+            if (cached && cached.tokens && cached.isDark === isDark) {
+              for (var key in cached.tokens) {
+                root.style.setProperty(key, cached.tokens[key]);
+              }
+            }
+          }
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+
+  <body class="relative flex min-h-[100dvh] items-center justify-center overflow-hidden bg-surface px-4 py-8 text-on-surface antialiased">
+    <!-- Subtle M3 Expressive Ambient Organic Shapes -->
+    <div class="pointer-events-none fixed inset-0 overflow-hidden" aria-hidden="true">
+      <ExpressiveShape
+        variant="flower-12"
+        size={420}
+        class="gate-float-a absolute -left-28 -top-28 text-primary-container/35 dark:text-primary-container/20"
+      />
+      <ExpressiveShape
+        variant="soft-burst"
+        size={380}
+        class="gate-float-b absolute -bottom-28 -right-24 text-tertiary-container/35 dark:text-tertiary-container/20"
+      />
+    </div>
+
+    <main class="relative z-10 w-full max-w-[440px]">
+      <section
+        id="turnstile-gate-card"
+        class="gate-card relative overflow-hidden rounded-[32px] border border-outline-variant/60 bg-surface-container-low/95 p-6 shadow-2xl backdrop-blur-xl sm:p-8"
+        aria-live="polite"
+      >
+        <!-- Top Row: Brand Emblem + Theme Quick Switch -->
+        <div class="flex items-start justify-between gap-3">
+          <div class="flex items-center gap-3.5">
+            <span class="relative flex h-14 w-14 shrink-0 items-center justify-center">
+              <ExpressiveShape
+                variant="cookie-9"
+                size={56}
+                class="pointer-events-none absolute inset-0 m-auto text-primary-container"
+              />
+              <span
+                role="img"
+                aria-label="十四行诗 Sonetto 莫奈线条头像"
+                class="sonetto-monet-icon relative z-10 block h-10 w-10 shrink-0"
+              />
+            </span>
+            <div class="min-w-0">
+              <div class="truncate text-lg font-extrabold tracking-tight text-on-surface">
+                {siteConfig.title}
+              </div>
+              <div class="mt-0.5 flex items-center gap-1.5 text-xs font-semibold text-primary">
+                <Icon name="verified_user" size={14} />
+                <span>Keep on, keeping on</span>
+              </div>
+            </div>
+          </div>
+
+          <button
+            id="gate-theme-toggle"
+            type="button"
+            class="md3-icon-btn shrink-0"
+            aria-label="切换浅色或深色外观"
+            title="切换浅色 / 深色模式"
+          >
+            <span class="hidden dark:inline-flex"><Icon name="light_mode" size={20} /></span>
+            <span class="inline-flex dark:hidden"><Icon name="dark_mode" size={20} /></span>
+          </button>
+        </div>
+
+        <!-- Headline & Friendly Subtitle -->
+        <div class="mt-6">
+          <h1 class="m3e-headline-emphasized text-2xl text-on-surface sm:text-[26px]">
+            请先完成安全验证
+          </h1>
+          <p id="gate-subtitle" class="mt-2 text-sm leading-relaxed text-on-surface-variant">
+            正在确认您的访问环境以抵御恶意爬虫与自动化请求，验证通过后
+            <span id="gate-ttl-label" class="font-bold text-on-surface">24 小时</span>内可直接畅行全站。
+          </p>
+        </div>
+
+        <!-- Verification Stage -->
+        <div class="mt-6 rounded-[24px] border border-outline-variant/50 bg-surface-container p-4 sm:p-5">
+          <!-- Loading State -->
+          <div id="gate-loading" class="flex flex-col items-center justify-center gap-3 py-4 text-center">
+            <M3LoadingIndicator size="sm" contained label="正在加载安全验证" />
+            <p class="text-xs font-semibold text-on-surface-variant">
+              正在连接 Cloudflare Turnstile 安全网络...
+            </p>
+          </div>
+
+          <!-- Official Cloudflare Turnstile Widget Mount -->
+          <div id="turnstile-widget-wrap" class="hidden flex-col items-center justify-center">
+            <div id="turnstile-widget-slot" class="flex min-h-[66px] w-full items-center justify-center" />
+          </div>
+
+          <!-- Verifying State -->
+          <div id="gate-verifying" class="mt-3 hidden items-center justify-center gap-2.5 rounded-2xl bg-secondary-container/70 px-3.5 py-2.5 text-xs font-bold text-on-secondary-container">
+            <M3LoadingIndicator size="xs" label="正在核验凭证" />
+            <span>正在核验安全凭证，请稍候...</span>
+          </div>
+
+          <!-- Success State -->
+          <div id="gate-success" class="hidden flex-col items-center justify-center gap-2.5 py-3 text-center">
+            <span class="flex h-12 w-12 items-center justify-center rounded-full bg-primary-container text-on-primary-container shadow-xs">
+              <Icon name="verified_user" size={24} />
+            </span>
+            <p class="text-sm font-extrabold text-on-surface">验证通过</p>
+            <p class="text-xs text-on-surface-variant">正在为您进入 {siteConfig.title}...</p>
+          </div>
+
+          <!-- Error State -->
+          <div id="gate-error" class="mt-3 hidden flex-col items-center gap-2.5 rounded-2xl bg-error-container/75 px-3.5 py-3 text-center text-xs font-semibold text-on-error-container">
+            <p id="gate-error-text">验证未通过或已过期，请点击下方按钮重试。</p>
+            <button id="gate-retry-btn" type="button" class="md3-btn md3-btn-tonal h-9 px-4 text-xs">
+              <Icon name="restart_alt" size={16} />
+              <span>重新验证</span>
+            </button>
+          </div>
+
+          <!-- Unconfigured Preview Notice (local dev or before Cloudflare keys are added) -->
+          <div id="gate-preview" class="hidden flex-col items-center gap-3 py-2 text-center">
+            <span class="flex h-11 w-11 items-center justify-center rounded-2xl bg-secondary-container text-on-secondary-container">
+              <Icon name="info" size={22} />
+            </span>
+            <div class="space-y-1">
+              <p class="text-sm font-bold text-on-surface">Turnstile 预览模式</p>
+              <p class="text-xs leading-relaxed text-on-surface-variant">
+                尚未在 Cloudflare Workers 环境变量中配置
+                <code class="rounded bg-surface-container-highest px-1.5 py-0.5 font-mono text-[11px]">TURNSTILE_SITE_KEY</code>
+                与
+                <code class="rounded bg-surface-container-highest px-1.5 py-0.5 font-mono text-[11px]">TURNSTILE_SECRET_KEY</code>，当前仅展示界面样式。
+              </p>
+            </div>
+            <a href="/" class="md3-btn md3-btn-filled h-10 px-5 text-xs">
+              <Icon name="home" size={16} />
+              <span>返回首页</span>
+            </a>
+          </div>
+        </div>
+
+        <!-- Privacy & Security Footer -->
+        <div class="mt-5 flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-on-surface-variant">
+          <span class="inline-flex items-center gap-1.5 font-medium">
+            <Icon name="cloud" size={14} class="text-primary" />
+            <span>Protected by Cloudflare Turnstile</span>
+          </span>
+          <span id="gate-host-label" class="font-mono opacity-80">sonetto.wiki</span>
+        </div>
+      </section>
+    </main>
+
+    <style>
+      .sonetto-monet-icon {
+        background-color: var(--md-sys-color-on-primary-container);
+        -webkit-mask-image: url('/images/sonetto-monet-line.png');
+        mask-image: url('/images/sonetto-monet-line.png');
+        -webkit-mask-size: contain;
+        mask-size: contain;
+        -webkit-mask-repeat: no-repeat;
+        mask-repeat: no-repeat;
+        -webkit-mask-position: center;
+        mask-position: center;
+        transition: background-color 220ms var(--md-sys-motion-emphasized);
+      }
+      .gate-card {
+        animation: gateCardEnter 380ms var(--md-sys-motion-emphasized) both;
+      }
+      @keyframes gateCardEnter {
+        from {
+          opacity: 0;
+          transform: translate3d(0, 14px, 0) scale(0.98);
+        }
+        to {
+          opacity: 1;
+          transform: translate3d(0, 0, 0) scale(1);
+        }
+      }
+      .gate-float-a {
+        animation: gateDrift 26s ease-in-out infinite alternate;
+      }
+      .gate-float-b {
+        animation: gateDrift 32s ease-in-out infinite alternate-reverse;
+      }
+      @keyframes gateDrift {
+        from {
+          transform: translate3d(0, 0, 0) rotate(0deg);
+        }
+        to {
+          transform: translate3d(12px, 10px, 0) rotate(14deg);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .gate-card,
+        .gate-float-a,
+        .gate-float-b {
+          animation: none !important;
+        }
+      }
+    </style>
+
+    <script>
+      interface TurnstileApi {
+        render: (
+          container: string | HTMLElement,
+          params: {
+            sitekey: string;
+            theme?: 'light' | 'dark' | 'auto';
+            language?: string;
+            size?: 'normal' | 'compact' | 'flexible';
+            appearance?: 'always' | 'execute' | 'interaction-only';
+            callback?: (token: string) => void;
+            'expired-callback'?: () => void;
+            'error-callback'?: (code?: string) => void;
+            'timeout-callback'?: () => void;
+          }
+        ) => string;
+        reset: (widgetId?: string) => void;
+        remove: (widgetId?: string) => void;
+      }
+
+      declare global {
+        interface Window {
+          turnstile?: TurnstileApi;
+        }
+      }
+
+      (function initTurnstileGate() {
+        const siteKeyMeta = document.querySelector<HTMLMetaElement>('meta[name="turnstile-site-key"]');
+        const ttlMeta = document.querySelector<HTMLMetaElement>('meta[name="turnstile-ttl-hours"]');
+        const siteKey = (siteKeyMeta?.content || '').trim();
+        const ttlHours = (ttlMeta?.content || '24').trim();
+
+        const ttlLabel = document.getElementById('gate-ttl-label');
+        const hostLabel = document.getElementById('gate-host-label');
+        const loadingEl = document.getElementById('gate-loading');
+        const widgetWrap = document.getElementById('turnstile-widget-wrap');
+        const widgetSlot = document.getElementById('turnstile-widget-slot');
+        const verifyingEl = document.getElementById('gate-verifying');
+        const successEl = document.getElementById('gate-success');
+        const errorEl = document.getElementById('gate-error');
+        const errorTextEl = document.getElementById('gate-error-text');
+        const retryBtn = document.getElementById('gate-retry-btn');
+        const previewEl = document.getElementById('gate-preview');
+        const themeToggle = document.getElementById('gate-theme-toggle');
+
+        if (ttlLabel && ttlHours) ttlLabel.textContent = `${ttlHours} 小时`;
+        if (hostLabel) hostLabel.textContent = window.location.host || 'sonetto.wiki';
+
+        let widgetId: string | null = null;
+        let isSubmitting = false;
+        let isVerified = false;
+
+        const showError = (msg: string) => {
+          if (errorTextEl) errorTextEl.textContent = msg;
+          verifyingEl?.classList.add('hidden');
+          verifyingEl?.classList.remove('flex');
+          errorEl?.classList.remove('hidden');
+          errorEl?.classList.add('flex');
+        };
+
+        const hideError = () => {
+          errorEl?.classList.add('hidden');
+          errorEl?.classList.remove('flex');
+        };
+
+        const enterSite = () => {
+          isVerified = true;
+          hideError();
+          loadingEl?.classList.add('hidden');
+          widgetWrap?.classList.add('hidden');
+          widgetWrap?.classList.remove('flex');
+          verifyingEl?.classList.add('hidden');
+          verifyingEl?.classList.remove('flex');
+          successEl?.classList.remove('hidden');
+          successEl?.classList.add('flex');
+
+          window.setTimeout(() => {
+            const path = window.location.pathname;
+            if (path === '/verify' || path === '/verify/') {
+              window.location.replace('/');
+            } else {
+              window.location.reload();
+            }
+          }, 260);
+        };
+
+        const verifyToken = async (token: string) => {
+          if (isSubmitting || isVerified) return;
+          isSubmitting = true;
+          hideError();
+          verifyingEl?.classList.remove('hidden');
+          verifyingEl?.classList.add('flex');
+
+          try {
+            const res = await fetch('/api/turnstile/verify', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              credentials: 'same-origin',
+              body: JSON.stringify({ token }),
+            });
+            const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+            if (res.ok && data.ok) {
+              enterSite();
+              return;
+            }
+            showError('安全凭证校验失败，请重新完成人机验证。');
+            if (widgetId && window.turnstile) {
+              window.turnstile.reset(widgetId);
+            }
+          } catch {
+            showError('网络波动导致核验超时，请点击下方按钮重试。');
+            if (widgetId && window.turnstile) {
+              window.turnstile.reset(widgetId);
+            }
+          } finally {
+            isSubmitting = false;
+          }
+        };
+
+        const renderWidget = () => {
+          if (!siteKey || !widgetSlot || !window.turnstile || isVerified) return;
+          if (widgetId) {
+            try {
+              window.turnstile.remove(widgetId);
+            } catch {}
+            widgetId = null;
+          }
+          widgetSlot.innerHTML = '';
+          loadingEl?.classList.add('hidden');
+          widgetWrap?.classList.remove('hidden');
+          widgetWrap?.classList.add('flex');
+
+          const isDark = document.documentElement.classList.contains('dark');
+          widgetId = window.turnstile.render(widgetSlot, {
+            sitekey: siteKey,
+            theme: isDark ? 'dark' : 'light',
+            language: 'zh-cn',
+            size: 'flexible',
+            appearance: 'always',
+            callback: (token: string) => {
+              void verifyToken(token);
+            },
+            'expired-callback': () => {
+              if (!isVerified) showError('验证已过期，请重新勾选验证。');
+            },
+            'timeout-callback': () => {
+              if (!isVerified) showError('验证响应超时，请点击下方按钮重试。');
+            },
+            'error-callback': () => {
+              if (!isVerified) showError('验证组件加载异常，请检查网络后重试。');
+            },
+          });
+        };
+
+        retryBtn?.addEventListener('click', () => {
+          hideError();
+          if (widgetId && window.turnstile) {
+            window.turnstile.reset(widgetId);
+          } else if (window.turnstile) {
+            renderWidget();
+          } else {
+            window.location.reload();
+          }
+        });
+
+        themeToggle?.addEventListener('click', () => {
+          const root = document.documentElement;
+          const nextDark = !root.classList.contains('dark');
+          root.classList.toggle('dark', nextDark);
+
+          // Remove cached opposite-mode inline M3 color tokens so light/dark CSS tokens switch immediately
+          const toRemove: string[] = [];
+          for (let i = 0; i < root.style.length; i++) {
+            const prop = root.style[i];
+            if (prop.startsWith('--md-sys-color-')) toRemove.push(prop);
+          }
+          for (const prop of toRemove) {
+            root.style.removeProperty(prop);
+          }
+
+          try {
+            const tokensRaw = localStorage.getItem('lumina_m3e_tokens_v3');
+            if (tokensRaw) {
+              const cached = JSON.parse(tokensRaw) as { isDark?: boolean; tokens?: Record<string, string> };
+              if (cached && cached.tokens && cached.isDark === nextDark) {
+                for (const [k, v] of Object.entries(cached.tokens)) {
+                  root.style.setProperty(k, v);
+                }
+              }
+            }
+            const raw = localStorage.getItem('lumina_m3e_prefs_v3');
+            const prefs = raw ? JSON.parse(raw) : {};
+            prefs.mode = nextDark ? 'dark' : 'light';
+            localStorage.setItem('lumina_m3e_prefs_v3', JSON.stringify(prefs));
+          } catch {}
+          if (siteKey && window.turnstile && !isVerified && !isSubmitting) {
+            renderWidget();
+          }
+        });
+
+        if (!siteKey) {
+          loadingEl?.classList.add('hidden');
+          previewEl?.classList.remove('hidden');
+          previewEl?.classList.add('flex');
+          return;
+        }
+
+        const script = document.createElement('script');
+        script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+        script.async = true;
+        script.defer = true;
+        script.onload = () => {
+          renderWidget();
+        };
+        script.onerror = () => {
+          loadingEl?.classList.add('hidden');
+          showError('无法加载 Cloudflare Turnstile 脚本，请检查网络连接或稍后重试。');
+        };
+        document.head.appendChild(script);
+      })();
+    </script>
+  </body>
+</html>

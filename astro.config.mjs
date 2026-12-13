@@ -16,7 +16,11 @@ export default defineConfig({
   integrations: [
     mdx(),
     sitemap({
-      filter: (page) => !page.endsWith('/admin/') && !page.endsWith('/admin'),
+      filter: (page) =>
+        !page.endsWith('/admin/') &&
+        !page.endsWith('/admin') &&
+        !page.endsWith('/verify/') &&
+        !page.endsWith('/verify'),
     }),
   ],
   markdown: {

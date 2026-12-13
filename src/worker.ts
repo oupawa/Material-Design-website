@@ -24,7 +24,11 @@
  *   - AFDIAN_USER_ID        : Afdian developer user_id
  *   - AFDIAN_TOKEN          : Afdian developer API token
  *   - AFDIAN_WEBHOOK_SECRET : Optional shared secret for ?secret=... on webhook URL
- *   - SPONSORS_KV           : Optional Cloudflare KV binding
+ *  [Human Verification (Cloudflare Turnstile Full-Site First-Visit Gate)]
+ *   - TURNSTILE_SITE_KEY    : Public Turnstile Site Key from Cloudflare Dashboard -> Turnstile
+ *   - TURNSTILE_SECRET_KEY  : Secret Turnstile Key (encrypted Worker Secret; also signs HttpOnly clearance cookie)
+ *   - TURNSTILE_ENABLED     : Optional ("false" pauses gate without removing keys; defaults to active when keys exist)
+ *   - TURNSTILE_TTL_HOURS   : Optional clearance cookie lifetime in hours (1..168, defaults to 24)
  */
 
 interface FetcherLike {
@@ -52,6 +56,10 @@ interface Env {
   GITHUB_TOKEN?: string;
   GITHUB_REPO?: string;
   GITHUB_BRANCH?: string;
+  TURNSTILE_SITE_KEY?: string;
+  TURNSTILE_SECRET_KEY?: string;
+  TURNSTILE_ENABLED?: string;
+  TURNSTILE_TTL_HOURS?: string;
 }
 
 export interface PublicSponsor {
@@ -99,6 +107,11 @@ const DEFAULT_GITHUB_REPO = 'oupawa/Material-Design-website';
 const DEFAULT_GITHUB_BRANCH = 'main';
 const ADMIN_COOKIE_NAME = 'sonetto_admin_session';
 const ADMIN_SESSION_TTL_SEC = 60 * 60 * 24 * 7; // 7 days
+const TURNSTILE_SITEVERIFY_URL = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
+const HUMAN_COOKIE_NAME = 'sonetto_human_v1';
+const DEFAULT_HUMAN_TTL_HOURS = 24;
+const STATIC_BYPASS_EXT_RE =
+  /\.(?:js|mjs|cjs|css|map|png|jpe?g|webp|avif|gif|svg|ico|woff2?|ttf|otf|eot|json|xml|txt|webmanifest|mp3|ogg|wav|flac|mp4|webm|pdf|zip)$/i;
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024; // 5 MB
 const ALLOWED_IMAGE_EXTS = new Set(['png', 'jpg', 'jpeg', 'webp', 'gif', 'avif']);
 
@@ -2138,11 +2151,246 @@ async function handleReverse1999WallpapersRoute(request: Request, env: Env, url:
 }
 
 /* ============================================================================
+   Cloudflare Turnstile Full-Site First-Visit Gate (HMAC HttpOnly Cookie)
+   ============================================================================ */
+export function isTurnstileEnabled(env: Env): boolean {
+  const siteKey = env.TURNSTILE_SITE_KEY?.trim();
+  const secretKey = env.TURNSTILE_SECRET_KEY?.trim();
+  if (!siteKey || !secretKey) return false;
+  if (env.TURNSTILE_ENABLED?.trim().toLowerCase() === 'false') return false;
+  return true;
+}
+
+function getHumanTtlHours(env: Env): number {
+  const raw = Number(env.TURNSTILE_TTL_HOURS);
+  if (!Number.isFinite(raw) || raw < 1) return DEFAULT_HUMAN_TTL_HOURS;
+  return Math.min(168, Math.round(raw));
+}
+
+export async function createHumanPassToken(
+  secret: string,
+  ttlSec: number,
+  nowSec = Math.floor(Date.now() / 1000)
+): Promise<string> {
+  const exp = nowSec + ttlSec;
+  const sig = await hmacSha256Hex(secret, `sonetto-human-pass-v1:${exp}`);
+  return `${exp}.${sig}`;
+}
+
+export async function verifyHumanPassToken(
+  token: string,
+  secret: string,
+  nowSec = Math.floor(Date.now() / 1000)
+): Promise<boolean> {
+  const dot = token.indexOf('.');
+  if (dot <= 0) return false;
+  const expStr = token.slice(0, dot);
+  const sig = token.slice(dot + 1);
+  if (!/^\d+$/.test(expStr) || !/^[0-9a-f]{64}$/.test(sig)) return false;
+  const exp = Number(expStr);
+  if (!Number.isFinite(exp) || exp <= nowSec) return false;
+  const expectedSig = await hmacSha256Hex(secret, `sonetto-human-pass-v1:${exp}`);
+  return timingSafeEqualStr(sig, expectedSig);
+}
+
+async function hasValidHumanPass(request: Request, env: Env): Promise<boolean> {
+  const secret = env.TURNSTILE_SECRET_KEY?.trim();
+  if (!secret) return true;
+  const token = getCookie(request, HUMAN_COOKIE_NAME);
+  if (!token) return false;
+  return verifyHumanPassToken(token, secret);
+}
+
+function buildHumanCookieHeader(value: string, maxAge: number, isHttps: boolean): string {
+  const parts = [
+    `${HUMAN_COOKIE_NAME}=${encodeURIComponent(value)}`,
+    'Path=/',
+    'HttpOnly',
+    'SameSite=Lax',
+    `Max-Age=${maxAge}`,
+  ];
+  if (isHttps) parts.push('Secure');
+  return parts.join('; ');
+}
+
+function escapeHtmlAttr(str: string): string {
+  return str
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function isHtmlNavigationRequest(request: Request, url: URL): boolean {
+  if (request.method !== 'GET' && request.method !== 'HEAD') return false;
+  const p = url.pathname;
+  if (
+    p.startsWith('/api/') ||
+    p.startsWith('/_astro/') ||
+    p.startsWith('/images/') ||
+    p.startsWith('/pagefind/')
+  ) {
+    return false;
+  }
+  if (STATIC_BYPASS_EXT_RE.test(p)) return false;
+  return true;
+}
+
+async function serveTurnstileGatePage(env: Env, url: URL, headOnly: boolean): Promise<Response> {
+  const siteKey = env.TURNSTILE_SITE_KEY?.trim() || '';
+  const ttlHours = getHumanTtlHours(env);
+
+  let html = '';
+  try {
+    let assetRes = await env.ASSETS.fetch(
+      new Request(new URL('/verify/', url.origin), {
+        method: 'GET',
+        headers: { Accept: 'text/html' },
+      })
+    );
+    if (assetRes.status >= 300 && assetRes.status < 400) {
+      assetRes = await env.ASSETS.fetch(
+        new Request(new URL('/verify/index.html', url.origin), {
+          method: 'GET',
+          headers: { Accept: 'text/html' },
+        })
+      );
+    }
+    if (assetRes.ok) {
+      html = await assetRes.text();
+    }
+  } catch {
+    // Fall back to minimal inline gate below if asset fetch unexpectedly fails
+  }
+
+  if (html) {
+    html = html
+      .replace(
+        /<meta\s+name="turnstile-site-key"\s+content(?:="[^"]*")?\s*\/?>/i,
+        `<meta name="turnstile-site-key" content="${escapeHtmlAttr(siteKey)}">`
+      )
+      .replace(
+        /<meta\s+name="turnstile-ttl-hours"\s+content(?:="[^"]*")?\s*\/?>/i,
+        `<meta name="turnstile-ttl-hours" content="${ttlHours}">`
+      );
+  } else {
+    html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>安全验证 · Sonetto_Library</title><meta name="robots" content="noindex,nofollow"></head><body style="margin:0;min-height:100vh;display:grid;place-items:center;font-family:system-ui,sans-serif;background:#111318;color:#e2e2e9"><div style="max-width:400px;width:90%;padding:28px;border-radius:24px;background:#1d2026;text-align:center"><h1 style="margin:0 0 12px;font-size:20px">Sonetto_Library 安全验证</h1><div id="cf-slot" style="margin:20px 0"></div><p id="cf-msg" style="font-size:13px;opacity:.8">请完成下方人机验证</p></div><script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script><script>window.addEventListener('load',function(){if(!window.turnstile)return;window.turnstile.render('#cf-slot',{sitekey:${JSON.stringify(siteKey)},theme:'auto',language:'zh-cn',callback:function(token){fetch('/api/turnstile/verify',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:token})}).then(function(r){return r.json()}).then(function(d){if(d&&d.ok){location.reload()}else{document.getElementById('cf-msg').textContent='验证失败，请刷新重试'}})}})});</script></body></html>`;
+  }
+
+  return new Response(headOnly ? null : html, {
+    status: 200,
+    headers: {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'no-store, no-cache, must-revalidate, private',
+      Pragma: 'no-cache',
+      Vary: 'Cookie',
+      'X-Robots-Tag': 'noindex, nofollow',
+      'X-Sonetto-Gate': 'turnstile',
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'strict-origin-when-cross-origin',
+    },
+  });
+}
+
+interface TurnstileSiteverifyResponse {
+  success?: boolean;
+  hostname?: string;
+  challenge_ts?: string;
+  'error-codes'?: string[];
+}
+
+async function handleTurnstileVerifyRoute(request: Request, env: Env, url: URL): Promise<Response> {
+  if (!isTurnstileEnabled(env)) {
+    return jsonResponse({ ok: true, enabled: false });
+  }
+  if (request.method !== 'POST') {
+    return jsonResponse({ ok: false, error: 'Method Not Allowed' }, 405);
+  }
+
+  let token = '';
+  try {
+    const body = (await request.json()) as { token?: unknown };
+    token = typeof body?.token === 'string' ? body.token.trim() : '';
+  } catch {
+    return jsonResponse({ ok: false, error: 'Invalid JSON body' }, 400);
+  }
+
+  if (!token || token.length > 2048) {
+    return jsonResponse({ ok: false, error: 'Missing Turnstile token' }, 400);
+  }
+
+  const secretKey = env.TURNSTILE_SECRET_KEY!.trim();
+  const form = new URLSearchParams();
+  form.set('secret', secretKey);
+  form.set('response', token);
+  const remoteIp = request.headers.get('CF-Connecting-IP')?.trim();
+  if (remoteIp) form.set('remoteip', remoteIp);
+
+  let verifyData: TurnstileSiteverifyResponse | null = null;
+  try {
+    const verifyRes = await fetch(TURNSTILE_SITEVERIFY_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: form.toString(),
+    });
+    if (!verifyRes.ok) {
+      return jsonResponse({ ok: false, error: 'Upstream verification unavailable' }, 502);
+    }
+    verifyData = (await verifyRes.json()) as TurnstileSiteverifyResponse;
+  } catch {
+    return jsonResponse({ ok: false, error: 'Verification request failed' }, 502);
+  }
+
+  if (!verifyData?.success) {
+    return jsonResponse(
+      {
+        ok: false,
+        error: 'verification_failed',
+        codes: Array.isArray(verifyData?.['error-codes']) ? verifyData['error-codes'] : [],
+      },
+      403
+    );
+  }
+
+  const verifiedHost = (verifyData.hostname || '').trim().toLowerCase();
+  const currentHost = url.hostname.trim().toLowerCase();
+  const isLocalHost = currentHost === 'localhost' || currentHost === '127.0.0.1';
+  const isCloudflareTestHost = verifiedHost === 'example.com';
+  if (verifiedHost && !isCloudflareTestHost && !isLocalHost && verifiedHost !== currentHost) {
+    return jsonResponse({ ok: false, error: 'hostname_mismatch' }, 403);
+  }
+
+  const ttlSec = getHumanTtlHours(env) * 3600;
+  const passToken = await createHumanPassToken(secretKey, ttlSec);
+  const cookieHeader = buildHumanCookieHeader(passToken, ttlSec, url.protocol === 'https:');
+
+  return jsonResponse(
+    { ok: true, expiresIn: ttlSec },
+    200,
+    'no-store',
+    { 'Set-Cookie': cookieHeader }
+  );
+}
+
+/* ============================================================================
    Cloudflare Worker Fetch Handler
    ============================================================================ */
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContextLike): Promise<Response> {
     const url = new URL(request.url);
+
+    // 0. Cloudflare Turnstile Human Verification API
+    if (url.pathname === '/api/turnstile/verify' || url.pathname === '/api/turnstile/verify/') {
+      return handleTurnstileVerifyRoute(request, env, url);
+    }
+    if (url.pathname === '/api/turnstile/status' || url.pathname === '/api/turnstile/status/') {
+      if (request.method !== 'GET' && request.method !== 'HEAD') {
+        return jsonResponse({ error: 'Method Not Allowed' }, 405);
+      }
+      const enabled = isTurnstileEnabled(env);
+      const verified = enabled ? await hasValidHumanPass(request, env) : true;
+      return jsonResponse({ enabled, verified, ttlHours: getHumanTtlHours(env) });
+    }
 
     // 1. Private Admin Publishing API
     if (url.pathname.startsWith('/api/admin')) {
@@ -2151,6 +2399,12 @@ export default {
 
     // 2. Real-Time Moment Likes API
     if (url.pathname === '/api/likes' || url.pathname === '/api/likes/') {
+      if (request.method === 'POST' && isTurnstileEnabled(env)) {
+        const passed = await hasValidHumanPass(request, env);
+        if (!passed) {
+          return jsonResponse({ error: 'Human verification required' }, 403);
+        }
+      }
       return handleLikesRoute(request, env, url);
     }
 
@@ -2256,7 +2510,35 @@ export default {
       return jsonResponse({ error: 'Not Found' }, 404);
     }
 
-    // 5. Fallback to Astro Static Assets
+    // 5. Full-Site First-Visit Turnstile Gate for HTML Page Requests
+    if (isTurnstileEnabled(env) && isHtmlNavigationRequest(request, url)) {
+      const passed = await hasValidHumanPass(request, env);
+      if (!passed) {
+        return serveTurnstileGatePage(env, url, request.method === 'HEAD');
+      }
+      if (url.pathname === '/verify' || url.pathname === '/verify/') {
+        return Response.redirect(new URL('/', url.origin).toString(), 302);
+      }
+      const assetRes = await env.ASSETS.fetch(request);
+      const contentType = assetRes.headers.get('Content-Type') || '';
+      if (contentType.includes('text/html')) {
+        const outHeaders = new Headers(assetRes.headers);
+        const existingVary = outHeaders.get('Vary');
+        if (!existingVary) {
+          outHeaders.set('Vary', 'Cookie');
+        } else if (!existingVary.toLowerCase().includes('cookie')) {
+          outHeaders.set('Vary', `${existingVary}, Cookie`);
+        }
+        return new Response(assetRes.body, {
+          status: assetRes.status,
+          statusText: assetRes.statusText,
+          headers: outHeaders,
+        });
+      }
+      return assetRes;
+    }
+
+    // 6. Fallback to Astro Static Assets
     return env.ASSETS.fetch(request);
   },
 };
