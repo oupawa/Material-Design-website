@@ -19,7 +19,7 @@ const initialLabel =
     id="lumina-music-root"
     transition:persist="lumina-music-player"
     data-music-config={serializedConfig}
-    class="fixed bottom-[4.75rem] right-4 z-[45] h-12 w-12 lg:bottom-5 lg:right-5"
+    class="fixed bottom-[4.5rem] right-3 z-[45] h-11 w-11 lg:bottom-5 lg:right-5 lg:h-12 lg:w-12"
   >
     <!-- Expanded M3 Expressive Media Player Card (smoothly animates open/close from bottom-right) -->
     <div
@@ -239,7 +239,7 @@ const initialLabel =
       id="music-mini-lyric"
       type="button"
       data-visible="false"
-      class="music-mini-lyric md3-ripple flex min-h-12 items-center gap-2.5 rounded-[20px] border border-outline-variant/55 bg-surface-container-high/95 px-3.5 py-2 text-left shadow-lg backdrop-blur-md"
+      class="music-mini-lyric md3-ripple flex min-h-11 items-center gap-2 rounded-[18px] border border-outline-variant/55 bg-surface-container-high/90 px-3 py-1.5 text-left shadow-lg backdrop-blur-md sm:min-h-12 sm:gap-2.5 sm:rounded-[20px] sm:bg-surface-container-high/95 sm:px-3.5 sm:py-2"
       aria-label="展开音乐播放器查看歌词"
       title="点击展开音乐播放器"
     >
@@ -262,26 +262,26 @@ const initialLabel =
       </span>
     </button>
 
-    <!-- Compact 48×48 M3 Expressive Music FAB -->
+    <!-- Compact M3 Expressive Music FAB (44×44 mobile, 48×48 desktop) -->
     <button
       id="music-pill-toggle"
       type="button"
       data-open="false"
-      class="music-dock-fab md3-ripple relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden border border-outline-variant/55 bg-surface-container-high text-on-surface shadow-lg"
+      class="music-dock-fab md3-ripple relative flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden border border-outline-variant/55 bg-surface-container-high text-on-surface shadow-lg lg:h-12 lg:w-12"
       aria-label="展开或收起音乐播放器"
       aria-expanded="false"
       title="展开 / 收起网易云音乐播放器"
     >
       <span
         id="music-pill-badge"
-        class="relative flex h-9 w-9 shrink-0 items-center justify-center"
+        class="relative flex h-8 w-8 shrink-0 items-center justify-center lg:h-9 lg:w-9"
       >
         <ExpressiveShape
           variant="cookie-9"
           size={36}
-          class="music-fab-shape text-primary-container transition-transform duration-300"
+          class="music-fab-shape h-8 w-8 text-primary-container transition-transform duration-300 lg:h-9 lg:w-9"
         />
-        <Icon name="music_note" size={17} class="absolute text-on-primary-container" />
+        <Icon name="music_note" size={16} class="absolute text-on-primary-container" />
       </span>
     </button>
   </div>
@@ -1456,16 +1456,22 @@ const initialLabel =
   }
 
   /* Floating Mini Bilingual Lyric Capsule (visible when collapsed & playing)
-     Always position: absolute to the left of the 48×48 FAB for silky slide-in/out */
+     Always position: absolute to the left of the Music FAB for silky slide-in/out */
   .music-mini-lyric {
     position: absolute;
-    right: 3.75rem;
+    right: 3.35rem;
     bottom: 0;
     width: max-content;
-    max-width: min(340px, calc(100vw - 6rem));
+    max-width: min(260px, calc(100vw - 5rem));
     transform-origin: right center;
     cursor: pointer;
     will-change: opacity, transform;
+  }
+  @media (min-width: 640px) {
+    .music-mini-lyric {
+      right: 3.75rem;
+      max-width: min(340px, calc(100vw - 6rem));
+    }
   }
   .music-mini-lyric[data-visible="false"] {
     opacity: 0;

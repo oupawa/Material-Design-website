@@ -13,10 +13,10 @@ const categories = getCategoriesMap(posts);
 ---
 
 <BaseLayout>
-  <div class="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 lg:py-8">
+  <div class="mx-auto max-w-[1440px] px-3.5 py-4 sm:px-6 sm:py-6 lg:py-8">
     <!-- M3 Expressive Hero Banner Card -->
-    <section class="relative mb-7 overflow-visible rounded-[36px] border border-outline-variant/50 bg-surface-container-low shadow-sm">
-      <div class="hero-banner-visual relative h-[310px] w-full overflow-hidden rounded-t-[36px] sm:h-[320px]">
+    <section class="relative mb-4 overflow-visible rounded-[26px] border border-outline-variant/50 bg-surface-container-low shadow-sm sm:mb-7 sm:rounded-[36px]">
+      <div class="hero-banner-visual relative h-[236px] w-full overflow-hidden rounded-t-[26px] sm:h-[320px] sm:rounded-t-[36px]">
         <img
           id="hero-banner-img"
           src={wallpaperConfig.bannerImage}
@@ -37,10 +37,10 @@ const categories = getCategoriesMap(posts);
           })();
         </script>
         <div class="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/72 via-black/22 via-42% to-transparent" />
-        <div id="hero-text-overlay" class="absolute inset-x-0 bottom-0 p-5 text-white sm:p-10">
+        <div id="hero-text-overlay" class="absolute inset-x-0 bottom-0 p-4 text-white sm:p-10">
           <div
             id="resonance-pill"
-            class="mb-2.5 inline-flex items-center gap-1.5 rounded-full bg-white/18 px-3.5 py-1 text-xs font-bold backdrop-blur-md"
+            class="mb-2 inline-flex items-center gap-1.5 rounded-full bg-white/18 px-3 py-0.5 text-[11px] font-bold backdrop-blur-md sm:mb-2.5 sm:px-3.5 sm:py-1 sm:text-xs"
           >
             <img
               id="resonance-icon"
@@ -50,17 +50,17 @@ const categories = getCategoriesMap(posts);
               height="22"
               aria-hidden="true"
               decoding="async"
-              class="resonance-wand-icon -my-0.5 inline-block h-[22px] w-auto shrink-0 select-none object-contain align-middle"
+              class="resonance-wand-icon -my-0.5 inline-block h-[19px] w-auto shrink-0 select-none object-contain align-middle sm:h-[22px]"
             />
             <span>Resonance</span>
           </div>
-          <h1 class="m3e-display-hero text-3xl sm:text-5xl">
+          <h1 class="m3e-display-hero text-[26px] sm:text-5xl">
             {wallpaperConfig.bannerTitle}
           </h1>
           <p
             id="hero-typewriter"
             data-lines={JSON.stringify(wallpaperConfig.typewriterLines)}
-            class="mt-2 text-sm font-medium text-white/92 sm:text-base"
+            class="mt-1.5 text-xs font-medium text-white/92 sm:mt-2 sm:text-base"
           >
             {wallpaperConfig.bannerSubtitle}
           </p>
@@ -68,27 +68,39 @@ const categories = getCategoriesMap(posts);
       </div>
 
       <!-- Compact M3 Expressive Action Strip with Signature Split Button -->
-      <div class="flex flex-wrap items-center justify-between gap-4 px-6 py-4 sm:px-9">
-        <div class="flex items-center gap-3">
+      <div class="flex items-center justify-between gap-3 px-4 py-3 sm:flex-wrap sm:gap-4 sm:px-9 sm:py-4">
+        <div class="flex min-w-0 items-center gap-3">
           <span class="relative hidden h-10 w-10 shrink-0 items-center justify-center sm:flex">
             <ExpressiveShape variant="soft-burst" size={40} class="text-tertiary-container" />
             <Icon name="palette" size={18} class="absolute text-on-tertiary-container" />
           </span>
-          <div>
-            <p class="text-sm font-extrabold text-on-surface">{siteConfig.subtitle}</p>
-            <p class="text-xs text-on-surface-variant">Personal CyberHome</p>
+          <div class="min-w-0">
+            <p class="truncate text-sm font-extrabold text-on-surface">{siteConfig.subtitle}</p>
+            <p class="truncate text-[11px] text-on-surface-variant sm:text-xs">Personal CyberHome</p>
           </div>
         </div>
 
-        <div class="flex flex-wrap items-center gap-2.5">
-          <a href="/moments" class="md3-btn md3-btn-tonal h-11 px-4 text-xs font-bold">
+        <div class="flex shrink-0 items-center gap-2.5">
+          <a href="/moments" class="md3-btn md3-btn-tonal hidden h-11 px-4 text-xs font-bold sm:inline-flex">
             <Icon name="bolt" size={16} />
             <span>看看动态</span>
           </a>
 
-          <!-- Signature M3 Expressive Split Button -->
+          <!-- Signature M3 Expressive Split Button (compact single-pill dropdown on mobile) -->
           <div class="relative" id="hero-split-wrapper">
-            <div class="m3e-split-btn">
+            <button
+              id="hero-split-toggle-mobile"
+              type="button"
+              class="md3-btn md3-btn-tonal h-9 gap-1 px-3.5 text-xs font-bold sm:hidden"
+              aria-expanded="false"
+              aria-label="更多快速入口"
+            >
+              <Icon name="auto_awesome" size={15} />
+              <span>探索</span>
+              <Icon name="expand_more" size={16} />
+            </button>
+
+            <div class="m3e-split-btn hidden sm:inline-flex">
               <a href="/archive" class="m3e-split-main">
                 <Icon name="inventory" size={17} />
                 <span>浏览归档</span>
@@ -140,22 +152,22 @@ const categories = getCategoriesMap(posts);
     <div class="layout-shell" data-has-left="true" data-has-right="true">
       <SidebarLeft posts={posts} />
 
-      <section class="min-w-0">
-        <!-- Quick Filter Chips + M3 Expressive Connected Layout Group -->
-        <div class="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-[28px] bg-surface-container p-3">
-          <div class="m3e-chip-group flex flex-wrap items-center gap-1.5" id="home-category-chips">
-            <button type="button" data-cat-filter="all" class="md3-chip active">
+      <section class="layout-main-col min-w-0">
+        <!-- Quick Filter Chips + M3 Expressive Connected Layout Group (desktop/tablet only) -->
+        <div class="mb-4 flex items-center justify-between gap-2.5 rounded-[22px] bg-surface-container p-2 sm:mb-5 sm:flex-wrap sm:gap-3 sm:rounded-[28px] sm:p-3">
+          <div class="m3e-chip-group no-scrollbar flex min-w-0 flex-nowrap items-center gap-1.5 overflow-x-auto sm:flex-wrap" id="home-category-chips">
+            <button type="button" data-cat-filter="all" class="md3-chip active shrink-0">
               全部 ({posts.length})
             </button>
             {categories.map((cat) => (
-              <button type="button" data-cat-filter={cat.name} class="md3-chip">
+              <button type="button" data-cat-filter={cat.name} class="md3-chip shrink-0">
                 {cat.name} ({cat.count})
               </button>
             ))}
           </div>
 
-          <!-- Inline M3 Expressive Connected Layout Switcher -->
-          <div class="md3-segmented shrink-0" id="home-layout-switcher" aria-label="文章排版模式">
+          <!-- Inline M3 Expressive Connected Layout Switcher (hidden on mobile where layout is single-column) -->
+          <div class="md3-segmented hidden shrink-0 md:inline-flex" id="home-layout-switcher" aria-label="文章排版模式">
             <button type="button" data-layout-btn="list" title="单列列表">
               <Icon name="view_agenda" size={16} />
             </button>
@@ -188,21 +200,26 @@ const categories = getCategoriesMap(posts);
     const layoutBtns = Array.from(document.querySelectorAll<HTMLButtonElement>('#home-layout-switcher [data-layout-btn]'));
     const cards = Array.from(document.querySelectorAll<HTMLElement>('#home-post-feed .post-card'));
 
-    // M3 Expressive Split Button Dropdown
-    const splitToggle = document.getElementById('hero-split-toggle');
+    // M3 Expressive Split Button Dropdown (desktop + compact mobile trigger)
+    const splitToggles = [
+      document.getElementById('hero-split-toggle'),
+      document.getElementById('hero-split-toggle-mobile'),
+    ].filter(Boolean) as HTMLElement[];
     const splitMenu = document.getElementById('hero-split-menu');
     const randomHueBtn = document.getElementById('hero-random-hue-btn');
 
     const closeSplit = () => {
       splitMenu?.classList.add('hidden');
-      splitToggle?.setAttribute('aria-expanded', 'false');
+      splitToggles.forEach((btn) => btn.setAttribute('aria-expanded', 'false'));
     };
 
-    splitToggle?.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const willOpen = splitMenu?.classList.contains('hidden');
-      splitMenu?.classList.toggle('hidden', !willOpen);
-      splitToggle.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+    splitToggles.forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const willOpen = splitMenu?.classList.contains('hidden');
+        splitMenu?.classList.toggle('hidden', !willOpen);
+        splitToggles.forEach((t) => t.setAttribute('aria-expanded', willOpen ? 'true' : 'false'));
+      });
     });
 
     document.addEventListener('click', (e) => {

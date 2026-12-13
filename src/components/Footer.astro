@@ -5,11 +5,11 @@ const currentYear = new Date().getFullYear();
 const yearLabel = currentYear > siteConfig.startYear ? `${siteConfig.startYear}–${currentYear}` : `${siteConfig.startYear}`;
 ---
 
-<footer id="site-footer" class="mt-16 border-t border-outline-variant/60 bg-surface-container-low pb-20 lg:pb-0">
-  <div class="mx-auto max-w-[1440px] px-4 py-10 sm:px-6">
-    <div class="flex flex-col justify-between gap-6 md:flex-row md:items-center">
+<footer id="site-footer" class="mt-10 border-t border-outline-variant/60 bg-surface-container-low pb-20 sm:mt-16 lg:pb-0">
+  <div class="mx-auto max-w-[1440px] px-4 py-7 sm:px-6 sm:py-10">
+    <div class="flex flex-col items-center justify-between gap-5 text-center md:flex-row md:items-center md:gap-6 md:text-left">
       <div class="space-y-2">
-        <div class="flex flex-wrap items-center gap-2 text-sm font-semibold text-on-surface">
+        <div class="flex flex-wrap items-center justify-center gap-2 text-xs font-semibold text-on-surface sm:text-sm md:justify-start">
           <span>© {yearLabel} {siteConfig.author}</span>
           <span class="text-outline">·</span>
           <span>{siteConfig.title}</span>
@@ -17,13 +17,13 @@ const yearLabel = currentYear > siteConfig.startYear ? `${siteConfig.startYear}�
             href={footerConfig.licenseUrl}
             target="_blank"
             rel="noopener noreferrer"
-            class="rounded-full bg-surface-container-high px-2.5 py-0.5 text-xs font-medium text-on-surface-variant transition-colors hover:bg-secondary-container hover:text-on-secondary-container"
+            class="rounded-full bg-surface-container-high px-2.5 py-0.5 text-[11px] font-medium text-on-surface-variant transition-colors hover:bg-secondary-container hover:text-on-secondary-container sm:text-xs"
           >
             {footerConfig.licenseName}
           </a>
         </div>
 
-        <div class="flex flex-wrap items-center gap-2 text-xs text-on-surface-variant">
+        <div class="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-[11px] text-on-surface-variant sm:text-xs md:justify-start">
           <span>驱动技术：</span>
           {footerConfig.poweredBy.map((item, idx) => (
             <>
@@ -51,13 +51,13 @@ const yearLabel = currentYear > siteConfig.startYear ? `${siteConfig.startYear}�
         )}
       </div>
 
-      <nav class="flex flex-wrap items-center gap-2" aria-label="页脚链接">
+      <nav class="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 md:justify-end" aria-label="页脚链接">
         {footerConfig.links.map((link) => (
           <a
             href={link.href}
             target={link.external ? '_blank' : undefined}
             rel={link.external ? 'noopener noreferrer' : undefined}
-            class="md3-chip"
+            class="md3-chip h-7 px-2.5 text-[11px] sm:h-8 sm:px-3.5 sm:text-xs"
           >
             {link.label}
           </a>

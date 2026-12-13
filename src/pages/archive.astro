@@ -18,9 +18,9 @@ const years = Array.from(groupedByYear.entries()).sort((a, b) => b[0] - a[0]);
 ---
 
 <BaseLayout title="归档" description="按时间线、分类与标签探索全部历史文章。">
-  <div class="mx-auto max-w-5xl px-4 py-8 sm:px-6">
+  <div class="mx-auto max-w-5xl px-3.5 py-5 sm:px-6 sm:py-8">
     <!-- Page Header -->
-    <header class="md3-card-filled relative mb-6 overflow-hidden p-6 sm:p-8">
+    <header class="md3-card-filled relative mb-5 overflow-hidden p-4 sm:mb-6 sm:p-8">
       <ExpressiveShape
         variant="slanted"
         size={150}
@@ -53,22 +53,22 @@ const years = Array.from(groupedByYear.entries()).sort((a, b) => b[0] - a[0]);
       </div>
 
       <!-- Category Chips -->
-      <div class="mt-5 space-y-2.5 border-t border-outline-variant/60 pt-4">
-        <div class="flex flex-wrap items-center gap-1.5" id="archive-cat-chips">
-          <span class="mr-1 text-xs font-bold text-on-surface-variant">分类：</span>
-          <button type="button" data-filter-cat="all" class="md3-chip active">全部</button>
+      <div class="mt-4 space-y-2 border-t border-outline-variant/60 pt-3.5 sm:mt-5 sm:space-y-2.5 sm:pt-4">
+        <div class="no-scrollbar flex flex-nowrap items-center gap-1.5 overflow-x-auto sm:flex-wrap" id="archive-cat-chips">
+          <span class="mr-1 shrink-0 text-xs font-bold text-on-surface-variant">分类：</span>
+          <button type="button" data-filter-cat="all" class="md3-chip active shrink-0">全部</button>
           {categories.map((c) => (
-            <button type="button" data-filter-cat={c.name} class="md3-chip">
+            <button type="button" data-filter-cat={c.name} class="md3-chip shrink-0">
               {c.name} ({c.count})
             </button>
           ))}
         </div>
 
-        <div class="flex flex-wrap items-center gap-1.5" id="archive-tag-chips">
-          <span class="mr-1 text-xs font-bold text-on-surface-variant">标签：</span>
-          <button type="button" data-filter-tag="all" class="md3-chip active">全部</button>
+        <div class="no-scrollbar flex flex-nowrap items-center gap-1.5 overflow-x-auto sm:flex-wrap" id="archive-tag-chips">
+          <span class="mr-1 shrink-0 text-xs font-bold text-on-surface-variant">标签：</span>
+          <button type="button" data-filter-tag="all" class="md3-chip active shrink-0">全部</button>
           {tags.map((t) => (
-            <button type="button" data-filter-tag={t.name} class="md3-chip h-7 text-xs">
+            <button type="button" data-filter-tag={t.name} class="md3-chip h-7 shrink-0 text-xs">
               # {t.name}
             </button>
           ))}
@@ -77,9 +77,9 @@ const years = Array.from(groupedByYear.entries()).sort((a, b) => b[0] - a[0]);
     </header>
 
     <!-- Timeline by Year -->
-    <div id="archive-timeline" class="space-y-6">
+    <div id="archive-timeline" class="space-y-4 sm:space-y-6">
       {years.map(([year, items]) => (
-        <section class="archive-year-group md3-card-elevated p-6 sm:p-7">
+        <section class="archive-year-group md3-card-elevated p-4 sm:p-7">
           <div class="mb-4 flex items-center justify-between border-b border-outline-variant/60 pb-3">
             <h2 class="font-mono text-2xl font-extrabold text-primary">{year}</h2>
             <span class="year-count rounded-full bg-secondary-container px-3 py-0.5 text-xs font-bold text-on-secondary-container">

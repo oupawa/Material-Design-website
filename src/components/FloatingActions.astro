@@ -2,15 +2,15 @@
 import Icon from './Icon.astro';
 ---
 
-<div class="fixed bottom-[8.5rem] right-4 z-40 flex flex-col items-end gap-2.5 lg:bottom-20 lg:right-5">
+<div class="fixed bottom-[7.75rem] right-3 z-40 flex flex-col items-end gap-2 lg:bottom-20 lg:right-5 lg:gap-2.5">
   <!-- Exit Immersive Mode FAB (shown ONLY in immersive mode) -->
   <button
     id="exit-immersive-fab"
     type="button"
-    class="md3-fab hidden h-12 gap-2 px-4 text-sm font-bold"
+    class="md3-fab hidden h-11 gap-2 px-3.5 text-xs font-bold lg:h-12 lg:px-4 lg:text-sm"
     aria-label="退出沉浸阅读"
   >
-    <Icon name="fullscreen_exit" size={20} />
+    <Icon name="fullscreen_exit" size={19} />
     <span>退出沉浸</span>
   </button>
 
@@ -18,11 +18,11 @@ import Icon from './Icon.astro';
   <button
     id="back-to-top-fab"
     type="button"
-    class="md3-fab pointer-events-none h-12 w-12 translate-y-3 opacity-0 transition-all duration-300"
+    class="md3-fab pointer-events-none h-11 w-11 translate-y-3 opacity-0 transition-all duration-300 lg:h-12 lg:w-12"
     aria-label="返回顶部"
     title="返回顶部"
   >
-    <Icon name="arrow_upward" size={22} />
+    <Icon name="arrow_upward" size={20} />
   </button>
 </div>
 

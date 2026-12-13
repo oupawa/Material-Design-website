@@ -12,7 +12,7 @@ const navItems = [
   { href: '/', label: '首页', i18n: 'nav.home', icon: 'home' },
   { href: '/archive', label: '归档', i18n: 'nav.archive', icon: 'inventory' },
   { href: '/moments', label: '动态', i18n: 'nav.moments', icon: 'bolt' },
-  { href: '/gallery', label: '展览室', i18n: 'nav.gallery', icon: 'photo_library' },
+  { href: '/gallery', label: '展览', i18n: '', icon: 'photo_library' },
 ];
 
 const isMoreActive =
@@ -46,7 +46,7 @@ const isMoreActive =
           <span class="m3e-mnav-pill relative flex h-8 w-14 items-center justify-center rounded-full">
             <Icon name={item.icon} size={20} />
           </span>
-          <span class="m3e-mnav-label text-[11px] leading-none" data-i18n={item.i18n}>
+          <span class="m3e-mnav-label text-[11px] leading-none" data-i18n={item.i18n || undefined}>
             {item.label}
           </span>
         </a>
@@ -79,7 +79,8 @@ const isMoreActive =
                 opacity 200ms var(--md-sys-motion-emphasized);
   }
   :global(html[data-immersive="true"]) .m3e-mobile-navbar,
-  :global(html[data-music-open="true"]) .m3e-mobile-navbar {
+  :global(html[data-music-open="true"]) .m3e-mobile-navbar,
+  :global(html[data-reader-bar="true"]) .m3e-mobile-navbar {
     transform: translateY(105%);
     opacity: 0;
     pointer-events: none;

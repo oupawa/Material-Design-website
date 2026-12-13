@@ -324,6 +324,22 @@ h1, h2, h3, .m3e-display {
     background-color: var(--md-sys-color-surface-container-low);
   }
 
+  @media (max-width: 639px) {
+    .md3-card-elevated,
+    .md3-card-filled,
+    .md3-card-outlined {
+      border-radius: 22px;
+    }
+  }
+
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+
   /* M3 Expressive Buttons — calm grounded state layer & corner morph, zero bounce */
   .md3-btn {
     position: relative;
@@ -878,11 +894,32 @@ html[data-wallpaper="fullscreen"] .hero-banner-visual {
    ============================================================================ */
 .layout-shell {
   display: grid;
-  gap: 1.5rem;
+  gap: 1.125rem;
   grid-template-columns: minmax(0, 1fr);
 }
 
+@media (max-width: 1023px) {
+  /* Mobile Content-First: always present main feed / article above sidebars */
+  .layout-shell > .layout-main-col {
+    order: 1;
+  }
+  .layout-shell > .sidebar-left-col {
+    order: 2;
+  }
+  .layout-shell > .sidebar-right-col {
+    order: 3;
+  }
+  /* Mobile article reading hides redundant desktop sidebars (floating TOC bar handles navigation) */
+  .layout-shell[data-mobile-clean="true"] > .sidebar-left-col,
+  .layout-shell[data-mobile-clean="true"] > .sidebar-right-col {
+    display: none;
+  }
+}
+
 @media (min-width: 1024px) {
+  .layout-shell {
+    gap: 1.5rem;
+  }
   .layout-shell[data-has-left="true"] {
     grid-template-columns: 280px minmax(0, 1fr);
   }

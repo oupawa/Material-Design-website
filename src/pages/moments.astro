@@ -17,9 +17,9 @@ const allTags = Array.from(new Set(moments.flatMap((m) => m.data.tags)));
 ---
 
 <BaseLayout title="动态与瞬间" description="记录日常碎片、设计灵感与技术随想的轻量时间线。">
-  <div class="mx-auto max-w-4xl px-4 py-8 sm:px-6">
+  <div class="mx-auto max-w-4xl px-3.5 py-5 sm:px-6 sm:py-8">
     <!-- Header -->
-    <header class="md3-card-filled relative mb-6 overflow-hidden p-6 sm:p-8">
+    <header class="md3-card-filled relative mb-5 overflow-hidden p-4 sm:mb-6 sm:p-8">
       <ExpressiveShape
         variant="sunny"
         size={150}
@@ -31,18 +31,18 @@ const allTags = Array.from(new Set(moments.flatMap((m) => m.data.tags)));
             <Icon name="bolt" size={14} />
             <span>Moments · 瞬间与说说</span>
           </div>
-          <h1 class="m3e-headline-emphasized mt-3 text-on-surface">动态时间线</h1>
-          <p class="mt-1 text-sm text-on-surface-variant">
-            支持本地 Markdown（<code class="rounded bg-surface-container-highest px-1.5 py-0.5 font-mono text-xs">src/content/moments/</code>），共 {moments.length} 条瞬间。
+          <h1 class="m3e-headline-emphasized mt-2.5 text-on-surface sm:mt-3">动态时间线</h1>
+          <p class="mt-1 text-xs text-on-surface-variant sm:text-sm">
+            记录日常碎片、设计灵感与旅途随想 · 共 <strong class="text-primary">{moments.length}</strong> 条瞬间
           </p>
         </div>
       </div>
 
       {allTags.length > 0 && (
-        <div class="m3e-chip-group relative z-10 mt-5 flex flex-wrap items-center gap-1.5 border-t border-outline-variant/60 pt-4" id="moment-tag-filters">
-          <button type="button" data-mtag="all" class="md3-chip active">全部瞬间</button>
+        <div class="m3e-chip-group no-scrollbar relative z-10 mt-4 flex flex-nowrap items-center gap-1.5 overflow-x-auto border-t border-outline-variant/60 pt-3.5 sm:mt-5 sm:flex-wrap sm:pt-4" id="moment-tag-filters">
+          <button type="button" data-mtag="all" class="md3-chip active shrink-0">全部瞬间</button>
           {allTags.map((tag) => (
-            <button type="button" data-mtag={tag} class="md3-chip"># {tag}</button>
+            <button type="button" data-mtag={tag} class="md3-chip shrink-0"># {tag}</button>
           ))}
         </div>
       )}
@@ -50,20 +50,20 @@ const allTags = Array.from(new Set(moments.flatMap((m) => m.data.tags)));
 
     <!-- Moments Stream -->
     {renderedMoments.length === 0 ? (
-      <section class="md3-card-outlined p-10 text-center sm:p-14">
+      <section class="md3-card-outlined p-8 text-center sm:p-14">
         <div class="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-secondary-container text-on-secondary-container">
           <Icon name="bolt" size={22} />
         </div>
         <h2 class="text-base font-extrabold text-on-surface">暂无动态</h2>
         <p class="mt-1.5 text-xs text-on-surface-variant">
-          后续可在 <code class="rounded bg-surface-container-highest px-1.5 py-0.5 font-mono">src/content/moments/</code> 中新建 Markdown 文件发布日常动态。
+          新的日常碎片与随想将会在这里按时间线呈现。
         </p>
       </section>
     ) : (
-      <div class="space-y-5">
+      <div class="space-y-4 sm:space-y-5">
         {renderedMoments.map(({ entry, Content }) => (
           <article
-            class="moment-card md3-card-elevated p-5 sm:p-6"
+            class="moment-card md3-card-elevated p-4 sm:p-6"
             data-tags={entry.data.tags.join(',')}
           >
             <div class="flex items-start justify-between gap-3">

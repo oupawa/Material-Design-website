@@ -42,9 +42,9 @@ const href = `/posts/${post.slug}`;
       </a>
     )}
 
-    <div class="flex flex-1 flex-col p-5 sm:p-6">
+    <div class="flex flex-1 flex-col p-4 sm:p-6">
       <!-- Meta Top Row -->
-      <div class="mb-2.5 flex flex-wrap items-center gap-2 text-xs text-on-surface-variant">
+      <div class="mb-2 flex flex-wrap items-center gap-1.5 text-[11px] text-on-surface-variant sm:mb-2.5 sm:gap-2 sm:text-xs">
         {!data.cover && data.pinned && (
           <span class="inline-flex items-center gap-1 rounded-full bg-primary px-2.5 py-0.5 text-[11px] font-bold text-on-primary">
             <Icon name="push_pin" size={12} />
@@ -75,17 +75,17 @@ const href = `/posts/${post.slug}`;
       </div>
 
       <!-- Title -->
-      <h2 class="text-xl font-extrabold tracking-tight text-on-surface transition-colors group-hover:text-primary">
+      <h2 class="text-lg font-extrabold tracking-tight text-on-surface transition-colors group-hover:text-primary sm:text-xl">
         <a href={href} class="block">{data.title}</a>
       </h2>
 
       <!-- Description -->
-      <p class="mt-2.5 line-clamp-2 flex-1 text-sm leading-relaxed text-on-surface-variant">
+      <p class="mt-2 line-clamp-2 flex-1 text-[13px] leading-relaxed text-on-surface-variant sm:mt-2.5 sm:text-sm">
         {data.description}
       </p>
 
       <!-- Footer: Tags + Read More -->
-      <div class="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-outline-variant/50 pt-3.5">
+      <div class="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-outline-variant/50 pt-3 sm:mt-4 sm:gap-3 sm:pt-3.5">
         <div class="flex flex-wrap gap-1.5">
           {data.tags.slice(0, 3).map((tag) => (
             <a

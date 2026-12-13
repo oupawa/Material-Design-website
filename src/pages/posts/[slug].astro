@@ -98,19 +98,19 @@ if (isEncrypted && data.password) {
     />
   </div>
 
-  <div class="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 lg:py-8">
-    <div class="layout-shell" data-has-left="true" data-has-right="true">
+  <div class="mx-auto max-w-[1440px] px-3.5 py-4 sm:px-6 sm:py-6 lg:py-8">
+    <div class="layout-shell" data-has-left="true" data-has-right="true" data-mobile-clean="true">
       <SidebarLeft posts={allPosts} />
 
-      <div class="min-w-0">
+      <div class="layout-main-col min-w-0">
         <article class="md3-card-elevated overflow-hidden">
           {data.cover && (
-            <div class="relative aspect-[21/9] w-full overflow-hidden bg-surface-container-highest">
+            <div class="relative aspect-[16/9] w-full overflow-hidden bg-surface-container-highest sm:aspect-[21/9]">
               <img src={data.cover} alt={data.title} class="h-full w-full object-cover" />
             </div>
           )}
 
-          <div class="p-6 sm:p-9">
+          <div class="p-4 sm:p-9">
             <!-- Meta & Badges -->
             <div class="mb-4 flex flex-wrap items-center gap-2 text-xs text-on-surface-variant">
               <a
@@ -151,12 +151,12 @@ if (isEncrypted && data.password) {
                 ))}
               </div>
 
-              <div class="m3e-floating-toolbar shadow-sm">
+              <div class="m3e-floating-toolbar no-scrollbar max-w-full overflow-x-auto shadow-sm">
                 {siteConfig.features.immersiveReading && (
                   <button
                     id="toggle-immersive-btn"
                     type="button"
-                    class="md3-btn md3-btn-text h-9 px-3 text-xs text-on-surface"
+                    class="md3-btn md3-btn-text h-9 shrink-0 whitespace-nowrap px-2.5 text-xs text-on-surface sm:px-3"
                     title="沉浸阅读模式"
                   >
                     <Icon name="fullscreen" size={16} />
@@ -167,7 +167,7 @@ if (isEncrypted && data.password) {
                   <button
                     id="open-poster-btn"
                     type="button"
-                    class="md3-btn md3-btn-tonal h-9 px-3.5 text-xs"
+                    class="md3-btn md3-btn-tonal h-9 shrink-0 whitespace-nowrap px-2.5 text-xs sm:px-3.5"
                     title="生成分享海报"
                   >
                     <Icon name="share" size={15} />
@@ -177,7 +177,7 @@ if (isEncrypted && data.password) {
                 <button
                   id="copy-post-url-btn"
                   type="button"
-                  class="md3-btn md3-btn-text h-9 px-3 text-xs text-on-surface"
+                  class="md3-btn md3-btn-text h-9 shrink-0 whitespace-nowrap px-2.5 text-xs text-on-surface sm:px-3"
                 >
                   <Icon name="content_copy" size={15} />
                   <span data-i18n="action.copyLink">复制链接</span>
@@ -233,7 +233,7 @@ if (isEncrypted && data.password) {
             )}
 
             <!-- M3 Copyright / License Card -->
-            <div class="mt-10 rounded-3xl bg-surface-container p-5 text-xs text-on-surface-variant">
+            <div class="mt-7 rounded-2xl bg-surface-container p-4 text-xs text-on-surface-variant sm:mt-10 sm:rounded-3xl sm:p-5">
               <div class="flex flex-wrap items-center justify-between gap-2 font-semibold text-on-surface">
                 <span>✍️ 作者：{data.author || siteConfig.author}</span>
                 <a
@@ -309,7 +309,7 @@ if (isEncrypted && data.password) {
   <div
     id="reader-floating-toolbar"
     data-visible="false"
-    class="reader-floating-toolbar fixed bottom-[5.15rem] left-1/2 z-30 -translate-x-1/2 lg:bottom-5"
+    class="reader-floating-toolbar fixed bottom-3.5 left-1/2 z-30 lg:bottom-5"
     role="toolbar"
     aria-label="文章阅读快捷工具栏"
   >
@@ -318,7 +318,7 @@ if (isEncrypted && data.password) {
         id="reader-toc-popover"
         data-open="false"
         aria-hidden="true"
-        class="reader-toc-popover absolute bottom-full left-1/2 mb-3 w-[min(320px,calc(100vw-2rem))] -translate-x-1/2 overflow-hidden rounded-[24px] border border-outline-variant/65 bg-surface-container-high/95 p-3 text-on-surface shadow-2xl backdrop-blur-xl"
+        class="reader-toc-popover absolute bottom-full left-1/2 mb-3 w-[min(320px,calc(100vw-2rem))] overflow-hidden rounded-[24px] border border-outline-variant/65 bg-surface-container-high/95 p-3 text-on-surface shadow-2xl backdrop-blur-xl"
       >
         <div class="mb-2 flex items-center justify-between px-2">
           <span class="text-xs font-extrabold text-on-surface">文章目录</span>
@@ -478,7 +478,7 @@ if (isEncrypted && data.password) {
       visibility 0ms linear 0ms;
   }
   :global(html[data-reader-bar="true"] .m3e-snackbar) {
-    bottom: 8.75rem;
+    bottom: 4.5rem;
   }
   @media (min-width: 1024px) {
     :global(html[data-reader-bar="true"] .m3e-snackbar) {

@@ -15,7 +15,7 @@ const { posts, headings = [] } = Astro.props;
 const stats = getSiteStats(posts, siteConfig.startDate);
 ---
 
-<aside class="sidebar-right-col space-y-5">
+<aside class="sidebar-right-col space-y-4 lg:space-y-5">
   {headings.length > 0 ? (
     <>
       <TocWidget headings={headings} />
@@ -29,8 +29,12 @@ const stats = getSiteStats(posts, siteConfig.startDate);
         runningDays={stats.runningDays}
         categories={stats.categories}
       />
-      <CalendarWidget posts={posts} />
-      <RecentPostsWidget posts={posts} />
+      <div class="hidden lg:block">
+        <CalendarWidget posts={posts} />
+      </div>
+      <div class="hidden lg:block">
+        <RecentPostsWidget posts={posts} />
+      </div>
     </>
   )}
 </aside>

@@ -12,9 +12,9 @@ const carouselHighlights = r1999.fallbackWallpapers
 ---
 
 <BaseLayout title={galleryConfig.title} description={galleryConfig.subtitle}>
-  <div class="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+  <div class="mx-auto max-w-6xl px-3.5 py-5 sm:px-6 sm:py-8">
     <!-- Top Gallery Header + Dedicated Section Switcher -->
-    <header class="md3-card-filled relative mb-6 overflow-hidden p-6 sm:p-8">
+    <header class="md3-card-filled relative mb-5 overflow-hidden p-4 sm:mb-6 sm:p-8">
       <ExpressiveShape
         variant="arch"
         size={156}
@@ -44,24 +44,24 @@ const carouselHighlights = r1999.fallbackWallpapers
       </div>
 
       <!-- General Gallery Category Filters -->
-      <div class="m3e-chip-group mt-5 flex flex-wrap gap-1.5 border-t border-outline-variant/60 pt-4" id="gallery-cat-filters">
-        <button type="button" data-gcat="all" class="md3-chip active">
+      <div class="m3e-chip-group no-scrollbar mt-4 flex flex-nowrap gap-1.5 overflow-x-auto border-t border-outline-variant/60 pt-3.5 sm:mt-5 sm:flex-wrap sm:pt-4" id="gallery-cat-filters">
+        <button type="button" data-gcat="all" class="md3-chip active shrink-0">
           全部 ({galleryConfig.photos.length})
         </button>
         {categories.map((cat) => (
-          <button type="button" data-gcat={cat} class="md3-chip">{cat}</button>
+          <button type="button" data-gcat={cat} class="md3-chip shrink-0">{cat}</button>
         ))}
       </div>
 
       <!-- Reverse 1999 Toolbar (shown when Reverse 1999 section is active) -->
       <div
         id="r1999-toolbar"
-        class="mt-5 hidden flex-wrap items-center justify-between gap-3 border-t border-outline-variant/60 pt-4"
+        class="mt-4 hidden flex-wrap items-center justify-between gap-2.5 border-t border-outline-variant/60 pt-3.5 sm:mt-5 sm:gap-3 sm:pt-4"
       >
-        <div class="m3e-chip-group flex flex-wrap items-center gap-1.5" id="r1999-orient-filters">
-          <button type="button" data-orient="all" class="md3-chip active">全部壁纸</button>
-          <button type="button" data-orient="landscape" class="md3-chip">横屏 PC</button>
-          <button type="button" data-orient="portrait" class="md3-chip">竖屏 手机</button>
+        <div class="m3e-chip-group no-scrollbar flex flex-nowrap items-center gap-1.5 overflow-x-auto sm:flex-wrap" id="r1999-orient-filters">
+          <button type="button" data-orient="all" class="md3-chip active shrink-0">全部壁纸</button>
+          <button type="button" data-orient="landscape" class="md3-chip shrink-0">横屏 PC</button>
+          <button type="button" data-orient="portrait" class="md3-chip shrink-0">竖屏 手机</button>
         </div>
 
         <div class="flex flex-wrap items-center gap-2">
