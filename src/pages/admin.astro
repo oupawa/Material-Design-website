@@ -2077,9 +2077,11 @@ import ExpressiveShape from '../components/ExpressiveShape.astro';
       animeBgmDropdown?.classList.add('hidden');
     };
 
-    const renderBgmDropdownMessage = (msg: string, isError = false) => {
+    const renderBgmDropdownMessage = (msg: string, isError = false, loading = false) => {
       if (!animeBgmDropdown) return;
-      animeBgmDropdown.innerHTML = `<div class="px-3 py-4 text-center text-xs ${isError ? 'font-semibold text-error' : 'text-on-surface-variant'}">${escapeHtml(msg)}</div>`;
+      animeBgmDropdown.innerHTML = loading
+        ? `<div class="flex items-center justify-center gap-2.5 px-3 py-4 text-xs text-on-surface-variant"><span class="m3e-loader m3e-loader-sm m3e-loader-contained" role="status" aria-label="检索中"></span><span>${escapeHtml(msg)}</span></div>`
+        : `<div class="px-3 py-4 text-center text-xs ${isError ? 'font-semibold text-error' : 'text-on-surface-variant'}">${escapeHtml(msg)}</div>`;
       animeBgmDropdown.classList.remove('hidden');
     };
 
@@ -2146,7 +2148,7 @@ import ExpressiveShape from '../components/ExpressiveShape.astro';
       bgmAbortCtrl = new AbortController();
       const seq = ++bgmReqSeq;
       const kind = animeBgmIncludeLive?.checked ? 'all' : 'anime';
-      renderBgmDropdownMessage(`正在从 Bangumi 检索「${q}」...`);
+      renderBgmDropdownMessage(`正在从 Bangumi 检索「${q}」...`, false, true);
 
       try {
         const res = await fetch(

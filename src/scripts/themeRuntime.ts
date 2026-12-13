@@ -859,6 +859,28 @@ export function updatePrefs(partial: Partial<UserPrefs>): UserPrefs {
   return next;
 }
 
+export interface SnackbarOptions {
+  actionLabel?: string;
+  onAction?: () => void;
+  duration?: number;
+  dismissible?: boolean;
+}
+
+export function showSnackbar(message: string, options?: SnackbarOptions): void {
+  if (typeof window === 'undefined' || !message.trim()) return;
+  window.dispatchEvent(
+    new CustomEvent('lumina:snackbar', {
+      detail: {
+        message: message.trim(),
+        actionLabel: options?.actionLabel,
+        onAction: options?.onAction,
+        duration: options?.duration,
+        dismissible: options?.dismissible,
+      },
+    })
+  );
+}
+
 export function resetPrefs(): UserPrefs {
   try {
     localStorage.removeItem(CUSTOM_BG_KEY);
@@ -866,6 +888,7 @@ export function resetPrefs(): UserPrefs {
   } catch {}
   const defaults = getDefaultPrefs();
   applyPrefs(defaults, true);
+  showSnackbar('已恢复默认外观设置');
   return defaults;
 }
 
@@ -885,7 +908,9 @@ export function setCustomWallpaperDataUrl(dataUrl: string): UserPrefs {
   localStorage.setItem(CUSTOM_BG_KEY, dataUrl);
   const current = loadPrefs();
   const nextWallpaper: WallpaperMode = current.wallpaper === 'solid' ? 'translucent' : current.wallpaper;
-  return updatePrefs({ wallpaperImage: '__custom__', wallpaperLocked: false, wallpaper: nextWallpaper });
+  const updated = updatePrefs({ wallpaperImage: '__custom__', wallpaperLocked: false, wallpaper: nextWallpaper });
+  showSnackbar('已应用本地自定义背景图');
+  return updated;
 }
 
 export async function enableReverse1999Wallpaper(forceReroll = false): Promise<UserPrefs> {
@@ -949,7 +974,9 @@ export async function toggleLockCurrentWallpaper(): Promise<UserPrefs> {
   const current = loadPrefs();
   if (current.wallpaperLocked) {
     // Unlock -> return to default Reverse: 1999 wallpaper mode (external API stays off by default)
-    return updatePrefs({ wallpaperImage: '__reverse1999__', wallpaperLocked: false });
+    const unlocked = updatePrefs({ wallpaperImage: '__reverse1999__', wallpaperLocked: false });
+    showSnackbar('已解锁，恢复 Reverse 1999 随机壁纸');
+    return unlocked;
   }
   // Lock current image to its exact resolved URL
   let concreteUrl = getCurrentWallpaperUrl();
@@ -959,11 +986,13 @@ export async function toggleLockCurrentWallpaper(): Promise<UserPrefs> {
     concreteUrl = getOrPickReverse1999Wallpaper(false);
   }
   const nextWallpaper: WallpaperMode = current.wallpaper === 'solid' ? 'translucent' : current.wallpaper;
-  return updatePrefs({
+  const locked = updatePrefs({
     wallpaperImage: concreteUrl,
     wallpaperLocked: true,
     wallpaper: nextWallpaper,
   });
+  showSnackbar('已锁定当前壁纸，刷新页面不再切换');
+  return locked;
 }
 
 export function clearCustomWallpaper(): UserPrefs {
@@ -1376,6 +1405,7 @@ export function initLuminaRuntime(): void {
       releaseAllScrollLocks,
       getAutoFocalState,
       syncSmartWallpaperFraming,
+      showSnackbar,
       presets: M3_SEED_PRESETS,
     };
   }

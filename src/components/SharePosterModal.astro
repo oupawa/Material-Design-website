@@ -14,7 +14,9 @@ const { title, description, category, date } = Astro.props;
 
 <div
   id="poster-modal-backdrop"
-  class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
+  data-open="false"
+  aria-hidden="true"
+  class="m3e-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
   role="dialog"
   aria-modal="true"
   aria-label="分享海报预览"
@@ -25,7 +27,7 @@ const { title, description, category, date } = Astro.props;
   data-poster-site={siteConfig.title}
   data-poster-author={siteConfig.author}
 >
-  <div class="w-full max-w-md overflow-hidden rounded-[28px] bg-surface-container-high p-5 text-on-surface shadow-2xl">
+  <div class="m3e-modal-surface w-full max-w-md overflow-hidden rounded-[28px] bg-surface-container-high p-5 text-on-surface shadow-2xl">
     <div class="mb-4 flex items-center justify-between">
       <div class="flex items-center gap-2">
         <Icon name="share" size={20} class="text-primary" />
@@ -89,7 +91,11 @@ const { title, description, category, date } = Astro.props;
     const closeBtn = document.getElementById('close-poster-btn');
     const downloadBtn = document.getElementById('download-poster-btn');
     const canvas = document.getElementById('share-poster-canvas') as HTMLCanvasElement | null;
-    if (!backdrop || !canvas) return;
+    if (!backdrop || !canvas || backdrop.dataset.bound === 'true') return;
+    backdrop.dataset.bound = 'true';
+
+    const ac = new AbortController();
+    const { signal } = ac;
 
     const drawPoster = () => {
       const ctx = canvas.getContext('2d');
@@ -197,34 +203,46 @@ const { title, description, category, date } = Astro.props;
       (window as unknown as Record<string, {
         lockPageScroll?: (ownerId: string) => void;
         unlockPageScroll?: (ownerId: string, delayMs?: number) => void;
+        showSnackbar?: (msg: string) => void;
       }>).__LUMINA__;
 
     const open = () => {
       drawPoster();
       getApi()?.lockPageScroll?.('poster-modal');
-      backdrop.classList.remove('hidden');
-      backdrop.classList.add('flex');
+      backdrop.dataset.open = 'true';
+      backdrop.setAttribute('aria-hidden', 'false');
     };
     const close = () => {
-      if (backdrop.classList.contains('hidden')) return;
-      backdrop.classList.add('hidden');
-      backdrop.classList.remove('flex');
-      getApi()?.unlockPageScroll?.('poster-modal');
+      if (backdrop.dataset.open !== 'true') return;
+      backdrop.dataset.open = 'false';
+      backdrop.setAttribute('aria-hidden', 'true');
+      getApi()?.unlockPageScroll?.('poster-modal', 220);
     };
 
-    window.addEventListener('lumina:open-poster', open);
-    window.addEventListener('lumina:close-overlays', close);
-    closeBtn?.addEventListener('click', close);
-    backdrop.addEventListener('click', (e) => {
-      if (e.target === backdrop) close();
-    });
+    window.addEventListener('lumina:open-poster', open, { signal });
+    window.addEventListener('lumina:close-overlays', close, { signal });
+    closeBtn?.addEventListener('click', close, { signal });
+    backdrop.addEventListener(
+      'click',
+      (e) => {
+        if (e.target === backdrop) close();
+      },
+      { signal }
+    );
 
-    downloadBtn?.addEventListener('click', () => {
-      const a = document.createElement('a');
-      a.download = `poster-${Date.now()}.png`;
-      a.href = canvas.toDataURL('image/png');
-      a.click();
-    });
+    downloadBtn?.addEventListener(
+      'click',
+      () => {
+        const a = document.createElement('a');
+        a.download = `poster-${Date.now()}.png`;
+        a.href = canvas.toDataURL('image/png');
+        a.click();
+        getApi()?.showSnackbar?.('已保存高清 PNG 分享海报');
+      },
+      { signal }
+    );
+
+    document.addEventListener('astro:before-swap', () => ac.abort(), { once: true });
   }
 
   document.addEventListener('astro:page-load', setupPosterModal);

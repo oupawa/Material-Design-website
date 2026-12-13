@@ -1,6 +1,7 @@
 ---
 import BaseLayout from '../layouts/BaseLayout.astro';
 import Icon from '../components/Icon.astro';
+import ExpressiveShape from '../components/ExpressiveShape.astro';
 import { animeConfig, type AnimeStatus } from '../config';
 
 const statusMeta: Record<AnimeStatus, { label: string; badgeClass: string }> = {
@@ -20,14 +21,19 @@ const counts = {
 
 <BaseLayout title="追番与观影" description="动画、剧集与 Bangumi 观影进度及短评清单。">
   <div class="mx-auto max-w-6xl px-4 py-8 sm:px-6">
-    <header class="md3-card-filled mb-6 p-6 sm:p-8">
-      <div class="flex flex-wrap items-end justify-between gap-4">
+    <header class="md3-card-filled relative mb-6 overflow-hidden p-6 sm:p-8">
+      <ExpressiveShape
+        variant="cookie-6"
+        size={150}
+        class="pointer-events-none absolute -right-8 -top-8 text-tertiary opacity-[0.08]"
+      />
+      <div class="relative z-10 flex flex-wrap items-end justify-between gap-4">
         <div>
-          <div class="inline-flex items-center gap-1.5 rounded-full bg-primary-container px-3 py-1 text-xs font-bold text-on-primary-container">
+          <div class="m3e-label-emphasized inline-flex items-center gap-1.5 rounded-full bg-primary-container px-3 py-1 text-xs text-on-primary-container">
             <Icon name="movie" size={14} />
             <span>Bangumi · 追番与观影记录</span>
           </div>
-          <h1 class="mt-3 text-3xl font-extrabold tracking-tight text-on-surface">追番清单</h1>
+          <h1 class="m3e-headline-emphasized mt-3 text-on-surface">追番清单</h1>
           <p class="mt-1 text-sm text-on-surface-variant">
             记录看过与正在追的好作品，支持在创作后台随时更新追番进度。
           </p>

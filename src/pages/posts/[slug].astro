@@ -89,6 +89,15 @@ if (isEncrypted && data.password) {
 ---
 
 <BaseLayout title={data.title} description={data.description} image={data.cover} article={true}>
+  <!-- M3 Expressive Top Hairline Reading Progress Bar -->
+  <div class="pointer-events-none fixed left-0 right-0 top-16 z-30 h-[2.5px] bg-transparent" aria-hidden="true">
+    <div
+      id="post-reading-progress-fill"
+      class="h-full w-full origin-left bg-primary transition-transform duration-75 ease-out"
+      style="transform: scaleX(0);"
+    />
+  </div>
+
   <div class="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 lg:py-8">
     <div class="layout-shell" data-has-left="true" data-has-right="true">
       <SidebarLeft posts={allPosts} />
@@ -287,10 +296,134 @@ if (isEncrypted && data.password) {
         )}
 
         <!-- Multi-Provider Comments -->
-        <CommentSection slug={post.slug} />
+        <div id="post-comments-anchor" class="scroll-mt-24">
+          <CommentSection slug={post.slug} />
+        </div>
       </div>
 
       <SidebarRight posts={allPosts} headings={headings} />
+    </div>
+  </div>
+
+  <!-- M3 Expressive Bottom Floating Reading Toolbar (m3.material.io/components/toolbars) -->
+  <div
+    id="reader-floating-toolbar"
+    data-visible="false"
+    class="reader-floating-toolbar fixed bottom-[5.15rem] left-1/2 z-30 -translate-x-1/2 lg:bottom-5"
+    role="toolbar"
+    aria-label="文章阅读快捷工具栏"
+  >
+    {headings.length > 0 && (
+      <div
+        id="reader-toc-popover"
+        data-open="false"
+        aria-hidden="true"
+        class="reader-toc-popover absolute bottom-full left-1/2 mb-3 w-[min(320px,calc(100vw-2rem))] -translate-x-1/2 overflow-hidden rounded-[24px] border border-outline-variant/65 bg-surface-container-high/95 p-3 text-on-surface shadow-2xl backdrop-blur-xl"
+      >
+        <div class="mb-2 flex items-center justify-between px-2">
+          <span class="text-xs font-extrabold text-on-surface">文章目录</span>
+          <span class="font-mono text-[11px] font-bold text-primary" id="reader-toc-pct">0%</span>
+        </div>
+        <nav class="max-h-60 space-y-0.5 overflow-y-auto overscroll-contain pr-1">
+          {headings
+            .filter((h) => h.depth >= 2 && h.depth <= 3)
+            .map((h) => (
+              <a
+                href={`#${h.slug}`}
+                class:list={[
+                  'reader-toc-link block truncate rounded-xl px-2.5 py-1.5 text-xs font-medium text-on-surface-variant transition-colors hover:bg-secondary-container hover:text-on-secondary-container',
+                  h.depth === 3 && 'pl-5 text-[11px]',
+                ]}
+              >
+                {h.text}
+              </a>
+            ))}
+        </nav>
+      </div>
+    )}
+
+    <div class="m3e-floating-toolbar bg-surface-container-highest/95 backdrop-blur-xl shadow-2xl">
+      <!-- Live Circular Progress Pill -->
+      <div
+        class="flex h-9 items-center gap-1.5 rounded-full bg-surface-container px-2.5 text-on-surface"
+        title="当前阅读进度"
+      >
+        <svg width="18" height="18" viewBox="0 0 20 20" class="-rotate-90" aria-hidden="true">
+          <circle cx="10" cy="10" r="7.5" fill="none" stroke="currentColor" stroke-opacity="0.18" stroke-width="2.2" />
+          <circle
+            id="reader-progress-ring"
+            cx="10"
+            cy="10"
+            r="7.5"
+            fill="none"
+            stroke="var(--md-sys-color-primary)"
+            stroke-width="2.2"
+            stroke-linecap="round"
+            stroke-dasharray="47.12"
+            stroke-dashoffset="47.12"
+          />
+        </svg>
+        <span id="reader-progress-text" class="m3e-tabular min-w-[2.2rem] font-mono text-[11px] font-extrabold text-primary">
+          0%
+        </span>
+      </div>
+
+      {headings.length > 0 && (
+        <button
+          id="reader-toc-btn"
+          type="button"
+          class="md3-icon-btn h-9 w-9"
+          aria-expanded="false"
+          aria-label="展开文章目录"
+          title="文章目录"
+        >
+          <Icon name="toc" size={18} />
+        </button>
+      )}
+
+      {siteConfig.features.immersiveReading && (
+        <button
+          id="reader-immersive-btn"
+          type="button"
+          class="md3-icon-btn h-9 w-9"
+          aria-label="切换沉浸阅读"
+          title="沉浸阅读"
+        >
+          <Icon name="fullscreen" size={18} />
+        </button>
+      )}
+
+      {siteConfig.features.sharePoster && (
+        <button
+          id="reader-poster-btn"
+          type="button"
+          class="md3-icon-btn tonal h-9 w-9"
+          aria-label="生成分享海报"
+          title="生成分享海报"
+        >
+          <Icon name="share" size={17} />
+        </button>
+      )}
+
+      <button
+        id="reader-copy-btn"
+        type="button"
+        class="md3-icon-btn h-9 w-9"
+        aria-label="复制文章链接"
+        title="复制文章链接"
+      >
+        <Icon name="content_copy" size={17} />
+      </button>
+
+      <button
+        id="reader-comments-btn"
+        type="button"
+        class="md3-icon-btn h-9 w-9"
+        aria-label="跳转到评论区"
+        title="评论区"
+      >
+        <Icon name="forum" size={17} />
+      </button>
     </div>
   </div>
 
@@ -301,6 +434,58 @@ if (isEncrypted && data.password) {
     date={formatDate(data.pubDate)}
   />
 </BaseLayout>
+
+<style>
+  .reader-floating-toolbar {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transform: translate3d(-50%, 16px, 0) scale(0.95);
+    will-change: opacity, transform;
+    transition:
+      opacity 200ms var(--md-sys-motion-emphasized),
+      transform 240ms var(--md-sys-motion-emphasized),
+      visibility 0ms linear 240ms;
+  }
+  .reader-floating-toolbar[data-visible="true"] {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transform: translate3d(-50%, 0, 0) scale(1);
+    transition:
+      opacity 240ms var(--md-sys-motion-emphasized),
+      transform 300ms var(--md-sys-motion-emphasized),
+      visibility 0ms linear 0ms;
+  }
+  .reader-toc-popover {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transform: translate3d(-50%, 8px, 0) scale(0.96);
+    transition:
+      opacity 180ms var(--md-sys-motion-emphasized),
+      transform 220ms var(--md-sys-motion-emphasized),
+      visibility 0ms linear 220ms;
+  }
+  .reader-toc-popover[data-open="true"] {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transform: translate3d(-50%, 0, 0) scale(1);
+    transition:
+      opacity 200ms var(--md-sys-motion-emphasized),
+      transform 260ms var(--md-sys-motion-emphasized),
+      visibility 0ms linear 0ms;
+  }
+  :global(html[data-reader-bar="true"] .m3e-snackbar) {
+    bottom: 8.75rem;
+  }
+  @media (min-width: 1024px) {
+    :global(html[data-reader-bar="true"] .m3e-snackbar) {
+      bottom: 5rem;
+    }
+  }
+</style>
 
 <script>
   async function decryptHtml(payload: { salt: string; iv: string; ciphertext: string }, password: string): Promise<string> {
@@ -387,6 +572,7 @@ if (isEncrypted && data.password) {
       copyBtn.addEventListener('click', async () => {
         await navigator.clipboard.writeText(pre.textContent || '');
         copyBtn.textContent = '已复制 ✓';
+        (window as unknown as Record<string, any>).__LUMINA__?.showSnackbar?.('已复制代码到剪贴板');
         setTimeout(() => (copyBtn.textContent = '复制'), 1800);
       });
 
@@ -403,29 +589,156 @@ if (isEncrypted && data.password) {
       enhanceArticleDom(prose);
     }
 
-    // Immersive Reading Mode
-    document.getElementById('toggle-immersive-btn')?.addEventListener('click', () => {
+    const ac = new AbortController();
+    const { signal } = ac;
+    const getApi = () => (window as unknown as Record<string, any>).__LUMINA__;
+
+    const toggleImmersive = () => {
       const next = document.documentElement.dataset.immersive === 'true' ? 'false' : 'true';
       document.documentElement.dataset.immersive = next;
       window.dispatchEvent(new CustomEvent('lumina:immersive-changed'));
-    });
+      getApi()?.showSnackbar?.(next === 'true' ? '已进入沉浸阅读模式' : '已退出沉浸阅读模式');
+    };
 
-    // Share Poster Modal
-    document.getElementById('open-poster-btn')?.addEventListener('click', () => {
-      window.dispatchEvent(new CustomEvent('lumina:open-poster'));
-    });
-
-    // Copy Link
-    const copyLinkBtn = document.getElementById('copy-post-url-btn');
-    copyLinkBtn?.addEventListener('click', async () => {
+    const copyPostLink = async (btn?: HTMLElement | null) => {
       await navigator.clipboard.writeText(window.location.href);
-      const span = copyLinkBtn.querySelector('span');
+      getApi()?.showSnackbar?.('已复制文章链接');
+      const span = btn?.querySelector('span');
       if (span) {
         const old = span.textContent;
         span.textContent = '已复制 ✓';
-        setTimeout(() => (span.textContent = old), 1800);
+        window.setTimeout(() => {
+          span.textContent = old;
+        }, 1800);
       }
-    });
+    };
+
+    // Immersive Reading Mode
+    document.getElementById('toggle-immersive-btn')?.addEventListener('click', toggleImmersive, { signal });
+
+    // Share Poster Modal
+    document.getElementById('open-poster-btn')?.addEventListener(
+      'click',
+      () => {
+        window.dispatchEvent(new CustomEvent('lumina:open-poster'));
+      },
+      { signal }
+    );
+
+    // Copy Link
+    const copyLinkBtn = document.getElementById('copy-post-url-btn');
+    copyLinkBtn?.addEventListener('click', () => copyPostLink(copyLinkBtn), { signal });
+
+    // M3 Expressive Bottom Floating Reading Toolbar + Top Progress Bar
+    const topFill = document.getElementById('post-reading-progress-fill');
+    const floatingToolbar = document.getElementById('reader-floating-toolbar');
+    const progressRing = document.getElementById('reader-progress-ring');
+    const progressText = document.getElementById('reader-progress-text');
+    const tocPct = document.getElementById('reader-toc-pct');
+    const tocBtn = document.getElementById('reader-toc-btn');
+    const tocPopover = document.getElementById('reader-toc-popover');
+    const floatImmersiveBtn = document.getElementById('reader-immersive-btn');
+    const floatPosterBtn = document.getElementById('reader-poster-btn');
+    const floatCopyBtn = document.getElementById('reader-copy-btn');
+    const floatCommentsBtn = document.getElementById('reader-comments-btn');
+    const RING_CIRC = 47.12;
+
+    const closeTocPopover = () => {
+      if (!tocPopover) return;
+      tocPopover.dataset.open = 'false';
+      tocPopover.setAttribute('aria-hidden', 'true');
+      tocBtn?.setAttribute('aria-expanded', 'false');
+    };
+
+    const syncFloatingBar = () => {
+      const docEl = document.documentElement;
+      const maxScroll = Math.max(1, docEl.scrollHeight - window.innerHeight);
+      const ratio = Math.max(0, Math.min(1, window.scrollY / maxScroll));
+      const pct = Math.round(ratio * 100);
+
+      if (topFill) topFill.style.transform = `scaleX(${ratio.toFixed(4)})`;
+      if (progressRing) progressRing.style.strokeDashoffset = (RING_CIRC * (1 - ratio)).toFixed(2);
+      if (progressText) progressText.textContent = `${pct}%`;
+      if (tocPct) tocPct.textContent = `${pct}%`;
+
+      const musicOpen = docEl.dataset.musicOpen === 'true';
+      const showBar = window.scrollY > 200 && !musicOpen;
+      if (floatingToolbar) {
+        floatingToolbar.dataset.visible = showBar ? 'true' : 'false';
+      }
+      docEl.dataset.readerBar = showBar ? 'true' : 'false';
+      if (!showBar) closeTocPopover();
+
+      const isImm = docEl.dataset.immersive === 'true';
+      floatImmersiveBtn?.classList.toggle('tonal', isImm);
+    };
+
+    syncFloatingBar();
+    window.addEventListener('scroll', syncFloatingBar, { passive: true, signal });
+    window.addEventListener('resize', syncFloatingBar, { passive: true, signal });
+    window.addEventListener('lumina:music-open-changed', syncFloatingBar, { signal });
+    window.addEventListener('lumina:immersive-changed', syncFloatingBar, { signal });
+
+    tocBtn?.addEventListener(
+      'click',
+      (e) => {
+        e.stopPropagation();
+        if (!tocPopover) return;
+        const willOpen = tocPopover.dataset.open !== 'true';
+        tocPopover.dataset.open = willOpen ? 'true' : 'false';
+        tocPopover.setAttribute('aria-hidden', willOpen ? 'false' : 'true');
+        tocBtn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+      },
+      { signal }
+    );
+
+    tocPopover?.addEventListener(
+      'click',
+      (e) => {
+        if ((e.target as HTMLElement | null)?.closest('.reader-toc-link')) {
+          closeTocPopover();
+        }
+      },
+      { signal }
+    );
+
+    document.addEventListener(
+      'click',
+      (e) => {
+        if (tocPopover?.dataset.open === 'true' && !floatingToolbar?.contains(e.target as Node)) {
+          closeTocPopover();
+        }
+      },
+      { signal }
+    );
+
+    floatImmersiveBtn?.addEventListener('click', toggleImmersive, { signal });
+    floatPosterBtn?.addEventListener(
+      'click',
+      () => {
+        closeTocPopover();
+        window.dispatchEvent(new CustomEvent('lumina:open-poster'));
+      },
+      { signal }
+    );
+    floatCopyBtn?.addEventListener('click', () => copyPostLink(), { signal });
+    floatCommentsBtn?.addEventListener(
+      'click',
+      () => {
+        closeTocPopover();
+        document.getElementById('post-comments-anchor')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      },
+      { signal }
+    );
+
+    document.addEventListener(
+      'astro:before-swap',
+      () => {
+        delete document.documentElement.dataset.readerBar;
+        ac.abort();
+      },
+      { once: true }
+    );
 
     // Encrypted Post Gate
     const gate = document.getElementById('encrypted-gate');

@@ -1,0 +1,27 @@
+---
+/**
+ * Material Design 3 Expressive Morphing Loading Indicator
+ * Follows m3.material.io/components/loading-indicator:
+ * - `contained` (default true): circular primary-container backing with on-primary-container morphing polygon
+ * - `plain`: uncontained primary (or currentColor) morphing polygon
+ */
+interface Props {
+  size?: 'xs' | 'sm' | 'md' | 'lg';
+  contained?: boolean;
+  label?: string;
+  class?: string;
+}
+
+const { size = 'md', contained = true, label = '加载中', class: className = '' } = Astro.props;
+---
+
+<span
+  role="status"
+  aria-label={label}
+  class:list={[
+    'm3e-loader',
+    `m3e-loader-${size}`,
+    contained && 'm3e-loader-contained',
+    className,
+  ]}
+/>

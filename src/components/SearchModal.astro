@@ -4,48 +4,73 @@ import Icon from './Icon.astro';
 
 <div
   id="search-modal-backdrop"
-  class="fixed inset-0 z-50 hidden items-start justify-center bg-black/45 px-4 pt-[10vh] backdrop-blur-[3px]"
+  data-open="false"
+  aria-hidden="true"
+  class="m3e-modal-backdrop fixed inset-0 z-50 flex items-start justify-center bg-black/45 p-0 backdrop-blur-[3px] sm:px-4 sm:pt-[9vh]"
   role="dialog"
   aria-modal="true"
   aria-label="全站全文搜索"
 >
-  <div class="w-full max-w-2xl overflow-hidden rounded-[28px] bg-surface-container-high text-on-surface shadow-2xl">
-    <!-- M3 Search Bar Header -->
-    <div class="flex items-center gap-3 border-b border-outline-variant/70 px-5 py-3.5">
-      <Icon name="search" size={22} class="text-primary" />
+  <div class="m3e-modal-surface flex h-[100dvh] w-full flex-col overflow-hidden bg-surface-container-high text-on-surface shadow-2xl sm:h-auto sm:max-h-[80vh] sm:max-w-2xl sm:rounded-[28px]">
+    <!-- M3 Expressive Search Bar Header -->
+    <div class="flex shrink-0 items-center gap-2.5 border-b border-outline-variant/65 px-4 py-3.5 sm:px-5">
+      <Icon name="search" size={22} class="shrink-0 text-primary" />
       <input
         id="lumina-search-input"
         type="search"
         autocomplete="off"
         data-i18n-placeholder="action.search"
-        placeholder="搜索文章标题、标签、正文或动态..."
-        class="w-full bg-transparent text-base text-on-surface placeholder:text-on-surface-variant focus:outline-none"
+        placeholder="搜索文章、动态、追番、开源项目或展览室..."
+        class="min-w-0 flex-1 bg-transparent text-base text-on-surface placeholder:text-on-surface-variant focus:outline-none"
       />
+      <button
+        id="clear-search-btn"
+        type="button"
+        class="md3-icon-btn hidden h-8 w-8"
+        aria-label="清空关键词"
+        title="清空"
+      >
+        <Icon name="close" size={17} />
+      </button>
       <kbd class="hidden rounded-lg border border-outline-variant bg-surface-container-lowest px-2 py-0.5 font-mono text-xs text-on-surface-variant sm:inline-block">
         ESC
       </kbd>
-      <button id="close-search-btn" type="button" class="md3-icon-btn" aria-label="关闭搜索">
+      <button id="close-search-btn" type="button" class="md3-icon-btn h-9 w-9" aria-label="关闭搜索">
         <Icon name="close" size={20} />
       </button>
     </div>
 
+    <!-- M3 Expressive Quick Filter Chips (with gliding active pill) -->
+    <div class="shrink-0 border-b border-outline-variant/45 bg-surface-container/60 px-4 py-2.5 sm:px-5">
+      <div id="search-scope-chips" class="m3e-chip-group flex flex-wrap items-center gap-1.5" role="tablist" aria-label="搜索范围筛选">
+        <button type="button" role="tab" data-scope="all" class="md3-chip active h-8 px-3 text-xs" aria-selected="true">全部</button>
+        <button type="button" role="tab" data-scope="post" class="md3-chip h-8 px-3 text-xs" aria-selected="false">文章</button>
+        <button type="button" role="tab" data-scope="moment" class="md3-chip h-8 px-3 text-xs" aria-selected="false">动态</button>
+        <button type="button" role="tab" data-scope="anime" class="md3-chip h-8 px-3 text-xs" aria-selected="false">追番</button>
+        <button type="button" role="tab" data-scope="project" class="md3-chip h-8 px-3 text-xs" aria-selected="false">项目</button>
+        <button type="button" role="tab" data-scope="gallery" class="md3-chip h-8 px-3 text-xs" aria-selected="false">展览室</button>
+      </div>
+    </div>
+
     <!-- Results Area -->
-    <div id="lumina-search-results" class="max-h-[60vh] overflow-y-auto overscroll-contain p-3">
-      <div class="px-4 py-10 text-center text-sm text-on-surface-variant">
-        输入关键词以通过 Pagefind 索引检索全站内容
+    <div id="lumina-search-results" class="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 sm:max-h-[54vh]">
+      <div class="flex flex-col items-center justify-center gap-3 px-4 py-10 text-center text-sm text-on-surface-variant">
+        <span class="m3e-loader m3e-loader-md m3e-loader-contained" role="status" aria-label="准备索引中"></span>
+        <span>正在加载站点搜索索引...</span>
       </div>
     </div>
 
     <!-- Footer Status -->
-    <div class="flex items-center justify-between border-t border-outline-variant/60 bg-surface-container px-5 py-2.5 text-xs text-on-surface-variant">
-      <span id="search-engine-status">Powered by Pagefind &amp; Static Index</span>
-      <span>支持标题 / 分类 / 标签 / 正文检索</span>
+    <div class="flex shrink-0 items-center justify-between border-t border-outline-variant/55 bg-surface-container px-4 py-2.5 text-xs text-on-surface-variant sm:px-5">
+      <span id="search-engine-status">Powered by Pagefind &amp; Site Index</span>
+      <span class="hidden sm:inline">支持分类筛选 · 标题 / 标签 / 正文检索</span>
     </div>
   </div>
 </div>
 
 <script>
-  interface FallbackItem {
+  interface SiteIndexItem {
+    type?: string;
     title: string;
     url: string;
     excerpt: string;
@@ -56,46 +81,75 @@ import Icon from './Icon.astro';
   }
 
   let pagefindMod: any = null;
-  let fallbackIndex: FallbackItem[] | null = null;
-  let engineResolved = false;
+  let siteIndex: SiteIndexItem[] | null = null;
+  let enginePromise: Promise<void> | null = null;
 
   async function ensureSearchEngine() {
-    if (engineResolved) return;
-    engineResolved = true;
-    const statusEl = document.getElementById('search-engine-status');
-    try {
-      const pfPath = '/pagefind/pagefind.js';
-      pagefindMod = await import(/* @vite-ignore */ pfPath);
-      await pagefindMod.init();
-      if (statusEl) statusEl.textContent = 'Pagefind 全文索引已就绪';
-      return;
-    } catch {
-      // Fallback to static JSON index (works seamlessly in dev mode too)
-    }
+    if (enginePromise) return enginePromise;
+    enginePromise = (async () => {
+      const statusEl = document.getElementById('search-engine-status');
+      const [pfResult, jsonResult] = await Promise.allSettled([
+        (async () => {
+          const pfPath = '/pagefind/pagefind.js';
+          const mod = await import(/* @vite-ignore */ pfPath);
+          await mod.init();
+          return mod;
+        })(),
+        fetch('/search-index.json').then((r) => (r.ok ? (r.json() as Promise<SiteIndexItem[]>) : [])),
+      ]);
 
-    try {
-      const res = await fetch('/search-index.json');
-      if (res.ok) {
-        fallbackIndex = await res.json();
-        if (statusEl) statusEl.textContent = '静态 JSON 索引已就绪';
+      if (pfResult.status === 'fulfilled' && pfResult.value) {
+        pagefindMod = pfResult.value;
       }
-    } catch {
-      fallbackIndex = [];
-    }
+      if (jsonResult.status === 'fulfilled' && Array.isArray(jsonResult.value)) {
+        siteIndex = jsonResult.value;
+      } else {
+        siteIndex = [];
+      }
+
+      if (statusEl) {
+        statusEl.textContent = pagefindMod
+          ? `Pagefind 全文索引已就绪 · 收录 ${siteIndex.length} 条记录`
+          : `全站索引已就绪 · 收录 ${siteIndex.length} 条记录`;
+      }
+    })();
+    return enginePromise;
   }
 
   function escapeHtml(str: string): string {
     return str
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;');
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
   }
+
+  const QUICK_LINKS = [
+    { title: '归档时间轴', desc: '按年份与分类浏览全部文章', url: '/archive', badge: 'Archive' },
+    { title: '图片展览室 · Reverse 1999', desc: '高清壁纸与精选摄影画廊', url: '/gallery#reverse-1999', badge: 'Gallery' },
+    { title: '追番清单', desc: 'Bangumi 观影进度与评分记录', url: '/anime', badge: 'Bangumi' },
+    { title: '动态瞬间', desc: '碎碎念与日常更新', url: '/moments', badge: 'Moments' },
+  ];
 
   function setupSearchModal() {
     const backdrop = document.getElementById('search-modal-backdrop');
+    if (!backdrop || backdrop.dataset.bound === 'true') return;
+    backdrop.dataset.bound = 'true';
+
+    const ac = new AbortController();
+    const { signal } = ac;
+
     const closeBtn = document.getElementById('close-search-btn');
+    const clearBtn = document.getElementById('clear-search-btn');
     const input = document.getElementById('lumina-search-input') as HTMLInputElement | null;
     const resultsEl = document.getElementById('lumina-search-results');
+    const scopeButtons = Array.from(
+      backdrop.querySelectorAll<HTMLButtonElement>('#search-scope-chips [data-scope]')
+    );
+
+    let activeScope = 'all';
+    let debounceTimer: number | undefined;
+    let searchSeq = 0;
 
     const getApi = () =>
       (window as unknown as Record<string, {
@@ -103,94 +157,244 @@ import Icon from './Icon.astro';
         unlockPageScroll?: (ownerId: string, delayMs?: number) => void;
       }>).__LUMINA__;
 
+    const renderLoading = (msg = '正在检索内容...') => {
+      if (!resultsEl) return;
+      resultsEl.innerHTML = `
+        <div class="flex flex-col items-center justify-center gap-3 px-4 py-10 text-center text-sm text-on-surface-variant">
+          <span class="m3e-loader m3e-loader-md m3e-loader-contained" role="status" aria-label="${escapeHtml(msg)}"></span>
+          <span>${escapeHtml(msg)}</span>
+        </div>`;
+    };
+
+    const renderSiteItems = (items: SiteIndexItem[], heading?: string) => {
+      if (!resultsEl) return;
+      if (items.length === 0) {
+        resultsEl.innerHTML = `<div class="px-4 py-10 text-center text-sm text-on-surface-variant">当前分类下暂无匹配记录</div>`;
+        return;
+      }
+      resultsEl.innerHTML = `
+        ${heading ? `<div class="px-3 pb-1.5 pt-1 text-[11px] font-bold tracking-wide text-on-surface-variant">${escapeHtml(heading)}</div>` : ''}
+        ${items
+          .map(
+            (item) => `
+          <a href="${escapeHtml(item.url)}" class="search-result-link block rounded-2xl p-3.5 transition-colors hover:bg-surface-container-highest">
+            <div class="flex items-center justify-between gap-2">
+              <span class="truncate text-sm font-bold text-on-surface">${escapeHtml(item.title)}</span>
+              <span class="shrink-0 rounded-full bg-secondary-container px-2.5 py-0.5 text-[11px] font-semibold text-on-secondary-container">${escapeHtml(item.category)}</span>
+            </div>
+            ${item.excerpt ? `<p class="mt-1 line-clamp-2 text-xs leading-relaxed text-on-surface-variant">${escapeHtml(item.excerpt)}</p>` : ''}
+          </a>`
+          )
+          .join('')}`;
+    };
+
+    const renderEmptyOverview = () => {
+      if (!resultsEl) return;
+      if (activeScope !== 'all' && siteIndex) {
+        const scoped = siteIndex.filter((item) => item.type === activeScope).slice(0, 12);
+        renderSiteItems(scoped, `当前分类 · 共 ${scoped.length} 条`);
+        return;
+      }
+      const recentHtml =
+        siteIndex && siteIndex.length > 0
+          ? `
+          <div class="px-3 pb-1.5 pt-1 text-[11px] font-bold tracking-wide text-on-surface-variant">站内精选条目</div>
+          ${siteIndex
+            .slice(0, 5)
+            .map(
+              (item) => `
+            <a href="${escapeHtml(item.url)}" class="search-result-link block rounded-2xl px-3.5 py-2.5 transition-colors hover:bg-surface-container-highest">
+              <div class="flex items-center justify-between gap-2">
+                <span class="truncate text-sm font-bold text-on-surface">${escapeHtml(item.title)}</span>
+                <span class="shrink-0 rounded-full bg-secondary-container px-2.5 py-0.5 text-[11px] font-semibold text-on-secondary-container">${escapeHtml(item.category)}</span>
+              </div>
+              ${item.excerpt ? `<p class="mt-0.5 line-clamp-1 text-xs text-on-surface-variant">${escapeHtml(item.excerpt)}</p>` : ''}
+            </a>`
+            )
+            .join('')}`
+          : '';
+
+      const quickHtml = `
+        <div class="px-3 pb-1.5 pt-3 text-[11px] font-bold tracking-wide text-on-surface-variant">快捷直达</div>
+        <div class="grid gap-1.5 px-1 sm:grid-cols-2">
+          ${QUICK_LINKS.map(
+            (q) => `
+            <a href="${q.url}" class="search-result-link flex items-center justify-between gap-2 rounded-2xl bg-surface-container px-3.5 py-2.5 transition-colors hover:bg-surface-container-highest">
+              <div class="min-w-0">
+                <div class="truncate text-xs font-extrabold text-on-surface">${q.title}</div>
+                <div class="truncate text-[11px] text-on-surface-variant">${q.desc}</div>
+              </div>
+              <span class="shrink-0 rounded-full bg-primary-container px-2 py-0.5 font-mono text-[10px] font-bold text-on-primary-container">${q.badge}</span>
+            </a>`
+          ).join('')}
+        </div>`;
+
+      resultsEl.innerHTML = `${recentHtml}${quickHtml}`;
+    };
+
+    const runQuery = async () => {
+      if (!resultsEl || !input) return;
+      const q = input.value.trim();
+      clearBtn?.classList.toggle('hidden', q.length === 0);
+
+      const seq = ++searchSeq;
+      if (!siteIndex) {
+        renderLoading('正在加载站点索引...');
+        await ensureSearchEngine();
+        if (seq !== searchSeq) return;
+      }
+
+      if (!q) {
+        renderEmptyOverview();
+        return;
+      }
+
+      // If filtering by specific scope or Pagefind unavailable, use structured siteIndex
+      if (activeScope !== 'all' || !pagefindMod) {
+        const kw = q.toLowerCase();
+        const pool = (siteIndex || []).filter((item) => activeScope === 'all' || item.type === activeScope);
+        const matched = pool
+          .filter(
+            (item) =>
+              item.title.toLowerCase().includes(kw) ||
+              item.excerpt.toLowerCase().includes(kw) ||
+              item.category.toLowerCase().includes(kw) ||
+              item.tags.some((t) => t.toLowerCase().includes(kw)) ||
+              (item.body || '').toLowerCase().includes(kw)
+          )
+          .slice(0, 14);
+
+        if (matched.length === 0) {
+          resultsEl.innerHTML = `<div class="px-4 py-10 text-center text-sm text-on-surface-variant">未找到与「${escapeHtml(q)}」相关的内容</div>`;
+          return;
+        }
+        renderSiteItems(matched, `找到 ${matched.length} 条匹配结果`);
+        return;
+      }
+
+      renderLoading(`正在检索「${q}」...`);
+      const search = await pagefindMod.search(q);
+      if (seq !== searchSeq) return;
+      const items = await Promise.all(search.results.slice(0, 10).map((r: any) => r.data()));
+      if (seq !== searchSeq) return;
+
+      if (items.length === 0) {
+        // Fallback to structured siteIndex in case query matches anime/projects/gallery JSON
+        const kw = q.toLowerCase();
+        const fallbackHits = (siteIndex || [])
+          .filter(
+            (item) =>
+              item.title.toLowerCase().includes(kw) ||
+              item.excerpt.toLowerCase().includes(kw) ||
+              item.tags.some((t) => t.toLowerCase().includes(kw)) ||
+              (item.body || '').toLowerCase().includes(kw)
+          )
+          .slice(0, 10);
+        if (fallbackHits.length > 0) {
+          renderSiteItems(fallbackHits, `找到 ${fallbackHits.length} 条站内匹配`);
+          return;
+        }
+        resultsEl.innerHTML = `<div class="px-4 py-10 text-center text-sm text-on-surface-variant">未找到与「${escapeHtml(q)}」相关的内容</div>`;
+        return;
+      }
+
+      resultsEl.innerHTML = `
+        <div class="px-3 pb-1.5 pt-1 text-[11px] font-bold tracking-wide text-on-surface-variant">全文检索结果 · ${items.length} 条</div>
+        ${items
+          .map(
+            (item: any) => `
+          <a href="${escapeHtml(item.url)}" class="search-result-link block rounded-2xl p-3.5 transition-colors hover:bg-surface-container-highest">
+            <div class="text-sm font-bold text-on-surface">${escapeHtml(item.meta?.title || item.url)}</div>
+            <div class="mt-1 line-clamp-2 text-xs leading-relaxed text-on-surface-variant">${item.excerpt}</div>
+          </a>`
+          )
+          .join('')}`;
+    };
+
     const openModal = async () => {
       getApi()?.lockPageScroll?.('search-modal');
-      backdrop?.classList.remove('hidden');
-      backdrop?.classList.add('flex');
+      backdrop.dataset.open = 'true';
+      backdrop.setAttribute('aria-hidden', 'false');
+      window.setTimeout(() => input?.focus(), 60);
       await ensureSearchEngine();
-      setTimeout(() => input?.focus(), 40);
+      void runQuery();
     };
 
     const closeModal = () => {
-      if (!backdrop || backdrop.classList.contains('hidden')) return;
-      backdrop.classList.add('hidden');
-      backdrop.classList.remove('flex');
-      getApi()?.unlockPageScroll?.('search-modal');
+      if (backdrop.dataset.open !== 'true') return;
+      backdrop.dataset.open = 'false';
+      backdrop.setAttribute('aria-hidden', 'true');
+      getApi()?.unlockPageScroll?.('search-modal', 220);
     };
 
-    window.addEventListener('lumina:open-search', openModal);
-    window.addEventListener('lumina:close-overlays', closeModal);
-    closeBtn?.addEventListener('click', closeModal);
-    backdrop?.addEventListener('click', (e) => {
-      if (e.target === backdrop) closeModal();
+    scopeButtons.forEach((btn) => {
+      btn.addEventListener(
+        'click',
+        () => {
+          activeScope = btn.dataset.scope || 'all';
+          scopeButtons.forEach((b) => {
+            const isAct = b === btn;
+            b.classList.toggle('active', isAct);
+            b.setAttribute('aria-selected', isAct ? 'true' : 'false');
+          });
+          void runQuery();
+        },
+        { signal }
+      );
     });
 
-    let debounceTimer: number | undefined;
+    clearBtn?.addEventListener(
+      'click',
+      () => {
+        if (!input) return;
+        input.value = '';
+        input.focus();
+        void runQuery();
+      },
+      { signal }
+    );
 
-    input?.addEventListener('input', () => {
-      window.clearTimeout(debounceTimer);
-      debounceTimer = window.setTimeout(async () => {
-        if (!resultsEl || !input) return;
-        const q = input.value.trim();
-        if (!q) {
-          resultsEl.innerHTML = `<div class="px-4 py-10 text-center text-sm text-on-surface-variant">输入关键词以检索全站文章与页面</div>`;
-          return;
+    resultsEl?.addEventListener(
+      'click',
+      (e) => {
+        if ((e.target as HTMLElement | null)?.closest('.search-result-link')) {
+          closeModal();
         }
+      },
+      { signal }
+    );
 
-        await ensureSearchEngine();
+    input?.addEventListener(
+      'input',
+      () => {
+        clearBtn?.classList.toggle('hidden', input.value.trim().length === 0);
+        window.clearTimeout(debounceTimer);
+        debounceTimer = window.setTimeout(() => {
+          void runQuery();
+        }, 140);
+      },
+      { signal }
+    );
 
-        if (pagefindMod) {
-          const search = await pagefindMod.search(q);
-          const items = await Promise.all(search.results.slice(0, 10).map((r: any) => r.data()));
-          if (items.length === 0) {
-            resultsEl.innerHTML = `<div class="px-4 py-10 text-center text-sm text-on-surface-variant">未找到与「${escapeHtml(q)}」相关的内容</div>`;
-            return;
-          }
-          resultsEl.innerHTML = items
-            .map(
-              (item: any) => `
-              <a href="${item.url}" class="block rounded-2xl p-3.5 transition-colors hover:bg-surface-container-highest">
-                <div class="text-sm font-bold text-on-surface">${escapeHtml(item.meta?.title || item.url)}</div>
-                <div class="mt-1 line-clamp-2 text-xs leading-relaxed text-on-surface-variant">${item.excerpt}</div>
-              </a>`
-            )
-            .join('');
-          return;
-        }
+    window.addEventListener('lumina:open-search', openModal, { signal });
+    window.addEventListener('lumina:close-overlays', closeModal, { signal });
+    closeBtn?.addEventListener('click', closeModal, { signal });
+    backdrop.addEventListener(
+      'click',
+      (e) => {
+        if (e.target === backdrop) closeModal();
+      },
+      { signal }
+    );
 
-        if (fallbackIndex) {
-          const kw = q.toLowerCase();
-          const matched = fallbackIndex
-            .filter(
-              (item) =>
-                item.title.toLowerCase().includes(kw) ||
-                item.excerpt.toLowerCase().includes(kw) ||
-                item.category.toLowerCase().includes(kw) ||
-                item.tags.some((t) => t.toLowerCase().includes(kw)) ||
-                (item.body || '').toLowerCase().includes(kw)
-            )
-            .slice(0, 12);
-
-          if (matched.length === 0) {
-            resultsEl.innerHTML = `<div class="px-4 py-10 text-center text-sm text-on-surface-variant">未找到与「${escapeHtml(q)}」相关的内容</div>`;
-            return;
-          }
-
-          resultsEl.innerHTML = matched
-            .map(
-              (item) => `
-              <a href="${item.url}" class="block rounded-2xl p-3.5 transition-colors hover:bg-surface-container-highest">
-                <div class="flex items-center justify-between gap-2">
-                  <span class="text-sm font-bold text-on-surface">${escapeHtml(item.title)}</span>
-                  <span class="shrink-0 rounded-full bg-secondary-container px-2.5 py-0.5 text-[11px] font-semibold text-on-secondary-container">${escapeHtml(item.category)}</span>
-                </div>
-                <p class="mt-1 line-clamp-2 text-xs leading-relaxed text-on-surface-variant">${escapeHtml(item.excerpt)}</p>
-              </a>`
-            )
-            .join('');
-        }
-      }, 150);
-    });
+    document.addEventListener(
+      'astro:before-swap',
+      () => {
+        window.clearTimeout(debounceTimer);
+        ac.abort();
+      },
+      { once: true }
+    );
   }
 
   document.addEventListener('astro:page-load', setupSearchModal);

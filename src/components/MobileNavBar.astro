@@ -1,0 +1,126 @@
+---
+import Icon from './Icon.astro';
+
+const currentPath = Astro.url.pathname;
+
+function isRouteActive(href: string): boolean {
+  if (href === '/') return currentPath === '/';
+  return currentPath.startsWith(href);
+}
+
+const navItems = [
+  { href: '/', label: '首页', i18n: 'nav.home', icon: 'home' },
+  { href: '/archive', label: '归档', i18n: 'nav.archive', icon: 'inventory' },
+  { href: '/moments', label: '动态', i18n: 'nav.moments', icon: 'bolt' },
+  { href: '/gallery', label: '展览室', i18n: 'nav.gallery', icon: 'photo_library' },
+];
+
+const isMoreActive =
+  !navItems.some((item) => isRouteActive(item.href)) &&
+  (currentPath.startsWith('/anime') ||
+    currentPath.startsWith('/projects') ||
+    currentPath.startsWith('/friends') ||
+    currentPath.startsWith('/about') ||
+    currentPath.startsWith('/sponsor') ||
+    currentPath.startsWith('/admin'));
+---
+
+<!-- M3 Expressive Compact Mobile Navigation Bar (m3.material.io/components/navigation-bar) -->
+<nav
+  id="m3-mobile-nav-bar"
+  aria-label="移动端底部导航"
+  class="m3e-mobile-navbar fixed inset-x-0 bottom-0 z-30 border-t border-outline-variant/50 bg-surface-container/92 backdrop-blur-xl lg:hidden"
+>
+  <div class="mx-auto grid h-16 max-w-lg grid-cols-5 items-center px-1.5">
+    {navItems.map((item) => {
+      const active = isRouteActive(item.href);
+      return (
+        <a
+          href={item.href}
+          aria-current={active ? 'page' : undefined}
+          class:list={[
+            'm3e-mnav-item group flex flex-col items-center justify-center gap-0.5 py-1.5 select-none',
+            active && 'is-active',
+          ]}
+        >
+          <span class="m3e-mnav-pill relative flex h-8 w-14 items-center justify-center rounded-full">
+            <Icon name={item.icon} size={20} />
+          </span>
+          <span class="m3e-mnav-label text-[11px] leading-none" data-i18n={item.i18n}>
+            {item.label}
+          </span>
+        </a>
+      );
+    })}
+
+    <button
+      id="mobile-nav-more-btn"
+      type="button"
+      class:list={[
+        'm3e-mnav-item group flex cursor-pointer flex-col items-center justify-center gap-0.5 py-1.5 select-none',
+        isMoreActive && 'is-active',
+      ]}
+      aria-label="展开更多页面菜单"
+      aria-controls="mobile-drawer"
+      aria-expanded="false"
+    >
+      <span class="m3e-mnav-pill relative flex h-8 w-14 items-center justify-center rounded-full">
+        <Icon name="apps" size={20} />
+      </span>
+      <span class="m3e-mnav-label text-[11px] leading-none">更多</span>
+    </button>
+  </div>
+</nav>
+
+<style>
+  .m3e-mobile-navbar {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    transition: transform 240ms var(--md-sys-motion-emphasized),
+                opacity 200ms var(--md-sys-motion-emphasized);
+  }
+  :global(html[data-immersive="true"]) .m3e-mobile-navbar,
+  :global(html[data-music-open="true"]) .m3e-mobile-navbar {
+    transform: translateY(105%);
+    opacity: 0;
+    pointer-events: none;
+  }
+  .m3e-mnav-item {
+    color: var(--md-sys-color-on-surface-variant);
+    -webkit-tap-highlight-color: transparent;
+  }
+  .m3e-mnav-pill {
+    transition: background-color 220ms var(--md-sys-motion-emphasized),
+                color 200ms var(--md-sys-motion-emphasized),
+                transform 220ms var(--md-sys-motion-emphasized);
+  }
+  .m3e-mnav-item:hover .m3e-mnav-pill {
+    background-color: color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent);
+    color: var(--md-sys-color-on-surface);
+  }
+  .m3e-mnav-item.is-active .m3e-mnav-pill {
+    background-color: var(--md-sys-color-secondary-container);
+    color: var(--md-sys-color-on-secondary-container);
+  }
+  .m3e-mnav-label {
+    font-weight: 600;
+    transition: color 200ms var(--md-sys-motion-emphasized);
+  }
+  /* M3 Expressive Navigation Bar active label uses secondary emphasis */
+  .m3e-mnav-item.is-active .m3e-mnav-label {
+    font-weight: 800;
+    color: var(--md-sys-color-secondary);
+  }
+</style>
+
+<script>
+  function setupMobileNavBar() {
+    const moreBtn = document.getElementById('mobile-nav-more-btn');
+    if (!moreBtn || moreBtn.dataset.bound === 'true') return;
+    moreBtn.dataset.bound = 'true';
+    moreBtn.addEventListener('click', () => {
+      window.dispatchEvent(new CustomEvent('lumina:open-mobile-drawer'));
+    });
+  }
+
+  document.addEventListener('astro:page-load', setupMobileNavBar);
+</script>

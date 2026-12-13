@@ -1311,3 +1311,164 @@ html[data-immersive="true"] .layout-shell {
 }
 
 /* Keep active/inactive track width instantaneous during dragging; only soften subtle color shifts */
+
+/* ============================================================================
+   M3 Expressive Morphing Loading Indicator (m3.material.io/components/loading-indicator)
+   Smooth GPU-interpolated 32-vertex organic polygon morphing + continuous stepped spin
+   ============================================================================ */
+@keyframes m3eLoaderMorph {
+  0% {
+    transform: rotate(0deg) scale(1);
+    clip-path: polygon(97.5% 50.0%, 88.3% 57.6%, 78.2% 61.7%, 82.4% 71.7%, 83.6% 83.6%, 71.7% 82.4%, 61.7% 78.2%, 57.6% 88.3%, 50.0% 97.5%, 42.4% 88.3%, 38.3% 78.2%, 28.3% 82.4%, 16.4% 83.6%, 17.6% 71.7%, 21.8% 61.7%, 11.7% 57.6%, 2.5% 50.0%, 11.7% 42.4%, 21.8% 38.3%, 17.6% 28.3%, 16.4% 16.4%, 28.3% 17.6%, 38.3% 21.8%, 42.4% 11.7%, 50.0% 2.5%, 57.6% 11.7%, 61.7% 21.8%, 71.7% 17.6%, 83.6% 16.4%, 82.4% 28.3%, 78.2% 38.3%, 88.3% 42.4%);
+  }
+  20% {
+    transform: rotate(72deg) scale(0.96);
+    clip-path: polygon(97.5% 50.0%, 93.6% 58.7%, 84.2% 64.2%, 74.6% 66.4%, 68.7% 68.7%, 66.4% 74.6%, 64.2% 84.2%, 58.7% 93.6%, 50.0% 97.5%, 41.3% 93.6%, 35.8% 84.2%, 33.6% 74.6%, 31.3% 68.7%, 25.4% 66.4%, 15.8% 64.2%, 6.4% 58.7%, 2.5% 50.0%, 6.4% 41.3%, 15.8% 35.8%, 25.4% 33.6%, 31.3% 31.3%, 33.6% 25.4%, 35.8% 15.8%, 41.3% 6.4%, 50.0% 2.5%, 58.7% 6.4%, 64.2% 15.8%, 66.4% 25.4%, 68.7% 31.3%, 74.6% 33.6%, 84.2% 35.8%, 93.6% 41.3%);
+  }
+  40% {
+    transform: rotate(144deg) scale(1);
+    clip-path: polygon(91.0% 50.0%, 91.0% 58.2%, 90.7% 66.9%, 89.2% 76.2%, 84.5% 84.5%, 76.2% 89.2%, 66.9% 90.7%, 58.2% 91.0%, 50.0% 91.0%, 41.8% 91.0%, 33.1% 90.7%, 23.8% 89.2%, 15.5% 84.5%, 10.8% 76.2%, 9.3% 66.9%, 9.0% 58.2%, 9.0% 50.0%, 9.0% 41.8%, 9.3% 33.1%, 10.8% 23.8%, 15.5% 15.5%, 23.8% 10.8%, 33.1% 9.3%, 41.8% 9.0%, 50.0% 9.0%, 58.2% 9.0%, 66.9% 9.3%, 76.2% 10.8%, 84.5% 15.5%, 89.2% 23.8%, 90.7% 33.1%, 91.0% 41.8%);
+  }
+  60% {
+    transform: rotate(216deg) scale(0.98);
+    clip-path: polygon(97.0% 50.0%, 91.9% 58.3%, 82.4% 63.4%, 77.9% 68.6%, 78.3% 78.3%, 75.8% 88.6%, 67.2% 91.5%, 57.3% 86.6%, 50.0% 83.0%, 42.7% 86.6%, 32.8% 91.5%, 24.2% 88.6%, 21.7% 78.3%, 22.1% 68.6%, 17.6% 63.4%, 8.1% 58.3%, 3.0% 50.0%, 8.1% 41.7%, 17.6% 36.6%, 22.1% 31.4%, 21.7% 21.7%, 24.2% 11.4%, 32.8% 8.5%, 42.7% 13.4%, 50.0% 17.0%, 57.3% 13.4%, 67.2% 8.5%, 75.8% 11.4%, 78.3% 21.7%, 77.9% 31.4%, 82.4% 36.6%, 91.9% 41.7%);
+  }
+  80% {
+    transform: rotate(288deg) scale(0.96);
+    clip-path: polygon(94.0% 50.0%, 93.2% 56.0%, 90.7% 61.9%, 86.6% 67.2%, 81.1% 71.9%, 74.4% 75.8%, 66.8% 78.6%, 58.6% 80.4%, 50.0% 81.0%, 41.4% 80.4%, 33.2% 78.6%, 25.6% 75.8%, 18.9% 71.9%, 13.4% 67.2%, 9.3% 61.9%, 6.8% 56.0%, 6.0% 50.0%, 6.8% 44.0%, 9.3% 38.1%, 13.4% 32.8%, 18.9% 28.1%, 25.6% 24.2%, 33.2% 21.4%, 41.4% 19.6%, 50.0% 19.0%, 58.6% 19.6%, 66.8% 21.4%, 74.4% 24.2%, 81.1% 28.1%, 86.6% 32.8%, 90.7% 38.1%, 93.2% 44.0%);
+  }
+  100% {
+    transform: rotate(360deg) scale(1);
+    clip-path: polygon(97.5% 50.0%, 88.3% 57.6%, 78.2% 61.7%, 82.4% 71.7%, 83.6% 83.6%, 71.7% 82.4%, 61.7% 78.2%, 57.6% 88.3%, 50.0% 97.5%, 42.4% 88.3%, 38.3% 78.2%, 28.3% 82.4%, 16.4% 83.6%, 17.6% 71.7%, 21.8% 61.7%, 11.7% 57.6%, 2.5% 50.0%, 11.7% 42.4%, 21.8% 38.3%, 17.6% 28.3%, 16.4% 16.4%, 28.3% 17.6%, 38.3% 21.8%, 42.4% 11.7%, 50.0% 2.5%, 57.6% 11.7%, 61.7% 21.8%, 71.7% 17.6%, 83.6% 16.4%, 82.4% 28.3%, 78.2% 38.3%, 88.3% 42.4%);
+  }
+}
+
+.m3e-loader {
+  --loader-size: 28px;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--loader-size);
+  height: var(--loader-size);
+  flex-shrink: 0;
+  vertical-align: middle;
+}
+.m3e-loader::before {
+  content: "";
+  display: block;
+  width: 78%;
+  height: 78%;
+  background-color: var(--md-sys-color-primary);
+  will-change: transform, clip-path;
+  animation: m3eLoaderMorph 3.2s cubic-bezier(0.35, 0, 0.25, 1) infinite;
+}
+.m3e-loader-contained {
+  border-radius: 9999px;
+  background-color: var(--md-sys-color-primary-container);
+  box-shadow: var(--md-sys-elevation-1);
+}
+.m3e-loader-contained::before {
+  width: 60%;
+  height: 60%;
+  background-color: var(--md-sys-color-on-primary-container);
+}
+.m3e-loader-current::before {
+  background-color: currentColor;
+}
+.m3e-loader-xs { --loader-size: 15px; }
+.m3e-loader-sm { --loader-size: 22px; }
+.m3e-loader-md { --loader-size: 36px; }
+.m3e-loader-lg { --loader-size: 48px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .m3e-loader::before {
+    animation-duration: 9s;
+  }
+}
+
+/* ============================================================================
+   M3 Expressive Modal, Search View & Lightbox Smooth Transitions
+   ============================================================================ */
+.m3e-modal-backdrop {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity 200ms var(--md-sys-motion-emphasized),
+    visibility 0ms linear 200ms;
+}
+.m3e-modal-backdrop[data-open="true"] {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition:
+    opacity 220ms var(--md-sys-motion-emphasized),
+    visibility 0ms linear 0ms;
+}
+.m3e-modal-surface {
+  opacity: 0;
+  transform: translateY(-10px) scale(0.97);
+  will-change: opacity, transform;
+  transition:
+    opacity 180ms var(--md-sys-motion-emphasized),
+    transform 220ms var(--md-sys-motion-emphasized);
+}
+.m3e-modal-backdrop[data-open="true"] .m3e-modal-surface {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  transition:
+    opacity 220ms var(--md-sys-motion-emphasized),
+    transform 280ms var(--md-sys-motion-emphasized);
+}
+.m3e-lightbox-stage {
+  opacity: 0;
+  transform: scale(0.94);
+  will-change: opacity, transform;
+  transition:
+    opacity 190ms var(--md-sys-motion-emphasized),
+    transform 220ms var(--md-sys-motion-emphasized);
+}
+.m3e-modal-backdrop[data-open="true"] .m3e-lightbox-stage {
+  opacity: 1;
+  transform: scale(1);
+  transition:
+    opacity 240ms var(--md-sys-motion-emphasized),
+    transform 280ms var(--md-sys-motion-emphasized);
+}
+/* ============================================================================
+   M3 Expressive Emphasized Type Scale & Accessible Dual-Ring Keyboard Focus
+   (m3.material.io/styles/typography/type-scale-tokens)
+   ============================================================================ */
+.m3e-headline-emphasized {
+  font-size: clamp(1.85rem, 3.4vw, 2.5rem);
+  font-weight: 850;
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+  font-variation-settings: "ROND" var(--md-font-rond), "opsz" 36;
+}
+.m3e-title-emphasized {
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  font-variation-settings: "ROND" var(--md-font-rond), "opsz" 24;
+}
+.m3e-label-emphasized {
+  font-weight: 750;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+/* M3 Expressive Keyboard-Only Focus Ring (invisible on mouse/touch, crisp on Tab) */
+:where(button, a, input, textarea, select, summary, [tabindex]):focus-visible {
+  outline: 2.5px solid var(--md-sys-color-primary);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .m3e-modal-backdrop,
+  .m3e-modal-surface,
+  .m3e-lightbox-stage {
+    transition-duration: 0ms !important;
+    transform: none !important;
+  }
+}

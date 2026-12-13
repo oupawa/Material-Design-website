@@ -424,7 +424,7 @@ import { wallpaperConfig } from '../config';
         </div>
 
         <!-- 4. Dim, Blur & Focal Point Framing (Collapsible) -->
-        <div class="m3e-disclosure rounded-[24px] bg-surface-container" data-open="false">
+        <div id="bg-tune-section" class="m3e-disclosure rounded-[24px] bg-surface-container" data-open="false">
           <button
             type="button"
             class="m3e-disclosure-summary flex w-full cursor-pointer items-center justify-between gap-2 px-4 py-3.5 text-left select-none"
@@ -1498,6 +1498,15 @@ import { wallpaperConfig } from '../config';
         window.setTimeout(() => {
           profileBgSection.scrollIntoView({ behavior: 'smooth', block: 'center' });
         }, 160);
+      } else if (detail?.section === 'wallpaper-tune') {
+        switchSettingsTab('wallpaper');
+        const tuneSection = document.getElementById('bg-tune-section');
+        if (tuneSection) {
+          setDisclosureOpen(tuneSection, true);
+          window.setTimeout(() => {
+            tuneSection.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }, 160);
+        }
       }
     };
     const closeSheet = () => {

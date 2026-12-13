@@ -1,23 +1,32 @@
 ---
 import BaseLayout from '../layouts/BaseLayout.astro';
 import Icon from '../components/Icon.astro';
+import ExpressiveShape from '../components/ExpressiveShape.astro';
 import { galleryConfig } from '../config';
 
 const categories = Array.from(new Set(galleryConfig.photos.map((p) => p.category)));
 const r1999 = galleryConfig.reverse1999;
+const carouselHighlights = r1999.fallbackWallpapers
+  .filter((w) => w.orientation === 'landscape')
+  .slice(0, 6);
 ---
 
 <BaseLayout title={galleryConfig.title} description={galleryConfig.subtitle}>
   <div class="mx-auto max-w-6xl px-4 py-8 sm:px-6">
     <!-- Top Gallery Header + Dedicated Section Switcher -->
-    <header class="md3-card-filled mb-6 p-6 sm:p-8">
-      <div class="flex flex-wrap items-start justify-between gap-4">
+    <header class="md3-card-filled relative mb-6 overflow-hidden p-6 sm:p-8">
+      <ExpressiveShape
+        variant="arch"
+        size={156}
+        class="pointer-events-none absolute -right-8 -top-6 text-primary opacity-[0.07]"
+      />
+      <div class="relative z-10 flex flex-wrap items-start justify-between gap-4">
         <div>
-          <div class="inline-flex items-center gap-1.5 rounded-full bg-primary-container px-3 py-1 text-xs font-bold text-on-primary-container">
+          <div class="m3e-label-emphasized inline-flex items-center gap-1.5 rounded-full bg-primary-container px-3 py-1 text-xs text-on-primary-container">
             <Icon name="photo_library" size={14} />
             <span>Gallery · 图片展览室</span>
           </div>
-          <h1 class="mt-3 text-3xl font-extrabold tracking-tight text-on-surface">{galleryConfig.title}</h1>
+          <h1 class="m3e-headline-emphasized mt-3 text-on-surface">{galleryConfig.title}</h1>
           <p class="mt-1 text-sm text-on-surface-variant">{galleryConfig.subtitle}</p>
         </div>
 
@@ -143,18 +152,106 @@ const r1999 = galleryConfig.reverse1999;
       data-fallback={JSON.stringify(r1999.fallbackWallpapers)}
       class="hidden space-y-6"
     >
-      <!-- Feature Banner Note -->
-      <div class="md3-card-outlined flex flex-wrap items-center justify-between gap-3 px-5 py-4">
-        <div class="flex items-center gap-3">
-          <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-tertiary-container text-on-tertiary-container">
-            <Icon name="auto_awesome" size={20} />
-          </span>
-          <div>
-            <h2 class="text-sm font-extrabold text-on-surface">Reverse 1999 · 《重返未来：1999》官方壁纸</h2>
-            <p class="mt-0.5 text-xs text-on-surface-variant">{r1999.subtitle}</p>
+      <!-- M3 Expressive Multi-Browse Hero Carousel (m3.material.io/components/carousel) -->
+      {carouselHighlights.length >= 3 && (
+        <div class="md3-card-filled overflow-hidden p-4 sm:p-5" id="r1999-carousel-shell">
+          <div class="mb-3 flex items-center justify-between gap-3">
+            <div class="flex min-w-0 items-center gap-2.5">
+              <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-tertiary-container text-on-tertiary-container">
+                <Icon name="auto_awesome" size={17} />
+              </span>
+              <div class="min-w-0">
+                <h2 class="truncate text-sm font-extrabold text-on-surface">精选展廊 · Reverse 1999</h2>
+                <p class="hidden truncate text-[11px] text-on-surface-variant sm:block">
+                  点击两侧卡片切换焦点 · 支持一键设为全站背景
+                </p>
+              </div>
+            </div>
+
+            <div class="flex shrink-0 items-center gap-1.5">
+              <div id="r1999-carousel-dots" class="mr-1 hidden items-center gap-1.5 sm:flex" role="tablist" aria-label="精选壁纸指示器">
+                {carouselHighlights.map((wp, idx) => (
+                  <button
+                    type="button"
+                    role="tab"
+                    data-carousel-dot={idx}
+                    aria-selected={idx === 0 ? 'true' : 'false'}
+                    aria-label={`切换到 ${wp.title}`}
+                    class="m3e-carousel-dot h-2 rounded-full transition-all duration-300 cursor-pointer"
+                  />
+                ))}
+              </div>
+              <button
+                id="r1999-carousel-prev"
+                type="button"
+                class="md3-icon-btn h-9 w-9 bg-surface-container-highest"
+                aria-label="上一张精选壁纸"
+              >
+                <Icon name="chevron_left" size={20} />
+              </button>
+              <button
+                id="r1999-carousel-next"
+                type="button"
+                class="md3-icon-btn h-9 w-9 bg-surface-container-highest"
+                aria-label="下一张精选壁纸"
+              >
+                <Icon name="chevron_right" size={20} />
+              </button>
+            </div>
+          </div>
+
+          <div
+            id="r1999-hero-carousel"
+            class="m3e-hero-carousel flex gap-2.5 overflow-x-auto pb-1 snap-x snap-mandatory md:h-[300px] md:gap-3 md:overflow-visible md:pb-0"
+          >
+            {carouselHighlights.map((wp, idx) => (
+              <div
+                class="m3e-carousel-slide group relative h-[210px] w-[84%] shrink-0 snap-center overflow-hidden rounded-[26px] bg-surface-container-highest md:h-full md:w-auto md:min-w-0 md:shrink"
+                data-carousel-slide={idx}
+                data-active={idx === 0 ? 'true' : 'false'}
+                data-dist={Math.min(2, Math.abs(idx - 0))}
+              >
+                <img
+                  src={wp.url}
+                  alt={wp.title}
+                  loading={idx < 3 ? 'eager' : 'lazy'}
+                  referrerpolicy="no-referrer"
+                  class="h-full w-full object-cover object-center transition-transform duration-500 ease-[cubic-bezier(0.2,0,0,1)] group-hover:scale-[1.03]"
+                />
+                <div class="m3e-carousel-scrim pointer-events-none absolute inset-0 bg-gradient-to-t from-black/75 via-black/18 to-transparent" />
+
+                <!-- Click overlay to promote side slide or open Lightbox when active -->
+                <button
+                  type="button"
+                  data-carousel-focus={idx}
+                  data-src={wp.url}
+                  data-title={wp.title}
+                  data-desc="《重返未来：1999》官方高清横屏壁纸"
+                  data-meta={`${wp.resolution} · ${wp.date} · re.bluepoch.com`}
+                  class="absolute inset-0 z-10 cursor-pointer bg-transparent"
+                  aria-label={`聚焦或预览 ${wp.title}`}
+                />
+
+                <div class="m3e-carousel-caption pointer-events-none absolute inset-x-0 bottom-0 z-20 flex items-end justify-between gap-2 p-4 text-white">
+                  <div class="min-w-0">
+                    <span class="inline-block rounded-full bg-white/18 px-2 py-0.5 font-mono text-[10px] font-bold backdrop-blur-md">
+                      {wp.resolution}
+                    </span>
+                    <h3 class="mt-1 truncate text-sm font-extrabold sm:text-base">{wp.title}</h3>
+                  </div>
+                  <button
+                    type="button"
+                    class="set-as-bg-btn pointer-events-auto relative z-30 shrink-0 cursor-pointer rounded-full bg-primary px-3 py-1.5 text-[11px] font-bold text-on-primary shadow-md transition-opacity hover:opacity-95"
+                    data-bg-src={wp.url}
+                  >
+                    设为背景
+                  </button>
+                </div>
+              </div>
+            ))}
           </div>
         </div>
-      </div>
+      )}
 
       <!-- Masonry Wallpaper Grid (SSR-seeded with verified official wallpapers, live-synced via Worker) -->
       <div class="columns-1 gap-5 space-y-5 sm:columns-2 lg:columns-3" id="r1999-grid">
@@ -217,7 +314,9 @@ const r1999 = galleryConfig.reverse1999;
   <!-- M3 Fullscreen Lightbox Dialog -->
   <div
     id="gallery-lightbox"
-    class="fixed inset-0 z-50 hidden flex-col items-center justify-center bg-black/85 p-4 backdrop-blur-md"
+    data-open="false"
+    aria-hidden="true"
+    class="m3e-modal-backdrop fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/85 p-4 backdrop-blur-md"
     role="dialog"
     aria-modal="true"
   >
@@ -230,7 +329,7 @@ const r1999 = galleryConfig.reverse1999;
       <Icon name="close" size={22} />
     </button>
 
-    <div class="flex max-h-[88vh] max-w-5xl flex-col items-center">
+    <div class="m3e-lightbox-stage flex max-h-[88vh] max-w-5xl flex-col items-center">
       <img
         id="lightbox-img"
         src=""
@@ -386,6 +485,12 @@ const r1999 = galleryConfig.reverse1999;
         wallpaperLocked: true,
         wallpaper: nextWp,
       });
+      api.showSnackbar?.('已设为全站背景并锁定', {
+        actionLabel: '调整画面',
+        onAction: () => {
+          window.dispatchEvent(new CustomEvent('lumina:open-settings', { detail: { section: 'wallpaper-tune' } }));
+        },
+      });
       if (feedbackBtn) {
         const orig = feedbackBtn.textContent || '设为背景';
         feedbackBtn.textContent = '已设为背景 ✓';
@@ -437,10 +542,10 @@ const r1999 = galleryConfig.reverse1999;
       if (r1999RefreshBtn) r1999RefreshBtn.disabled = true;
       if (r1999LoadMoreBtn) {
         r1999LoadMoreBtn.disabled = true;
-        r1999LoadMoreBtn.textContent = '正在同步官网壁纸...';
+        r1999LoadMoreBtn.innerHTML = `<span class="m3e-loader m3e-loader-xs m3e-loader-current" aria-hidden="true"></span><span>正在同步官网壁纸...</span>`;
       }
       if (!append && r1999SyncBadge) {
-        r1999SyncBadge.textContent = '正在同步官网壁纸...';
+        r1999SyncBadge.innerHTML = `<span class="m3e-loader m3e-loader-xs m3e-loader-current mr-1" aria-hidden="true"></span><span>同步中...</span>`;
       }
 
       try {
@@ -486,6 +591,11 @@ const r1999 = galleryConfig.reverse1999;
 
         if (r1999SyncBadge) {
           r1999SyncBadge.textContent = `官网实时同步 · 已加载 ${r1999LoadedItems.length} / ${r1999Total} 张`;
+        }
+        if (forceRefresh) {
+          (window as unknown as Record<string, any>).__LUMINA__?.showSnackbar?.(
+            `已同步最新 Reverse 1999 官方壁纸（共 ${r1999Total} 张）`
+          );
         }
         if (r1999LoadMoreBtn) {
           r1999LoadMoreBtn.classList.toggle('hidden', !data.hasMore);
@@ -562,10 +672,10 @@ const r1999 = galleryConfig.reverse1999;
       }>).__LUMINA__;
 
     const closeLightbox = () => {
-      if (!lightbox || lightbox.classList.contains('hidden')) return;
-      lightbox.classList.add('hidden');
-      lightbox.classList.remove('flex');
-      getScrollApi()?.unlockPageScroll?.('gallery-lightbox');
+      if (!lightbox || lightbox.dataset.open !== 'true') return;
+      lightbox.dataset.open = 'false';
+      lightbox.setAttribute('aria-hidden', 'true');
+      getScrollApi()?.unlockPageScroll?.('gallery-lightbox', 220);
     };
 
     document.addEventListener(
@@ -592,8 +702,8 @@ const r1999 = galleryConfig.reverse1999;
           if (lbOpenRaw) lbOpenRaw.href = currentLightboxSrc;
           if (lbSetBgLabel) lbSetBgLabel.textContent = '设为本站背景';
           getScrollApi()?.lockPageScroll?.('gallery-lightbox');
-          lightbox.classList.remove('hidden');
-          lightbox.classList.add('flex');
+          lightbox.dataset.open = 'true';
+          lightbox.setAttribute('aria-hidden', 'false');
         }
       },
       { signal }
@@ -615,7 +725,112 @@ const r1999 = galleryConfig.reverse1999;
     if (window.location.hash.toLowerCase().includes('reverse')) {
       switchSection('reverse1999');
     }
+
+    // M3 Expressive Multi-Browse Hero Carousel controller
+    const carouselTrack = document.getElementById('r1999-hero-carousel');
+    const carouselSlides = Array.from(document.querySelectorAll<HTMLElement>('[data-carousel-slide]'));
+    const carouselDots = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-carousel-dot]'));
+    const carouselPrevBtn = document.getElementById('r1999-carousel-prev');
+    const carouselNextBtn = document.getElementById('r1999-carousel-next');
+    let activeSlideIdx = 0;
+
+    const syncCarouselState = (nextIdx: number, scrollMobile = false) => {
+      if (carouselSlides.length === 0) return;
+      activeSlideIdx = ((nextIdx % carouselSlides.length) + carouselSlides.length) % carouselSlides.length;
+      carouselSlides.forEach((slide, idx) => {
+        const isAct = idx === activeSlideIdx;
+        const dist = Math.min(2, Math.abs(idx - activeSlideIdx));
+        slide.dataset.active = isAct ? 'true' : 'false';
+        slide.dataset.dist = String(dist);
+      });
+      carouselDots.forEach((dot, idx) => {
+        dot.setAttribute('aria-selected', idx === activeSlideIdx ? 'true' : 'false');
+      });
+      if (scrollMobile && window.innerWidth < 768) {
+        carouselSlides[activeSlideIdx]?.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+      }
+    };
+
+    carouselPrevBtn?.addEventListener('click', () => syncCarouselState(activeSlideIdx - 1, true), { signal });
+    carouselNextBtn?.addEventListener('click', () => syncCarouselState(activeSlideIdx + 1, true), { signal });
+    carouselDots.forEach((dot) => {
+      dot.addEventListener(
+        'click',
+        () => syncCarouselState(Number(dot.dataset.carouselDot || 0), true),
+        { signal }
+      );
+    });
+
+    carouselTrack?.addEventListener(
+      'click',
+      (e) => {
+        const target = e.target as HTMLElement | null;
+        if (!target || target.closest('.set-as-bg-btn')) return;
+        const focusBtn = target.closest<HTMLButtonElement>('[data-carousel-focus]');
+        if (!focusBtn) return;
+        const idx = Number(focusBtn.dataset.carouselFocus || 0);
+        const isDesktop = window.innerWidth >= 768;
+        if (isDesktop && idx !== activeSlideIdx) {
+          syncCarouselState(idx, false);
+          return;
+        }
+        // Active hero slide (or mobile tap): open Lightbox smoothly
+        if (!lightbox || !lbImg) return;
+        currentLightboxSrc = focusBtn.dataset.src || '';
+        lbImg.src = currentLightboxSrc;
+        lbImg.alt = focusBtn.dataset.title || '';
+        if (lbTitle) lbTitle.textContent = focusBtn.dataset.title || '';
+        if (lbDesc) lbDesc.textContent = focusBtn.dataset.desc || '';
+        if (lbMeta) lbMeta.textContent = focusBtn.dataset.meta || '';
+        if (lbOpenRaw) lbOpenRaw.href = currentLightboxSrc;
+        if (lbSetBgLabel) lbSetBgLabel.textContent = '设为本站背景';
+        getScrollApi()?.lockPageScroll?.('gallery-lightbox');
+        lightbox.dataset.open = 'true';
+        lightbox.setAttribute('aria-hidden', 'false');
+      },
+      { signal }
+    );
   }
 
   document.addEventListener('astro:page-load', setupGallery);
 </script>
+
+<style>
+  .m3e-hero-carousel {
+    scrollbar-width: none;
+  }
+  .m3e-hero-carousel::-webkit-scrollbar {
+    display: none;
+  }
+  .m3e-carousel-dot {
+    width: 8px;
+    background-color: color-mix(in srgb, var(--md-sys-color-on-surface-variant) 32%, transparent);
+  }
+  .m3e-carousel-dot[aria-selected="true"] {
+    width: 24px;
+    background-color: var(--md-sys-color-primary);
+  }
+  @media (min-width: 768px) {
+    .m3e-carousel-slide {
+      flex: 0.62 1 0%;
+      transition: flex 420ms var(--md-sys-motion-emphasized),
+                  border-radius 320ms var(--md-sys-motion-shape);
+    }
+    .m3e-carousel-slide[data-dist="1"] {
+      flex: 1.15 1 0%;
+    }
+    .m3e-carousel-slide[data-active="true"] {
+      flex: 3.6 1 0%;
+    }
+    .m3e-carousel-slide:not([data-active="true"]) .m3e-carousel-caption,
+    .m3e-carousel-slide:not([data-active="true"]) .m3e-carousel-scrim {
+      opacity: 0;
+      transition: opacity 200ms var(--md-sys-motion-emphasized);
+    }
+    .m3e-carousel-slide[data-active="true"] .m3e-carousel-caption,
+    .m3e-carousel-slide[data-active="true"] .m3e-carousel-scrim {
+      opacity: 1;
+      transition: opacity 280ms var(--md-sys-motion-emphasized) 100ms;
+    }
+  }
+</style>

@@ -17,18 +17,9 @@ function isActive(href?: string): boolean {
   class="sticky top-0 z-40 h-16 w-full transition-all duration-300"
   data-scrolled="false"
 >
-  <div class="mx-auto flex h-full max-w-[1440px] items-center justify-between gap-1.5 px-2.5 sm:gap-3 sm:px-6">
-    <!-- Left: Mobile Menu + Brand -->
-    <div class="flex min-w-0 items-center gap-1 sm:gap-2">
-      <button
-        id="mobile-menu-open"
-        type="button"
-        class="md3-icon-btn shrink-0 lg:hidden"
-        aria-label="打开导航菜单"
-      >
-        <Icon name="menu" size={22} />
-      </button>
-
+  <div class="mx-auto flex h-full max-w-[1440px] items-center justify-between gap-2 px-3 sm:gap-3 sm:px-6">
+    <!-- Left: Brand -->
+    <div class="flex min-w-0 items-center">
       <a
         href="/"
         class="group flex min-w-0 items-center gap-2 rounded-full py-1 pl-1 pr-2 transition-colors hover:bg-surface-container-high sm:gap-2.5 sm:py-1.5 sm:pl-1.5 sm:pr-3.5"
@@ -127,20 +118,17 @@ function isActive(href?: string): boolean {
       })}
     </nav>
 
-    <!-- Right: Search Pill, Dark Mode Toggle, Display Settings -->
+    <!-- Right: M3 Expressive Trailing Icon Buttons (Search, Dark Mode Toggle, Display Settings) -->
     <div class="flex shrink-0 items-center gap-1 sm:gap-1.5">
       {siteConfig.features.search && (
         <button
           id="open-search-btn"
           type="button"
-          class="md3-ripple relative flex h-10 w-10 items-center justify-center gap-2 overflow-hidden rounded-full bg-surface-container-high px-0 text-sm font-medium text-on-surface-variant transition-all hover:bg-surface-container-highest hover:text-on-surface sm:w-auto sm:px-4"
-          aria-label="搜索"
+          class="md3-icon-btn"
+          aria-label="搜索全站内容"
+          title="搜索全站内容 (Ctrl+K)"
         >
-          <Icon name="search" size={18} class="text-primary" />
-          <span class="hidden md:inline" data-i18n="action.search">搜索全站内容...</span>
-          <kbd class="hidden rounded-lg border border-outline-variant/80 bg-surface-container-lowest px-1.5 py-0.5 font-mono text-[11px] font-bold text-on-surface-variant sm:inline-block">
-            Ctrl K
-          </kbd>
+          <Icon name="search" size={20} />
         </button>
       )}
 
@@ -387,9 +375,12 @@ function isActive(href?: string): boolean {
     onScroll();
     window.addEventListener('scroll', onScroll, { passive: true, signal });
 
-    const openBtn = document.getElementById('mobile-menu-open');
     const closeBtn = document.getElementById('mobile-menu-close');
     const overlay = document.getElementById('mobile-drawer-overlay');
+
+    const setMoreExpanded = (expanded: boolean) => {
+      document.getElementById('mobile-nav-more-btn')?.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+    };
 
     const getLuminaApi = () =>
       (window as unknown as Record<string, {
@@ -403,17 +394,17 @@ function isActive(href?: string): boolean {
       getLuminaApi()?.lockPageScroll?.('mobile-drawer');
       overlay.dataset.open = 'true';
       overlay.setAttribute('aria-hidden', 'false');
-      openBtn?.setAttribute('aria-expanded', 'true');
+      setMoreExpanded(true);
     };
     const closeDrawer = () => {
       if (!overlay || overlay.dataset.open !== 'true') return;
       overlay.dataset.open = 'false';
       overlay.setAttribute('aria-hidden', 'true');
-      openBtn?.setAttribute('aria-expanded', 'false');
+      setMoreExpanded(false);
       getLuminaApi()?.unlockPageScroll?.('mobile-drawer', 260);
     };
 
-    openBtn?.addEventListener('click', openDrawer, { signal });
+    window.addEventListener('lumina:open-mobile-drawer', openDrawer, { signal });
     closeBtn?.addEventListener('click', closeDrawer, { signal });
     overlay?.addEventListener(
       'click',

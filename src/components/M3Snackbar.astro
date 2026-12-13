@@ -1,0 +1,181 @@
+---
+import Icon from './Icon.astro';
+---
+
+<div
+  id="m3-snackbar"
+  role="status"
+  aria-live="polite"
+  aria-atomic="true"
+  data-open="false"
+  class="m3e-snackbar fixed bottom-[4.75rem] left-1/2 z-[65] flex min-h-12 w-max max-w-[calc(100vw-2rem)] items-center gap-2.5 rounded-2xl bg-inverse-surface px-4 py-2.5 text-inverse-on-surface shadow-2xl sm:max-w-md lg:bottom-5"
+>
+  <span id="m3-snackbar-text" class="min-w-0 flex-1 text-[13px] font-medium leading-snug" />
+  <button
+    id="m3-snackbar-action"
+    type="button"
+    class="hidden shrink-0 cursor-pointer rounded-full px-2.5 py-1 text-xs font-extrabold text-inverse-primary transition-colors hover:bg-white/10"
+  />
+  <button
+    id="m3-snackbar-close"
+    type="button"
+    aria-label="关闭提示"
+    class="hidden h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full text-inverse-on-surface/75 transition-colors hover:bg-white/10 hover:text-inverse-on-surface"
+  >
+    <Icon name="close" size={16} />
+  </button>
+</div>
+
+<style>
+  .m3e-snackbar {
+    transform: translate3d(-50%, 16px, 0) scale(0.96);
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    will-change: opacity, transform;
+    transition:
+      opacity 180ms var(--md-sys-motion-emphasized),
+      transform 220ms var(--md-sys-motion-emphasized),
+      visibility 0ms linear 220ms;
+  }
+  .m3e-snackbar[data-open="true"] {
+    transform: translate3d(-50%, 0, 0) scale(1);
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transition:
+      opacity 220ms var(--md-sys-motion-emphasized),
+      transform 280ms var(--md-sys-motion-emphasized),
+      visibility 0ms linear 0ms;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .m3e-snackbar {
+      transition-duration: 0ms !important;
+      transform: translate3d(-50%, 0, 0) !important;
+    }
+  }
+</style>
+
+<script>
+  interface SnackbarPayload {
+    message: string;
+    actionLabel?: string;
+    onAction?: () => void;
+    duration?: number;
+    dismissible?: boolean;
+  }
+
+  function setupM3Snackbar() {
+    const el = document.getElementById('m3-snackbar');
+    const textEl = document.getElementById('m3-snackbar-text');
+    const actionBtn = document.getElementById('m3-snackbar-action') as HTMLButtonElement | null;
+    const closeBtn = document.getElementById('m3-snackbar-close') as HTMLButtonElement | null;
+    if (!el || !textEl || el.dataset.bound === 'true') return;
+    el.dataset.bound = 'true';
+
+    const ac = new AbortController();
+    const { signal } = ac;
+
+    let timer = 0;
+    let remainingMs = 3200;
+    let startedAt = 0;
+    let currentAction: (() => void) | null = null;
+
+    const clearTimer = () => {
+      if (timer) {
+        window.clearTimeout(timer);
+        timer = 0;
+      }
+    };
+
+    const hide = () => {
+      clearTimer();
+      el.dataset.open = 'false';
+      currentAction = null;
+    };
+
+    const armTimer = (ms: number) => {
+      clearTimer();
+      if (ms <= 0) return;
+      remainingMs = ms;
+      startedAt = Date.now();
+      timer = window.setTimeout(hide, ms);
+    };
+
+    const show = (payload: SnackbarPayload) => {
+      const msg = (payload?.message || '').trim();
+      if (!msg) return;
+      clearTimer();
+
+      textEl.textContent = msg;
+      currentAction = typeof payload.onAction === 'function' ? payload.onAction : null;
+      const hasAction = Boolean(payload.actionLabel && currentAction);
+      if (actionBtn) {
+        actionBtn.textContent = hasAction ? payload.actionLabel! : '';
+        actionBtn.classList.toggle('hidden', !hasAction);
+      }
+      if (closeBtn) {
+        const showClose = Boolean(payload.dismissible || hasAction);
+        closeBtn.classList.toggle('hidden', !showClose);
+        closeBtn.classList.toggle('inline-flex', showClose);
+      }
+
+      el.dataset.open = 'true';
+      armTimer(payload.duration ?? (hasAction ? 4200 : 3000));
+    };
+
+    actionBtn?.addEventListener(
+      'click',
+      () => {
+        const fn = currentAction;
+        hide();
+        try {
+          fn?.();
+        } catch {}
+      },
+      { signal }
+    );
+
+    closeBtn?.addEventListener('click', hide, { signal });
+
+    el.addEventListener(
+      'pointerenter',
+      () => {
+        if (el.dataset.open !== 'true' || !timer) return;
+        const elapsed = Date.now() - startedAt;
+        remainingMs = Math.max(800, remainingMs - elapsed);
+        clearTimer();
+      },
+      { signal }
+    );
+
+    el.addEventListener(
+      'pointerleave',
+      () => {
+        if (el.dataset.open !== 'true' || timer) return;
+        armTimer(remainingMs);
+      },
+      { signal }
+    );
+
+    window.addEventListener(
+      'lumina:snackbar',
+      (e) => {
+        const detail = (e as CustomEvent<SnackbarPayload>).detail;
+        if (detail) show(detail);
+      },
+      { signal }
+    );
+
+    document.addEventListener(
+      'astro:before-swap',
+      () => {
+        clearTimer();
+        ac.abort();
+      },
+      { once: true }
+    );
+  }
+
+  document.addEventListener('astro:page-load', setupM3Snackbar);
+</script>

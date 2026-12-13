@@ -7,6 +7,8 @@ import DisplaySettingsSheet from '../components/DisplaySettingsSheet.astro';
 import SearchModal from '../components/SearchModal.astro';
 import MusicPlayer from '../components/MusicPlayer.astro';
 import FloatingActions from '../components/FloatingActions.astro';
+import M3Snackbar from '../components/M3Snackbar.astro';
+import MobileNavBar from '../components/MobileNavBar.astro';
 import { galleryConfig, siteConfig, wallpaperConfig } from '../config';
 
 const r1999SeedPool = {
@@ -275,11 +277,13 @@ const ogImage = new URL(image, siteConfig.url);
     </main>
 
     <Footer />
+    <MobileNavBar />
 
     <DisplaySettingsSheet />
     <SearchModal />
     <MusicPlayer />
     <FloatingActions />
+    <M3Snackbar />
 
     <script>
       import { initLuminaRuntime } from '../scripts/themeRuntime';

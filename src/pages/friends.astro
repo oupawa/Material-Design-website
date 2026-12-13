@@ -2,6 +2,7 @@
 import BaseLayout from '../layouts/BaseLayout.astro';
 import CommentSection from '../components/CommentSection.astro';
 import Icon from '../components/Icon.astro';
+import ExpressiveShape from '../components/ExpressiveShape.astro';
 import { friendsConfig } from '../config';
 
 const categories = Array.from(new Set(friendsConfig.items.map((f) => f.category)));
@@ -10,17 +11,24 @@ const copySnippet = JSON.stringify(friendsConfig.applyInfo, null, 2);
 
 <BaseLayout title="社交" description="我和我的开源社区与朋友">
   <div class="mx-auto max-w-6xl px-4 py-8 sm:px-6">
-    <header class="md3-card-filled mb-6 p-6 sm:p-8">
-      <div class="inline-flex items-center gap-1.5 rounded-full bg-primary-container px-3 py-1 text-xs font-bold text-on-primary-container">
-        <Icon name="group" size={14} />
-        <span>Friends · 社交</span>
+    <header class="md3-card-filled relative mb-6 overflow-hidden p-6 sm:p-8">
+      <ExpressiveShape
+        variant="clover-8"
+        size={150}
+        class="pointer-events-none absolute -right-7 -top-7 text-secondary opacity-[0.08]"
+      />
+      <div class="relative z-10">
+        <div class="m3e-label-emphasized inline-flex items-center gap-1.5 rounded-full bg-primary-container px-3 py-1 text-xs text-on-primary-container">
+          <Icon name="group" size={14} />
+          <span>Friends · 社交</span>
+        </div>
+        <h1 class="m3e-headline-emphasized mt-3 text-on-surface">社交</h1>
+        <p class="mt-1 text-sm text-on-surface-variant">
+          我和我的开源社区与朋友
+        </p>
       </div>
-      <h1 class="mt-3 text-3xl font-extrabold tracking-tight text-on-surface">社交</h1>
-      <p class="mt-1 text-sm text-on-surface-variant">
-        我和我的开源社区与朋友
-      </p>
 
-      <div class="m3e-chip-group mt-5 flex flex-wrap gap-1.5 border-t border-outline-variant/60 pt-4" id="friends-cat-filters">
+      <div class="m3e-chip-group relative z-10 mt-5 flex flex-wrap gap-1.5 border-t border-outline-variant/60 pt-4" id="friends-cat-filters">
         <button type="button" data-fcat="all" class="md3-chip active">全部 ({friendsConfig.items.length})</button>
         {categories.map((cat) => (
           <button type="button" data-fcat={cat} class="md3-chip">{cat}</button>
