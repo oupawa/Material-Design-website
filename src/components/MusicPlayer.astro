@@ -248,7 +248,7 @@ const initialLabel =
         <i class="music-eq-bar h-3.5 w-[2.5px] rounded-full bg-current" />
         <i class="music-eq-bar h-2.5 w-[2.5px] rounded-full bg-current" />
       </span>
-      <span id="mini-lyric-stage" class="music-lyric-stage relative block min-w-0 flex-1 overflow-hidden">
+      <span id="mini-lyric-stage" class="music-lyric-stage relative block min-w-0 flex-initial overflow-hidden">
         <span id="mini-lyric-current" class="block w-full">
           <span
             id="mini-lyric-primary"
@@ -754,33 +754,6 @@ const initialLabel =
       if (statusHintEl) statusHintEl.textContent = msg;
     };
 
-    const syncCardOpenState = () => {
-      if (card) {
-        card.dataset.open = isOpen ? 'true' : 'false';
-        card.setAttribute('aria-hidden', isOpen ? 'false' : 'true');
-      }
-      if (pillToggle) {
-        pillToggle.dataset.open = isOpen ? 'true' : 'false';
-        pillToggle.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
-      }
-      document.documentElement.dataset.musicOpen = isOpen ? 'true' : 'false';
-      window.dispatchEvent(new CustomEvent('lumina:music-open-changed'));
-      syncMiniLyricVisibility();
-      if (isOpen) {
-        requestAnimationFrame(() => ensureWaveLoop());
-      } else if (waveRafId) {
-        cancelAnimationFrame(waveRafId);
-        waveRafId = 0;
-        waveLastTs = 0;
-      }
-    };
-
-    const syncMiniLyricVisibility = () => {
-      if (!miniLyricBtn) return;
-      const showMini = !isOpen && isPlaying;
-      miniLyricBtn.dataset.visible = showMini ? 'true' : 'false';
-    };
-
     interface LyricTransitionSlot {
       inAnim: Animation | null;
       outAnim: Animation | null;
@@ -791,7 +764,11 @@ const initialLabel =
     const panelLyricSlot: LyricTransitionSlot = { inAnim: null, outAnim: null, ghost: null, resizeAnim: null };
     const miniLyricSlot: LyricTransitionSlot = { inAnim: null, outAnim: null, ghost: null, resizeAnim: null };
 
-    const clearLyricSlot = (slot: LyricTransitionSlot, resizeTarget?: HTMLElement | null) => {
+    const clearLyricSlot = (
+      slot: LyricTransitionSlot,
+      stageEl?: HTMLElement | null,
+      currentEl?: HTMLElement | null
+    ) => {
       if (slot.inAnim) {
         slot.inAnim.cancel();
         slot.inAnim = null;
@@ -807,9 +784,50 @@ const initialLabel =
       if (slot.resizeAnim) {
         slot.resizeAnim.cancel();
         slot.resizeAnim = null;
-        if (resizeTarget) resizeTarget.style.width = '';
+      }
+      if (stageEl) {
+        stageEl.style.width = '';
+        stageEl.style.height = '';
+      }
+      if (currentEl) {
+        currentEl.style.width = '';
       }
     };
+
+    const syncMiniLyricVisibility = () => {
+      if (!miniLyricBtn) return;
+      const showMini = !isOpen && isPlaying;
+      miniLyricBtn.dataset.visible = showMini ? 'true' : 'false';
+      if (!showMini) {
+        clearLyricSlot(miniLyricSlot, miniLyricStage, miniLyricCurrent);
+      }
+    };
+
+    const syncCardOpenState = () => {
+      if (card) {
+        card.dataset.open = isOpen ? 'true' : 'false';
+        card.setAttribute('aria-hidden', isOpen ? 'false' : 'true');
+      }
+      if (pillToggle) {
+        pillToggle.dataset.open = isOpen ? 'true' : 'false';
+        pillToggle.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+      }
+      document.documentElement.dataset.musicOpen = isOpen ? 'true' : 'false';
+      window.dispatchEvent(new CustomEvent('lumina:music-open-changed'));
+      syncMiniLyricVisibility();
+      if (!isOpen) {
+        clearLyricSlot(panelLyricSlot, lyricStageEl, lyricCurrentEl);
+      }
+      if (isOpen) {
+        requestAnimationFrame(() => ensureWaveLoop());
+      } else if (waveRafId) {
+        cancelAnimationFrame(waveRafId);
+        waveRafId = 0;
+        waveLastTs = 0;
+      }
+    };
+
+    const ceilSubpx = (v: number): number => Math.ceil(v * 100) / 100;
 
     const crossfadeLyricSlot = (
       slot: LyricTransitionSlot,
@@ -819,7 +837,7 @@ const initialLabel =
       secondaryEl: HTMLElement | null,
       primary: string,
       secondary: string,
-      opts: { animate: boolean; isBlockSecondary?: boolean; resizePill?: HTMLElement | null }
+      opts: { animate: boolean; isBlockSecondary?: boolean; resizeStage?: boolean }
     ) => {
       if (!primaryEl) return;
       const shouldAnimate =
@@ -827,26 +845,39 @@ const initialLabel =
         !prefersReducedMotion.matches &&
         Boolean(stageEl && currentEl && (primaryEl.textContent || '').trim());
 
-      const prevPillWidth =
-        shouldAnimate && opts.resizePill ? opts.resizePill.getBoundingClientRect().width : 0;
-      const prevCurrentWidth =
-        shouldAnimate && currentEl ? currentEl.getBoundingClientRect().width : 0;
-
-      clearLyricSlot(slot, opts.resizePill);
-
+      // Capture exact live layout geometry BEFORE cancelling in-flight animations or mutating text.
+      // Using getComputedStyle avoids transform-scale distortion and handles rapid lyric interruptions cleanly.
+      let startStageW = 0;
+      let startStageH = 0;
+      let prevOpacity = 1;
       let ghost: HTMLElement | null = null;
+
       if (shouldAnimate && stageEl && currentEl) {
+        const csStage = getComputedStyle(stageEl);
+        startStageW = parseFloat(csStage.width) || stageEl.offsetWidth;
+        startStageH = parseFloat(csStage.height) || stageEl.offsetHeight;
+
+        const csCur = getComputedStyle(currentEl);
+        const prevCurW = parseFloat(csCur.width) || currentEl.offsetWidth;
+        const prevCurH = parseFloat(csCur.height) || currentEl.offsetHeight;
+        const prevTop = currentEl.offsetTop;
+        const prevLeft = currentEl.offsetLeft;
+        const rawOpacity = parseFloat(csCur.opacity);
+        prevOpacity = Number.isFinite(rawOpacity) && rawOpacity > 0.05 ? rawOpacity : 1;
+
         ghost = currentEl.cloneNode(true) as HTMLElement;
         ghost.removeAttribute('id');
+        ghost.removeAttribute('style');
         ghost.setAttribute('aria-hidden', 'true');
         ghost.querySelectorAll('[id]').forEach((node) => node.removeAttribute('id'));
         ghost.classList.add('music-lyric-ghost');
-        if (prevCurrentWidth > 0) {
-          ghost.style.width = `${prevCurrentWidth}px`;
-        }
-        stageEl.appendChild(ghost);
-        slot.ghost = ghost;
+        ghost.style.top = `${prevTop}px`;
+        ghost.style.left = `${prevLeft}px`;
+        if (prevCurW > 0) ghost.style.width = `${ceilSubpx(prevCurW)}px`;
+        if (prevCurH > 0) ghost.style.height = `${ceilSubpx(prevCurH)}px`;
       }
+
+      clearLyricSlot(slot, stageEl, currentEl);
 
       primaryEl.textContent = primary;
       if (secondaryEl) {
@@ -857,22 +888,36 @@ const initialLabel =
         }
       }
 
-      if (!shouldAnimate || !currentEl) return;
+      if (!shouldAnimate || !stageEl || !currentEl) return;
 
-      // Smoothly transition floating mini-capsule width when consecutive lyric lengths differ
-      if (opts.resizePill && prevPillWidth > 0) {
-        opts.resizePill.style.width = '';
-        const nextPillWidth = opts.resizePill.getBoundingClientRect().width;
-        if (nextPillWidth > 0 && Math.abs(nextPillWidth - prevPillWidth) > 2) {
-          opts.resizePill.style.width = `${nextPillWidth}px`;
-          const rAnim = opts.resizePill.animate(
-            [{ width: `${prevPillWidth}px` }, { width: `${nextPillWidth}px` }],
-            { duration: 320, easing: 'cubic-bezier(0.2, 0, 0, 1)' }
+      // Smoothly resize floating lyric stage (both width & height) while locking currentEl to its
+      // exact target width so incoming text NEVER rewraps mid-transition.
+      if (opts.resizeStage && startStageW > 0 && startStageH > 0) {
+        const nextCs = getComputedStyle(stageEl);
+        const nextStageW = ceilSubpx(parseFloat(nextCs.width) || stageEl.offsetWidth);
+        const nextStageH = ceilSubpx(parseFloat(nextCs.height) || stageEl.offsetHeight);
+        const needResize =
+          nextStageW > 0 &&
+          nextStageH > 0 &&
+          (Math.abs(nextStageW - startStageW) > 0.75 || Math.abs(nextStageH - startStageH) > 0.75);
+
+        if (needResize) {
+          currentEl.style.width = `${nextStageW}px`;
+          stageEl.style.width = `${nextStageW}px`;
+          stageEl.style.height = `${nextStageH}px`;
+          const rAnim = stageEl.animate(
+            [
+              { width: `${startStageW}px`, height: `${startStageH}px` },
+              { width: `${nextStageW}px`, height: `${nextStageH}px` },
+            ],
+            { duration: 300, easing: 'cubic-bezier(0.2, 0, 0, 1)' }
           );
           slot.resizeAnim = rAnim;
           rAnim.onfinish = () => {
             if (slot.resizeAnim === rAnim) {
-              opts.resizePill!.style.width = '';
+              stageEl.style.width = '';
+              stageEl.style.height = '';
+              currentEl.style.width = '';
               slot.resizeAnim = null;
             }
           };
@@ -880,12 +925,14 @@ const initialLabel =
       }
 
       if (ghost) {
+        stageEl.appendChild(ghost);
+        slot.ghost = ghost;
         const outAnim = ghost.animate(
           [
-            { opacity: 1, transform: 'translate3d(0, 0, 0)', filter: 'blur(0px)' },
-            { opacity: 0, transform: 'translate3d(0, -8px, 0)', filter: 'blur(1.5px)' },
+            { opacity: prevOpacity, transform: 'translate3d(0, 0, 0)' },
+            { opacity: 0, transform: 'translate3d(0, -7px, 0)' },
           ],
-          { duration: 220, easing: 'cubic-bezier(0.4, 0, 1, 1)', fill: 'forwards' }
+          { duration: 190, easing: 'cubic-bezier(0.4, 0, 1, 1)', fill: 'forwards' }
         );
         slot.outAnim = outAnim;
         outAnim.onfinish = () => {
@@ -897,10 +944,10 @@ const initialLabel =
 
       const inAnim = currentEl.animate(
         [
-          { opacity: 0, transform: 'translate3d(0, 9px, 0)', filter: 'blur(1.5px)' },
-          { opacity: 1, transform: 'translate3d(0, 0, 0)', filter: 'blur(0px)' },
+          { opacity: 0, transform: 'translate3d(0, 7px, 0)' },
+          { opacity: 1, transform: 'translate3d(0, 0, 0)' },
         ],
-        { duration: 340, easing: 'cubic-bezier(0.2, 0, 0, 1)' }
+        { duration: 300, easing: 'cubic-bezier(0.2, 0, 0, 1)' }
       );
       slot.inAnim = inAnim;
       inAnim.onfinish = () => {
@@ -935,7 +982,7 @@ const initialLabel =
         miniLyricSecondary,
         primary,
         secondary,
-        { animate: hadPrevious && !isOpen && isPlaying, isBlockSecondary: true, resizePill: miniLyricBtn }
+        { animate: hadPrevious && !isOpen && isPlaying, isBlockSecondary: true, resizeStage: true }
       );
     };
 
@@ -1454,12 +1501,8 @@ const initialLabel =
   }
   .music-lyric-stage :global(.music-lyric-ghost) {
     position: absolute;
-    inset: 0;
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
     pointer-events: none;
-    will-change: opacity, transform, filter;
+    will-change: opacity, transform;
   }
 
   /* Gentle Animated Mini Equalizer Bars inside Floating Lyric Capsule */
