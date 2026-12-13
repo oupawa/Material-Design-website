@@ -56,18 +56,22 @@ const initialLabel =
       <div class="shrink-0 px-4 pb-2.5">
         <div
           id="music-lyric-box"
-          class="flex h-[4.25rem] flex-col items-center justify-center overflow-y-auto rounded-2xl bg-surface-container px-3.5 py-2 text-center"
+          class="flex h-[4.25rem] flex-col items-center justify-center overflow-x-hidden overflow-y-auto rounded-2xl bg-surface-container px-3.5 py-2 text-center"
         >
-          <p
-            id="music-lyric-primary"
-            class="w-full break-words text-xs font-bold leading-snug text-on-surface"
-          >
-            Tranquil Repose
-          </p>
-          <p
-            id="music-lyric-secondary"
-            class="mt-0.5 hidden w-full break-words text-[11px] font-medium leading-snug text-primary"
-          />
+          <div id="music-lyric-stage" class="music-lyric-stage relative flex min-h-full w-full flex-col items-center justify-center">
+            <div id="music-lyric-current" class="w-full">
+              <p
+                id="music-lyric-primary"
+                class="w-full break-words text-xs font-bold leading-snug text-on-surface"
+              >
+                Tranquil Repose
+              </p>
+              <p
+                id="music-lyric-secondary"
+                class="mt-0.5 hidden w-full break-words text-[11px] font-medium leading-snug text-primary"
+              />
+            </div>
+          </div>
         </div>
       </div>
 
@@ -244,15 +248,17 @@ const initialLabel =
         <i class="music-eq-bar h-3.5 w-[2.5px] rounded-full bg-current" />
         <i class="music-eq-bar h-2.5 w-[2.5px] rounded-full bg-current" />
       </span>
-      <span class="min-w-0 flex-1">
-        <span
-          id="mini-lyric-primary"
-          class="block break-words text-xs font-bold leading-snug text-on-surface"
-        />
-        <span
-          id="mini-lyric-secondary"
-          class="mt-0.5 hidden break-words text-[11px] font-medium leading-snug text-primary"
-        />
+      <span id="mini-lyric-stage" class="music-lyric-stage relative block min-w-0 flex-1 overflow-hidden">
+        <span id="mini-lyric-current" class="block w-full">
+          <span
+            id="mini-lyric-primary"
+            class="block break-words text-xs font-bold leading-snug text-on-surface"
+          />
+          <span
+            id="mini-lyric-secondary"
+            class="mt-0.5 hidden break-words text-[11px] font-medium leading-snug text-primary"
+          />
+        </span>
       </span>
     </button>
 
@@ -499,9 +505,13 @@ const initialLabel =
     const coverEl = document.getElementById('music-cover') as HTMLImageElement | null;
     const titleEl = document.getElementById('music-title');
     const artistEl = document.getElementById('music-artist');
+    const lyricStageEl = document.getElementById('music-lyric-stage');
+    const lyricCurrentEl = document.getElementById('music-lyric-current');
     const lyricPrimaryEl = document.getElementById('music-lyric-primary');
     const lyricSecondaryEl = document.getElementById('music-lyric-secondary');
     const lyricBox = document.getElementById('music-lyric-box');
+    const miniLyricStage = document.getElementById('mini-lyric-stage');
+    const miniLyricCurrent = document.getElementById('mini-lyric-current');
     const statusHintEl = document.getElementById('music-status-hint');
     const fabShape = root.querySelector('.music-fab-shape');
     const curEl = document.getElementById('music-time-cur');
@@ -771,24 +781,162 @@ const initialLabel =
       miniLyricBtn.dataset.visible = showMini ? 'true' : 'false';
     };
 
+    interface LyricTransitionSlot {
+      inAnim: Animation | null;
+      outAnim: Animation | null;
+      ghost: HTMLElement | null;
+      resizeAnim: Animation | null;
+    }
+
+    const panelLyricSlot: LyricTransitionSlot = { inAnim: null, outAnim: null, ghost: null, resizeAnim: null };
+    const miniLyricSlot: LyricTransitionSlot = { inAnim: null, outAnim: null, ghost: null, resizeAnim: null };
+
+    const clearLyricSlot = (slot: LyricTransitionSlot, resizeTarget?: HTMLElement | null) => {
+      if (slot.inAnim) {
+        slot.inAnim.cancel();
+        slot.inAnim = null;
+      }
+      if (slot.outAnim) {
+        slot.outAnim.cancel();
+        slot.outAnim = null;
+      }
+      if (slot.ghost) {
+        slot.ghost.remove();
+        slot.ghost = null;
+      }
+      if (slot.resizeAnim) {
+        slot.resizeAnim.cancel();
+        slot.resizeAnim = null;
+        if (resizeTarget) resizeTarget.style.width = '';
+      }
+    };
+
+    const crossfadeLyricSlot = (
+      slot: LyricTransitionSlot,
+      stageEl: HTMLElement | null,
+      currentEl: HTMLElement | null,
+      primaryEl: HTMLElement | null,
+      secondaryEl: HTMLElement | null,
+      primary: string,
+      secondary: string,
+      opts: { animate: boolean; isBlockSecondary?: boolean; resizePill?: HTMLElement | null }
+    ) => {
+      if (!primaryEl) return;
+      const shouldAnimate =
+        opts.animate &&
+        !prefersReducedMotion.matches &&
+        Boolean(stageEl && currentEl && (primaryEl.textContent || '').trim());
+
+      const prevPillWidth =
+        shouldAnimate && opts.resizePill ? opts.resizePill.getBoundingClientRect().width : 0;
+      const prevCurrentWidth =
+        shouldAnimate && currentEl ? currentEl.getBoundingClientRect().width : 0;
+
+      clearLyricSlot(slot, opts.resizePill);
+
+      let ghost: HTMLElement | null = null;
+      if (shouldAnimate && stageEl && currentEl) {
+        ghost = currentEl.cloneNode(true) as HTMLElement;
+        ghost.removeAttribute('id');
+        ghost.setAttribute('aria-hidden', 'true');
+        ghost.querySelectorAll('[id]').forEach((node) => node.removeAttribute('id'));
+        ghost.classList.add('music-lyric-ghost');
+        if (prevCurrentWidth > 0) {
+          ghost.style.width = `${prevCurrentWidth}px`;
+        }
+        stageEl.appendChild(ghost);
+        slot.ghost = ghost;
+      }
+
+      primaryEl.textContent = primary;
+      if (secondaryEl) {
+        secondaryEl.textContent = secondary;
+        secondaryEl.classList.toggle('hidden', !secondary);
+        if (opts.isBlockSecondary) {
+          secondaryEl.classList.toggle('block', Boolean(secondary));
+        }
+      }
+
+      if (!shouldAnimate || !currentEl) return;
+
+      // Smoothly transition floating mini-capsule width when consecutive lyric lengths differ
+      if (opts.resizePill && prevPillWidth > 0) {
+        opts.resizePill.style.width = '';
+        const nextPillWidth = opts.resizePill.getBoundingClientRect().width;
+        if (nextPillWidth > 0 && Math.abs(nextPillWidth - prevPillWidth) > 2) {
+          opts.resizePill.style.width = `${nextPillWidth}px`;
+          const rAnim = opts.resizePill.animate(
+            [{ width: `${prevPillWidth}px` }, { width: `${nextPillWidth}px` }],
+            { duration: 320, easing: 'cubic-bezier(0.2, 0, 0, 1)' }
+          );
+          slot.resizeAnim = rAnim;
+          rAnim.onfinish = () => {
+            if (slot.resizeAnim === rAnim) {
+              opts.resizePill!.style.width = '';
+              slot.resizeAnim = null;
+            }
+          };
+        }
+      }
+
+      if (ghost) {
+        const outAnim = ghost.animate(
+          [
+            { opacity: 1, transform: 'translate3d(0, 0, 0)', filter: 'blur(0px)' },
+            { opacity: 0, transform: 'translate3d(0, -8px, 0)', filter: 'blur(1.5px)' },
+          ],
+          { duration: 220, easing: 'cubic-bezier(0.4, 0, 1, 1)', fill: 'forwards' }
+        );
+        slot.outAnim = outAnim;
+        outAnim.onfinish = () => {
+          ghost?.remove();
+          if (slot.ghost === ghost) slot.ghost = null;
+          if (slot.outAnim === outAnim) slot.outAnim = null;
+        };
+      }
+
+      const inAnim = currentEl.animate(
+        [
+          { opacity: 0, transform: 'translate3d(0, 9px, 0)', filter: 'blur(1.5px)' },
+          { opacity: 1, transform: 'translate3d(0, 0, 0)', filter: 'blur(0px)' },
+        ],
+        { duration: 340, easing: 'cubic-bezier(0.2, 0, 0, 1)' }
+      );
+      slot.inAnim = inAnim;
+      inAnim.onfinish = () => {
+        if (slot.inAnim === inAnim) slot.inAnim = null;
+      };
+    };
+
     const setLyricDisplay = (primary: string, secondary: string) => {
       const key = `${primary}\u0000${secondary}`;
       if (key === lastLyricKey) return;
+      const hadPrevious = lastLyricKey !== '';
       lastLyricKey = key;
 
-      if (lyricPrimaryEl) lyricPrimaryEl.textContent = primary;
-      if (lyricSecondaryEl) {
-        lyricSecondaryEl.textContent = secondary;
-        lyricSecondaryEl.classList.toggle('hidden', !secondary);
-      }
       if (lyricBox) lyricBox.scrollTop = 0;
 
-      if (miniLyricPrimary) miniLyricPrimary.textContent = primary;
-      if (miniLyricSecondary) {
-        miniLyricSecondary.textContent = secondary;
-        miniLyricSecondary.classList.toggle('hidden', !secondary);
-        miniLyricSecondary.classList.toggle('block', Boolean(secondary));
-      }
+      crossfadeLyricSlot(
+        panelLyricSlot,
+        lyricStageEl,
+        lyricCurrentEl,
+        lyricPrimaryEl,
+        lyricSecondaryEl,
+        primary,
+        secondary,
+        { animate: hadPrevious && isOpen }
+      );
+
+      crossfadeLyricSlot(
+        miniLyricSlot,
+        miniLyricStage,
+        miniLyricCurrent,
+        miniLyricPrimary,
+        miniLyricSecondary,
+        primary,
+        secondary,
+        { animate: hadPrevious && !isOpen && isPlaying, isBlockSecondary: true, resizePill: miniLyricBtn }
+      );
     };
 
     const renderPlaylist = () => {
@@ -1298,6 +1446,20 @@ const initialLabel =
   }
   .music-mini-lyric[data-visible="true"]:active {
     transform: translateX(0) scale(0.97);
+  }
+
+  /* Smooth Lyric Cross-Glide Stage (expanded card + floating bilingual pill) */
+  .music-lyric-stage {
+    isolation: isolate;
+  }
+  .music-lyric-stage :global(.music-lyric-ghost) {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    pointer-events: none;
+    will-change: opacity, transform, filter;
   }
 
   /* Gentle Animated Mini Equalizer Bars inside Floating Lyric Capsule */
