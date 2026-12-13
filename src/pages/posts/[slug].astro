@@ -305,11 +305,11 @@ if (isEncrypted && data.password) {
     </div>
   </div>
 
-  <!-- M3 Expressive Bottom Floating Reading Toolbar (m3.material.io/components/toolbars) -->
+  <!-- M3 Expressive Bottom Floating Reading Toolbar (mobile/tablet only; desktop uses sidebar & inline actions) -->
   <div
     id="reader-floating-toolbar"
     data-visible="false"
-    class="reader-floating-toolbar fixed bottom-3.5 left-1/2 z-30 lg:bottom-5"
+    class="reader-floating-toolbar fixed bottom-3.5 left-1/2 z-30 lg:hidden"
     role="toolbar"
     aria-label="文章阅读快捷工具栏"
   >
@@ -477,12 +477,9 @@ if (isEncrypted && data.password) {
       transform 260ms var(--md-sys-motion-emphasized),
       visibility 0ms linear 0ms;
   }
-  :global(html[data-reader-bar="true"] .m3e-snackbar) {
-    bottom: 4.5rem;
-  }
-  @media (min-width: 1024px) {
+  @media (max-width: 1023px) {
     :global(html[data-reader-bar="true"] .m3e-snackbar) {
-      bottom: 5rem;
+      bottom: 4.5rem;
     }
   }
 </style>
@@ -661,8 +658,9 @@ if (isEncrypted && data.password) {
       if (progressText) progressText.textContent = `${pct}%`;
       if (tocPct) tocPct.textContent = `${pct}%`;
 
+      const isCompactViewport = window.innerWidth < 1024;
       const musicOpen = docEl.dataset.musicOpen === 'true';
-      const showBar = window.scrollY > 200 && !musicOpen;
+      const showBar = isCompactViewport && window.scrollY > 200 && !musicOpen;
       if (floatingToolbar) {
         floatingToolbar.dataset.visible = showBar ? 'true' : 'false';
       }
