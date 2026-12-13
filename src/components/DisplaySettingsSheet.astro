@@ -143,8 +143,12 @@ import { wallpaperConfig } from '../config';
         </section>
 
         <!-- 4. Advanced Color & Typography Disclosure -->
-        <details class="m3e-disclosure rounded-[24px] bg-surface-container">
-          <summary class="m3e-disclosure-summary flex cursor-pointer items-center justify-between gap-2 px-4 py-3.5 select-none">
+        <div class="m3e-disclosure rounded-[24px] bg-surface-container" data-open="false">
+          <button
+            type="button"
+            class="m3e-disclosure-summary flex w-full cursor-pointer items-center justify-between gap-2 px-4 py-3.5 text-left select-none"
+            aria-expanded="false"
+          >
             <div class="min-w-0">
               <span class="block text-xs font-bold text-on-surface">进阶色彩与字形细节</span>
               <span id="adv-theme-summary" class="mt-0.5 block truncate font-mono text-[11px] text-on-surface-variant">
@@ -152,40 +156,44 @@ import { wallpaperConfig } from '../config';
               </span>
             </div>
             <Icon name="expand_more" size={18} class="m3e-disclosure-chevron shrink-0 text-on-surface-variant" />
-          </summary>
+          </button>
 
-          <div class="space-y-4 border-t border-outline-variant/40 px-4 pb-4 pt-3.5">
-            <div>
-              <p class="mb-1.5 text-xs font-semibold text-on-surface-variant">2025 色盘风格 (Variant)</p>
-              <div class="md3-segmented grid w-full grid-cols-4" data-setting-group="variant">
-                <button type="button" data-value="tonalSpot" class="px-1 text-xs">Tonal</button>
-                <button type="button" data-value="fidelity" class="px-1 text-xs">Fidelity</button>
-                <button type="button" data-value="expressive" class="px-1 text-xs">Expressive</button>
-                <button type="button" data-value="neutral" class="px-1 text-xs">Neutral</button>
-              </div>
-            </div>
+          <div class="m3e-disclosure-panel" inert>
+            <div class="m3e-disclosure-inner">
+              <div class="space-y-4 border-t border-outline-variant/40 px-4 pb-4 pt-3.5">
+                <div>
+                  <p class="mb-1.5 text-xs font-semibold text-on-surface-variant">2025 色盘风格 (Variant)</p>
+                  <div class="md3-segmented grid w-full grid-cols-4" data-setting-group="variant">
+                    <button type="button" data-value="tonalSpot" class="px-1 text-xs">Tonal</button>
+                    <button type="button" data-value="fidelity" class="px-1 text-xs">Fidelity</button>
+                    <button type="button" data-value="expressive" class="px-1 text-xs">Expressive</button>
+                    <button type="button" data-value="neutral" class="px-1 text-xs">Neutral</button>
+                  </div>
+                </div>
 
-            <div>
-              <p class="mb-1.5 text-xs font-semibold text-on-surface-variant">对比度等级 (Contrast)</p>
-              <div class="md3-segmented grid w-full grid-cols-3" data-setting-group="contrast">
-                <button type="button" data-value="0">标准 0.0</button>
-                <button type="button" data-value="0.5">中等 0.5</button>
-                <button type="button" data-value="1">高对比 1.0</button>
-              </div>
-            </div>
+                <div>
+                  <p class="mb-1.5 text-xs font-semibold text-on-surface-variant">对比度等级 (Contrast)</p>
+                  <div class="md3-segmented grid w-full grid-cols-3" data-setting-group="contrast">
+                    <button type="button" data-value="0">标准 0.0</button>
+                    <button type="button" data-value="0.5">中等 0.5</button>
+                    <button type="button" data-value="1">高对比 1.0</button>
+                  </div>
+                </div>
 
-            <div class="border-t border-outline-variant/40 pt-3">
-              <div class="mb-1.5 flex items-center justify-between text-xs text-on-surface-variant">
-                <span class="font-semibold">Google Sans Flex 圆润轴 (ROND)</span>
-                <span id="rond-value-label" class="m3e-tabular font-mono font-bold text-primary">30</span>
+                <div class="border-t border-outline-variant/40 pt-3">
+                  <div class="mb-1.5 flex items-center justify-between text-xs text-on-surface-variant">
+                    <span class="font-semibold">Google Sans Flex 圆润轴 (ROND)</span>
+                    <span id="rond-value-label" class="m3e-tabular font-mono font-bold text-primary">30</span>
+                  </div>
+                  <M3Slider id="m3-rond-slider" min={0} max={100} value={30} ariaLabel="Google Sans Flex 圆润度" />
+                  <p class="mt-1.5 text-[11px] leading-relaxed text-on-surface-variant">
+                    英文/数字采用 Google Sans Flex 可变圆润轴，中文搭配 Noto Sans SC。
+                  </p>
+                </div>
               </div>
-              <M3Slider id="m3-rond-slider" min={0} max={100} value={30} ariaLabel="Google Sans Flex 圆润度" />
-              <p class="mt-1.5 text-[11px] leading-relaxed text-on-surface-variant">
-                英文/数字采用 Google Sans Flex 可变圆润轴，中文搭配 Noto Sans SC。
-              </p>
             </div>
           </div>
-        </details>
+        </div>
       </div>
 
       <!-- ===============================================================
@@ -295,8 +303,12 @@ import { wallpaperConfig } from '../config';
         </section>
 
         <!-- 3. Custom Image URL, Local Upload & External Random API Manager (Collapsible) -->
-        <details class="m3e-disclosure rounded-[24px] bg-surface-container">
-          <summary class="m3e-disclosure-summary flex cursor-pointer items-center justify-between gap-2 px-4 py-3.5 select-none">
+        <div class="m3e-disclosure rounded-[24px] bg-surface-container" data-open="false">
+          <button
+            type="button"
+            class="m3e-disclosure-summary flex w-full cursor-pointer items-center justify-between gap-2 px-4 py-3.5 text-left select-none"
+            aria-expanded="false"
+          >
             <div class="min-w-0">
               <span class="block text-xs font-bold text-on-surface">自定义图片与外部 API</span>
               <span id="bg-source-summary" class="mt-0.5 block truncate text-[11px] text-on-surface-variant">
@@ -304,111 +316,120 @@ import { wallpaperConfig } from '../config';
               </span>
             </div>
             <Icon name="expand_more" size={18} class="m3e-disclosure-chevron shrink-0 text-on-surface-variant" />
-          </summary>
+          </button>
 
-          <div class="space-y-3 border-t border-outline-variant/40 px-4 pb-4 pt-3.5">
-            <!-- External Random API + API Manager Toggle -->
-            <div class="flex items-center gap-1.5">
-              <button
-                id="use-random-bg-btn"
-                type="button"
-                class="random-bg-btn md3-ripple flex h-9 min-w-0 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-2xl border border-outline-variant/80 bg-surface-container-lowest px-2.5 text-xs font-bold text-on-surface-variant"
-                title="外部随机图 API 默认不启用，点击可临时开启"
-              >
-                <Icon name="auto_awesome" size={14} class="shrink-0 text-primary" />
-                <span id="random-bg-btn-label" class="truncate">外部随机 API（默认关闭）</span>
-              </button>
-              <button
-                id="toggle-api-mgr-btn"
-                type="button"
-                aria-expanded="false"
-                class="md3-btn md3-btn-outlined md3-ripple h-9 min-h-0 shrink-0 px-2.5 text-xs"
-                title="打开图片 API 管理器，切换或添加自定义随机图接口"
-              >
-                <Icon name="tune" size={14} />
-                <span>管理</span>
-              </button>
-            </div>
+          <div class="m3e-disclosure-panel" inert>
+            <div class="m3e-disclosure-inner">
+              <div class="space-y-3 border-t border-outline-variant/40 px-4 pb-4 pt-3.5">
+                <!-- External Random API + API Manager Toggle -->
+                <div class="flex items-center gap-1.5">
+                  <button
+                    id="use-random-bg-btn"
+                    type="button"
+                    class="random-bg-btn md3-ripple flex h-9 min-w-0 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-2xl border border-outline-variant/80 bg-surface-container-lowest px-2.5 text-xs font-bold text-on-surface-variant"
+                    title="外部随机图 API 默认不启用，点击可临时开启"
+                  >
+                    <Icon name="auto_awesome" size={14} class="shrink-0 text-primary" />
+                    <span id="random-bg-btn-label" class="truncate">外部随机 API（默认关闭）</span>
+                  </button>
+                  <button
+                    id="toggle-api-mgr-btn"
+                    type="button"
+                    aria-expanded="false"
+                    class="md3-btn md3-btn-outlined md3-ripple h-9 min-h-0 shrink-0 px-2.5 text-xs"
+                    title="打开图片 API 管理器，切换或添加自定义随机图接口"
+                  >
+                    <Icon name="tune" size={14} />
+                    <span>管理</span>
+                  </button>
+                </div>
 
-            <!-- Collapsible Image API Manager Panel -->
-            <div
-              id="bg-api-manager-panel"
-              class="hidden space-y-3 rounded-2xl border border-outline-variant/75 bg-surface-container-lowest p-3"
-            >
-              <div class="flex items-center justify-between">
-                <span class="text-[11px] font-extrabold text-on-surface">图片 API 管理器</span>
-                <span id="bg-api-count-badge" class="rounded-full bg-secondary-container px-2 py-0.5 font-mono text-[10px] font-bold text-on-secondary-container">
-                  3 个源
-                </span>
+                <!-- Collapsible Image API Manager Panel -->
+                <div id="bg-api-manager-panel" class="m3e-subpanel-wrap" data-open="false" inert>
+                  <div class="m3e-subpanel-inner">
+                    <div class="space-y-3 rounded-2xl border border-outline-variant/75 bg-surface-container-lowest p-3">
+                      <div class="flex items-center justify-between">
+                        <span class="text-[11px] font-extrabold text-on-surface">图片 API 管理器</span>
+                        <span id="bg-api-count-badge" class="rounded-full bg-secondary-container px-2 py-0.5 font-mono text-[10px] font-bold text-on-secondary-container">
+                          3 个源
+                        </span>
+                      </div>
+
+                      <div id="bg-api-list" class="space-y-1.5"></div>
+
+                      <div class="space-y-2 border-t border-outline-variant/45 pt-2.5">
+                        <span class="block text-[11px] font-bold text-on-surface-variant">+ 添加自定义随机图 API</span>
+                        <input
+                          id="new-api-name"
+                          type="text"
+                          placeholder="名称（如：自定义图床）"
+                          class="w-full rounded-xl border border-outline-variant/80 bg-surface-container px-2.5 py-1.5 text-xs text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
+                        />
+                        <input
+                          id="new-api-pc"
+                          type="url"
+                          placeholder="PC 端 API（必填，https://...）"
+                          class="w-full rounded-xl border border-outline-variant/80 bg-surface-container px-2.5 py-1.5 font-mono text-[11px] text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
+                        />
+                        <input
+                          id="new-api-mobile"
+                          type="url"
+                          placeholder="移动端 API（可选，留空同 PC 端）"
+                          class="w-full rounded-xl border border-outline-variant/80 bg-surface-container px-2.5 py-1.5 font-mono text-[11px] text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
+                        />
+                        <p id="new-api-error" class="hidden text-[11px] font-semibold text-error"></p>
+                        <button
+                          id="add-custom-api-btn"
+                          type="button"
+                          class="md3-btn md3-btn-filled md3-ripple w-full justify-center py-1.5 text-xs"
+                        >
+                          添加并切换使用
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Custom Image URL Input -->
+                <div class="flex gap-1.5">
+                  <input
+                    id="custom-bg-url-input"
+                    type="url"
+                    placeholder="输入图片链接 https://... 或 /images/..."
+                    class="min-w-0 flex-1 rounded-xl border border-outline-variant/80 bg-surface-container-lowest px-3 py-1.5 text-xs text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
+                  />
+                  <button
+                    id="apply-bg-url-btn"
+                    type="button"
+                    class="md3-btn md3-btn-tonal md3-ripple shrink-0 px-3 py-1.5 text-xs"
+                  >
+                    应用
+                  </button>
+                </div>
+
+                <!-- Local Image Upload -->
+                <label class="md3-btn md3-btn-outlined md3-ripple flex w-full cursor-pointer justify-center py-2 text-xs">
+                  <Icon name="upload" size={14} />
+                  <span>从本地上传背景图</span>
+                  <input
+                    id="custom-bg-file-input"
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp,image/gif,image/avif"
+                    class="hidden"
+                  />
+                </label>
               </div>
-
-              <div id="bg-api-list" class="space-y-1.5"></div>
-
-              <div class="space-y-2 border-t border-outline-variant/45 pt-2.5">
-                <span class="block text-[11px] font-bold text-on-surface-variant">+ 添加自定义随机图 API</span>
-                <input
-                  id="new-api-name"
-                  type="text"
-                  placeholder="名称（如：自定义图床）"
-                  class="w-full rounded-xl border border-outline-variant/80 bg-surface-container px-2.5 py-1.5 text-xs text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
-                />
-                <input
-                  id="new-api-pc"
-                  type="url"
-                  placeholder="PC 端 API（必填，https://...）"
-                  class="w-full rounded-xl border border-outline-variant/80 bg-surface-container px-2.5 py-1.5 font-mono text-[11px] text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
-                />
-                <input
-                  id="new-api-mobile"
-                  type="url"
-                  placeholder="移动端 API（可选，留空同 PC 端）"
-                  class="w-full rounded-xl border border-outline-variant/80 bg-surface-container px-2.5 py-1.5 font-mono text-[11px] text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
-                />
-                <p id="new-api-error" class="hidden text-[11px] font-semibold text-error"></p>
-                <button
-                  id="add-custom-api-btn"
-                  type="button"
-                  class="md3-btn md3-btn-filled md3-ripple w-full justify-center py-1.5 text-xs"
-                >
-                  添加并切换使用
-                </button>
-              </div>
             </div>
-
-            <!-- Custom Image URL Input -->
-            <div class="flex gap-1.5">
-              <input
-                id="custom-bg-url-input"
-                type="url"
-                placeholder="输入图片链接 https://... 或 /images/..."
-                class="min-w-0 flex-1 rounded-xl border border-outline-variant/80 bg-surface-container-lowest px-3 py-1.5 text-xs text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
-              />
-              <button
-                id="apply-bg-url-btn"
-                type="button"
-                class="md3-btn md3-btn-tonal md3-ripple shrink-0 px-3 py-1.5 text-xs"
-              >
-                应用
-              </button>
-            </div>
-
-            <!-- Local Image Upload -->
-            <label class="md3-btn md3-btn-outlined md3-ripple flex w-full cursor-pointer justify-center py-2 text-xs">
-              <Icon name="upload" size={14} />
-              <span>从本地上传背景图</span>
-              <input
-                id="custom-bg-file-input"
-                type="file"
-                accept="image/png,image/jpeg,image/webp,image/gif,image/avif"
-                class="hidden"
-              />
-            </label>
           </div>
-        </details>
+        </div>
 
         <!-- 4. Dim, Blur & Focal Point Framing (Collapsible) -->
-        <details class="m3e-disclosure rounded-[24px] bg-surface-container">
-          <summary class="m3e-disclosure-summary flex cursor-pointer items-center justify-between gap-2 px-4 py-3.5 select-none">
+        <div class="m3e-disclosure rounded-[24px] bg-surface-container" data-open="false">
+          <button
+            type="button"
+            class="m3e-disclosure-summary flex w-full cursor-pointer items-center justify-between gap-2 px-4 py-3.5 text-left select-none"
+            aria-expanded="false"
+          >
             <div class="min-w-0">
               <span class="block text-xs font-bold text-on-surface">画面与取景调整</span>
               <span id="bg-tune-summary" class="mt-0.5 block truncate font-mono text-[11px] text-on-surface-variant">
@@ -416,9 +437,11 @@ import { wallpaperConfig } from '../config';
               </span>
             </div>
             <Icon name="expand_more" size={18} class="m3e-disclosure-chevron shrink-0 text-on-surface-variant" />
-          </summary>
+          </button>
 
-          <div class="space-y-3 border-t border-outline-variant/40 px-4 pb-4 pt-3.5">
+          <div class="m3e-disclosure-panel" inert>
+            <div class="m3e-disclosure-inner">
+              <div class="space-y-3 border-t border-outline-variant/40 px-4 pb-4 pt-3.5">
             <div>
               <div class="mb-1 flex items-center justify-between text-xs text-on-surface-variant">
                 <span class="font-semibold">背景遮罩浓度</span>
@@ -513,11 +536,17 @@ import { wallpaperConfig } from '../config';
               </div>
             </div>
           </div>
-        </details>
+        </div>
+      </div>
+    </div>
 
         <!-- 5. Profile Card Header Background (Collapsible) -->
-        <details id="profile-bg-section" class="m3e-disclosure rounded-[24px] bg-surface-container">
-          <summary class="m3e-disclosure-summary flex cursor-pointer items-center justify-between gap-2 px-4 py-3.5 select-none">
+        <div id="profile-bg-section" class="m3e-disclosure rounded-[24px] bg-surface-container" data-open="false">
+          <button
+            type="button"
+            class="m3e-disclosure-summary flex w-full cursor-pointer items-center justify-between gap-2 px-4 py-3.5 text-left select-none"
+            aria-expanded="false"
+          >
             <div class="min-w-0">
               <span class="block text-xs font-bold text-on-surface">个人信息栏背景</span>
               <span id="profile-bg-status" class="mt-0.5 block truncate text-[11px] text-primary">
@@ -525,9 +554,11 @@ import { wallpaperConfig } from '../config';
               </span>
             </div>
             <Icon name="expand_more" size={18} class="m3e-disclosure-chevron shrink-0 text-on-surface-variant" />
-          </summary>
+          </button>
 
-          <div class="space-y-3 border-t border-outline-variant/40 px-4 pb-4 pt-3.5">
+          <div class="m3e-disclosure-panel" inert>
+            <div class="m3e-disclosure-inner">
+              <div class="space-y-3 border-t border-outline-variant/40 px-4 pb-4 pt-3.5">
             <div class="grid grid-cols-5 gap-1.5">
               <button
                 type="button"
@@ -632,7 +663,9 @@ import { wallpaperConfig } from '../config';
               <M3Slider id="profile-bg-pos-y-slider" min={0} max={100} value={50} ariaLabel="个人信息栏背景纵向位置" />
             </div>
           </div>
-        </details>
+        </div>
+      </div>
+    </div>
       </div>
 
       <!-- ===============================================================
@@ -848,23 +881,80 @@ import { wallpaperConfig } from '../config';
     color: var(--md-sys-color-on-primary-container);
   }
 
-  /* M3 Expressive Collapsible Disclosure Cards */
+  /* M3 Expressive Collapsible Disclosure Cards — Pure CSS Grid 0fr->1fr Smooth Transitions */
+  .m3e-disclosure {
+    overflow: hidden;
+  }
   .m3e-disclosure-summary {
-    list-style: none;
-    transition: background-color 180ms var(--md-sys-motion-emphasized);
+    transition: background-color 180ms var(--md-sys-motion-emphasized),
+                border-radius 220ms var(--md-sys-motion-emphasized);
     border-radius: 24px;
   }
-  .m3e-disclosure-summary::-webkit-details-marker {
-    display: none;
+  .m3e-disclosure[data-open="true"] > .m3e-disclosure-summary {
+    border-radius: 24px 24px 0 0;
   }
   .m3e-disclosure-summary:hover {
     background-color: color-mix(in srgb, var(--md-sys-color-on-surface) 5%, transparent);
   }
   .m3e-disclosure :global(.m3e-disclosure-chevron) {
+    transition: transform 260ms var(--md-sys-motion-emphasized);
+  }
+  .m3e-disclosure[data-open="true"] :global(.m3e-disclosure-chevron) {
+    transform: rotate(180deg);
+  }
+  .m3e-disclosure-panel {
+    display: grid;
+    grid-template-rows: 0fr;
+    opacity: 0;
+    transition:
+      grid-template-rows 280ms var(--md-sys-motion-emphasized),
+      opacity 220ms var(--md-sys-motion-emphasized);
+  }
+  .m3e-disclosure[data-open="true"] > .m3e-disclosure-panel {
+    grid-template-rows: 1fr;
+    opacity: 1;
+  }
+  .m3e-disclosure-inner {
+    overflow: hidden;
+    min-height: 0;
+    transform: translateY(-6px);
+    transition: transform 260ms var(--md-sys-motion-emphasized);
+  }
+  .m3e-disclosure[data-open="true"] > .m3e-disclosure-panel > .m3e-disclosure-inner {
+    transform: translateY(0);
+  }
+  .m3e-subpanel-wrap {
+    display: grid;
+    grid-template-rows: 0fr;
+    opacity: 0;
+    margin-top: 0 !important;
+    transition:
+      grid-template-rows 260ms var(--md-sys-motion-emphasized),
+      opacity 200ms var(--md-sys-motion-emphasized),
+      margin-top 260ms var(--md-sys-motion-emphasized);
+  }
+  .m3e-subpanel-wrap[data-open="true"] {
+    grid-template-rows: 1fr;
+    opacity: 1;
+    margin-top: 0.75rem !important;
+  }
+  .m3e-subpanel-inner {
+    overflow: hidden;
+    min-height: 0;
+    transform: translateY(-4px);
     transition: transform 240ms var(--md-sys-motion-emphasized);
   }
-  .m3e-disclosure[open] :global(.m3e-disclosure-chevron) {
-    transform: rotate(180deg);
+  .m3e-subpanel-wrap[data-open="true"] > .m3e-subpanel-inner {
+    transform: translateY(0);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .m3e-disclosure-panel,
+    .m3e-disclosure-inner,
+    .m3e-subpanel-wrap,
+    .m3e-subpanel-inner,
+    .m3e-disclosure :global(.m3e-disclosure-chevron) {
+      transition-duration: 0ms !important;
+    }
   }
 
   @keyframes settingsTabFadeIn {
@@ -895,6 +985,33 @@ import { wallpaperConfig } from '../config';
     const bgSourceSummary = document.getElementById('bg-source-summary');
     const bgTuneSummary = document.getElementById('bg-tune-summary');
     const settingsBody = backdrop.querySelector<HTMLElement>('.settings-sheet-body');
+
+    const setDisclosureOpen = (el: HTMLElement, open: boolean) => {
+      el.dataset.open = open ? 'true' : 'false';
+      const trigger = el.querySelector<HTMLButtonElement>(':scope > .m3e-disclosure-summary');
+      const panel = el.querySelector<HTMLElement>(':scope > .m3e-disclosure-panel');
+      trigger?.setAttribute('aria-expanded', open ? 'true' : 'false');
+      if (panel) {
+        if (open) {
+          panel.removeAttribute('inert');
+        } else {
+          panel.setAttribute('inert', '');
+        }
+      }
+    };
+
+    backdrop.querySelectorAll<HTMLElement>('.m3e-disclosure').forEach((disclosure) => {
+      const trigger = disclosure.querySelector<HTMLButtonElement>(':scope > .m3e-disclosure-summary');
+      if (!trigger) return;
+      trigger.addEventListener(
+        'click',
+        () => {
+          const willOpen = disclosure.dataset.open !== 'true';
+          setDisclosureOpen(disclosure, willOpen);
+        },
+        { signal }
+      );
+    });
 
     const switchSettingsTab = (tabName: 'theme' | 'wallpaper' | 'layout') => {
       document.querySelectorAll<HTMLButtonElement>('#settings-sheet-tabs [data-settings-tab]').forEach((btn) => {
@@ -1377,12 +1494,10 @@ import { wallpaperConfig } from '../config';
       const detail = (e as CustomEvent<{ section?: string }> | undefined)?.detail;
       if (detail?.section === 'profile-bg' && profileBgSection) {
         switchSettingsTab('wallpaper');
-        if (profileBgSection instanceof HTMLDetailsElement) {
-          profileBgSection.open = true;
-        }
+        setDisclosureOpen(profileBgSection, true);
         window.setTimeout(() => {
           profileBgSection.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        }, 120);
+        }, 160);
       }
     };
     const closeSheet = () => {
@@ -1558,10 +1673,15 @@ import { wallpaperConfig } from '../config';
 
     toggleApiMgrBtn?.addEventListener('click', () => {
       if (!apiMgrPanel) return;
-      const willOpen = apiMgrPanel.classList.contains('hidden');
-      apiMgrPanel.classList.toggle('hidden', !willOpen);
+      const willOpen = apiMgrPanel.dataset.open !== 'true';
+      apiMgrPanel.dataset.open = willOpen ? 'true' : 'false';
+      if (willOpen) {
+        apiMgrPanel.removeAttribute('inert');
+        renderApiManagerList();
+      } else {
+        apiMgrPanel.setAttribute('inert', '');
+      }
       toggleApiMgrBtn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
-      if (willOpen) renderApiManagerList();
     });
 
     apiListEl?.addEventListener('click', (e) => {
