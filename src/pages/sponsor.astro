@@ -6,8 +6,8 @@ import { sponsorConfig } from '../config';
 ---
 
 <BaseLayout title={sponsorConfig.title} description={sponsorConfig.subtitle}>
-  <div class="mx-auto max-w-4xl px-4 py-8 sm:px-6">
-    <header class="md3-card-filled mb-6 p-6 text-center sm:p-10">
+  <div class="mx-auto max-w-4xl px-3.5 py-5 sm:px-6 sm:py-8">
+    <header class="md3-card-filled mb-5 p-5 text-center sm:mb-6 sm:p-10">
       <div class="relative mx-auto mb-4 flex h-18 w-18 items-center justify-center">
         <ExpressiveShape variant="cookie-9" size={72} class="text-tertiary-container" />
         <Icon name="favorite" size={28} class="absolute text-on-tertiary-container" />
@@ -89,30 +89,34 @@ import { sponsorConfig } from '../config';
       ))}
     </section>
 
-    <!-- Supporters Hall of Fame (static manual entries + live Afdian Worker sync; hidden when empty) -->
+    <!-- Supporters Hall of Fame (Google Account Segmented List; hidden when empty) -->
     <section
       id="live-supporters-section"
       data-static-count={String(sponsorConfig.supporters.length)}
-      class:list={['mt-8', sponsorConfig.supporters.length === 0 && 'hidden']}
+      class:list={['mt-7 sm:mt-8', sponsorConfig.supporters.length === 0 && 'hidden']}
     >
-      <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
-        <h2 class="text-lg font-extrabold text-on-surface">感谢支持者们</h2>
+      <div class="m3e-section-eyebrow">
+        <span>感谢支持者们</span>
         <span
           id="live-supporters-badge"
-          class="hidden rounded-full bg-secondary-container px-2.5 py-0.5 text-[11px] font-bold text-on-secondary-container"
+          class="m3e-count-pill hidden"
         />
       </div>
-      <div id="live-supporters-grid" class="grid gap-4 sm:grid-cols-3">
+      <div id="live-supporters-grid" class="m3e-seg-group">
         {sponsorConfig.supporters.map((s) => (
-          <div class="md3-card-outlined p-5" data-static-supporter="true">
-            <div class="flex items-center justify-between gap-2">
-              <span class="truncate text-sm font-bold text-on-surface">{s.name}</span>
-              <span class="shrink-0 rounded-full bg-primary-container px-2.5 py-0.5 font-mono text-xs font-bold text-on-primary-container">
-                {s.amount}
-              </span>
+          <div class="m3e-seg-item flex min-h-[72px] items-center gap-3.5 py-3.5 pl-4 pr-5 sm:pr-6" data-static-supporter="true">
+            <span class="m3e-icon-badge tone-tertiary h-10 w-10 text-sm font-extrabold">
+              {s.name.slice(0, 1).toUpperCase()}
+            </span>
+            <div class="min-w-0 flex-1">
+              <div class="truncate text-sm font-bold text-on-surface">{s.name}</div>
+              <div class="mt-0.5 truncate text-xs text-on-surface-variant">
+                {s.message}{s.date ? ` · ${s.date}` : ''}
+              </div>
             </div>
-            <p class="mt-2 text-xs leading-relaxed text-on-surface-variant">{s.message}</p>
-            <div class="mt-3 font-mono text-[11px] text-on-surface-variant opacity-75">{s.date}</div>
+            <span class="shrink-0 rounded-full bg-primary-container px-2.5 py-1 font-mono text-xs font-bold text-on-primary-container">
+              {s.amount}
+            </span>
           </div>
         ))}
       </div>
@@ -147,22 +151,19 @@ import { sponsorConfig } from '../config';
     const safeAvatar = s.avatar && /^https:\/\//i.test(s.avatar) ? escapeHtml(s.avatar) : '';
 
     const avatarHtml = safeAvatar
-      ? `<img src="${safeAvatar}" alt="${safeName}" loading="lazy" referrerpolicy="no-referrer" class="h-9 w-9 shrink-0 rounded-full object-cover bg-primary-container" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'" /><span style="display:none" class="h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary-container text-xs font-extrabold text-on-primary-container">${initial}</span>`
-      : `<span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary-container text-xs font-extrabold text-on-primary-container">${initial}</span>`;
+      ? `<img src="${safeAvatar}" alt="${safeName}" loading="lazy" referrerpolicy="no-referrer" class="h-10 w-10 shrink-0 rounded-full object-cover bg-primary-container" onerror="this.style.display='none';this.nextElementSibling.style.display='inline-flex'" /><span style="display:none" class="m3e-icon-badge tone-primary h-10 w-10 text-sm font-extrabold">${initial}</span>`
+      : `<span class="m3e-icon-badge tone-primary h-10 w-10 text-sm font-extrabold">${initial}</span>`;
 
     return `
-      <div class="md3-card-outlined p-5" data-live-supporter="true">
-        <div class="flex items-center justify-between gap-2.5">
-          <div class="flex min-w-0 items-center gap-2.5">
-            ${avatarHtml}
-            <span class="truncate text-sm font-bold text-on-surface">${safeName}</span>
-          </div>
-          <span class="shrink-0 rounded-full bg-primary-container px-2.5 py-0.5 font-mono text-xs font-bold text-on-primary-container">
-            ${safeAmount}
-          </span>
+      <div class="m3e-seg-item flex min-h-[72px] items-center gap-3.5 py-3.5 pl-4 pr-5 sm:pr-6" data-live-supporter="true">
+        ${avatarHtml}
+        <div class="min-w-0 flex-1">
+          <div class="truncate text-sm font-bold text-on-surface">${safeName}</div>
+          <div class="mt-0.5 truncate text-xs text-on-surface-variant">${safePlan}${safeDate ? ` · ${safeDate}` : ''}</div>
         </div>
-        <p class="mt-2.5 truncate text-xs leading-relaxed text-on-surface-variant">${safePlan}</p>
-        ${safeDate ? `<div class="mt-2 font-mono text-[11px] text-on-surface-variant opacity-75">${safeDate}</div>` : ''}
+        <span class="shrink-0 rounded-full bg-primary-container px-2.5 py-1 font-mono text-xs font-bold text-on-primary-container">
+          ${safeAmount}
+        </span>
       </div>
     `;
   }

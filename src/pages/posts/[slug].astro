@@ -252,45 +252,96 @@ if (isEncrypted && data.password) {
           </div>
         </article>
 
-        <!-- Prev / Next Navigation Cards -->
-        <nav class="mt-6 grid gap-4 sm:grid-cols-2" aria-label="相邻文章">
-          {prevPost ? (
-            <a href={`/posts/${prevPost.slug}`} class="md3-card-filled interactive flex flex-col p-5">
-              <span class="inline-flex items-center gap-1 text-xs font-semibold text-on-surface-variant">
-                <Icon name="arrow_back" size={14} />
-                <span data-i18n="post.prev">上一篇</span>
-              </span>
-              <span class="mt-1.5 line-clamp-1 text-sm font-bold text-on-surface">{prevPost.entry.data.title}</span>
-            </a>
-          ) : (
-            <div />
-          )}
-
-          {nextPost && (
-            <a href={`/posts/${nextPost.slug}`} class="md3-card-filled interactive flex flex-col items-end p-5 text-right">
-              <span class="inline-flex items-center gap-1 text-xs font-semibold text-on-surface-variant">
-                <span data-i18n="post.next">下一篇</span>
-                <Icon name="arrow_forward" size={14} />
-              </span>
-              <span class="mt-1.5 line-clamp-1 text-sm font-bold text-on-surface">{nextPost.entry.data.title}</span>
-            </a>
-          )}
-        </nav>
-
-        <!-- Related Articles -->
-        {related.length > 0 && (
-          <section class="mt-8">
-            <h2 class="mb-4 text-base font-extrabold text-on-surface" data-i18n="post.related">相关推荐</h2>
-            <div class="grid gap-4 sm:grid-cols-3">
-              {related.map((item) => (
-                <a href={`/posts/${item.slug}`} class="md3-card-outlined interactive flex flex-col p-4">
-                  <span class="text-[11px] font-semibold text-primary">{item.entry.data.category}</span>
-                  <span class="mt-1 line-clamp-2 flex-1 text-sm font-bold text-on-surface">
-                    {item.entry.data.title}
+        <!-- Prev / Next Segmented Navigation (Google Account M3E List Style) -->
+        {(prevPost || nextPost) && (
+          <nav class="mt-7" aria-label="相邻文章">
+            <div class="m3e-section-eyebrow">
+              <span>继续阅读</span>
+            </div>
+            <div class="m3e-seg-group">
+              {prevPost && (
+                <a
+                  href={`/posts/${prevPost.slug}`}
+                  class="m3e-seg-item md3-ripple group flex min-h-[68px] items-center gap-3.5 py-3 pl-4 pr-5 sm:pr-6"
+                >
+                  <span class="m3e-icon-badge tone-secondary h-10 w-10">
+                    <Icon name="arrow_back" size={18} />
                   </span>
-                  <span class="mt-2 text-[11px] text-on-surface-variant">{formatDate(item.entry.data.pubDate)}</span>
+                  <span class="min-w-0 flex-1">
+                    <span class="block text-[11px] font-bold text-on-surface-variant" data-i18n="post.prev">上一篇</span>
+                    <span class="mt-0.5 block truncate text-sm font-bold text-on-surface transition-colors group-hover:text-primary">
+                      {prevPost.entry.data.title}
+                    </span>
+                  </span>
+                  <Icon
+                    name="chevron_right"
+                    size={20}
+                    class="shrink-0 text-on-surface-variant transition-transform duration-200 group-hover:translate-x-0.5 group-hover:text-primary"
+                  />
                 </a>
-              ))}
+              )}
+
+              {nextPost && (
+                <a
+                  href={`/posts/${nextPost.slug}`}
+                  class="m3e-seg-item md3-ripple group flex min-h-[68px] items-center gap-3.5 py-3 pl-4 pr-5 sm:pr-6"
+                >
+                  <span class="m3e-icon-badge tone-primary h-10 w-10">
+                    <Icon name="arrow_forward" size={18} />
+                  </span>
+                  <span class="min-w-0 flex-1">
+                    <span class="block text-[11px] font-bold text-on-surface-variant" data-i18n="post.next">下一篇</span>
+                    <span class="mt-0.5 block truncate text-sm font-bold text-on-surface transition-colors group-hover:text-primary">
+                      {nextPost.entry.data.title}
+                    </span>
+                  </span>
+                  <Icon
+                    name="chevron_right"
+                    size={20}
+                    class="shrink-0 text-on-surface-variant transition-transform duration-200 group-hover:translate-x-0.5 group-hover:text-primary"
+                  />
+                </a>
+              )}
+            </div>
+          </nav>
+        )}
+
+        <!-- Related Articles (Segmented List) -->
+        {related.length > 0 && (
+          <section class="mt-7">
+            <div class="m3e-section-eyebrow">
+              <h2 data-i18n="post.related">相关推荐</h2>
+              <span class="m3e-count-pill">{related.length}</span>
+            </div>
+            <div class="m3e-seg-group">
+              {related.map((item, idx) => {
+                const tones = ['tone-tertiary', 'tone-mix-pt', 'tone-primary'];
+                return (
+                  <a
+                    href={`/posts/${item.slug}`}
+                    class="m3e-seg-item md3-ripple group flex min-h-[68px] items-center gap-3.5 py-3 pl-4 pr-5 sm:pr-6"
+                  >
+                    <span class:list={['m3e-icon-badge h-10 w-10', tones[idx % tones.length]]}>
+                      <Icon name="article" size={18} />
+                    </span>
+                    <span class="min-w-0 flex-1">
+                      <span class="block truncate text-sm font-bold text-on-surface transition-colors group-hover:text-primary">
+                        {item.entry.data.title}
+                      </span>
+                      <span class="mt-0.5 flex items-center gap-1.5 text-xs text-on-surface-variant">
+                        <span class="font-semibold text-primary">{item.entry.data.category}</span>
+                        <span class="opacity-45">·</span>
+                        <span class="m3e-tabular font-mono">{formatDate(item.entry.data.pubDate)}</span>
+                      </span>
+                    </span>
+                    <Icon
+                      name="chevron_right"
+                      size={20}
+                      class="shrink-0 text-on-surface-variant transition-transform duration-200 group-hover:translate-x-0.5 group-hover:text-primary"
+                    />
+                  </a>
+                );
+              })}
             </div>
           </section>
         )}

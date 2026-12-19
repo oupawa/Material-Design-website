@@ -36,65 +36,101 @@ const copySnippet = JSON.stringify(friendsConfig.applyInfo, null, 2);
       </div>
     </header>
 
-    <!-- Friends Grid -->
-    <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-      {friendsConfig.items.map((friend) => (
-        <a
-          href={friend.url}
-          target="_blank"
-          rel="noopener noreferrer"
-          data-category={friend.category}
-          class="friend-card md3-card-elevated interactive group flex items-start gap-4 p-5"
-        >
-          <img
-            src={friend.avatar}
-            alt={friend.name}
-            loading="lazy"
-            referrerpolicy="no-referrer"
-            class="h-14 w-14 shrink-0 rounded-2xl bg-surface-container-high object-cover ring-2 ring-outline-variant/50 transition-transform duration-300 group-hover:scale-105"
-          />
-          <div class="min-w-0 flex-1">
-            <div class="flex items-center justify-between gap-2">
-              <h2 class="truncate text-base font-bold text-on-surface group-hover:text-primary">{friend.name}</h2>
-              <Icon name="open_in_new" size={15} class="shrink-0 text-on-surface-variant transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-primary" />
-            </div>
-            <p class="mt-1 line-clamp-2 text-xs leading-relaxed text-on-surface-variant">{friend.description}</p>
-            <div class="mt-2.5 flex flex-wrap gap-1">
-              <span class="rounded-full bg-secondary-container px-2 py-0.5 text-[10px] font-semibold text-on-secondary-container">
-                {friend.category}
-              </span>
-              {friend.tags?.map((t) => (
-                <span class="rounded-lg bg-surface-container px-2 py-0.5 text-[10px] text-on-surface-variant">{t}</span>
-              ))}
-            </div>
-          </div>
-        </a>
-      ))}
-    </div>
-
-    <!-- Apply for Link Exchange -->
-    <section class="md3-card-outlined mt-8 grid gap-6 p-6 sm:p-8 lg:grid-cols-2">
-      <div>
-        <h2 class="text-lg font-extrabold text-on-surface">申请交换友链</h2>
-        <ul class="mt-3 space-y-2 text-sm text-on-surface-variant">
-          {friendsConfig.requirements.map((req) => (
-            <li class="flex items-start gap-2">
-              <span class="mt-1 text-primary"><Icon name="check" size={16} /></span>
-              <span>{req}</span>
-            </li>
-          ))}
-        </ul>
+    <!-- Friends Segmented List (Google Account M3 Expressive Style) -->
+    <section>
+      <div class="m3e-section-eyebrow">
+        <span>收录站点与朋友</span>
+        <span id="friends-visible-count" class="m3e-count-pill">{friendsConfig.items.length}</span>
       </div>
 
-      <div class="rounded-3xl bg-surface-container p-5">
-        <div class="mb-2.5 flex items-center justify-between">
-          <span class="text-xs font-bold uppercase tracking-wider text-on-surface-variant">本站友链信息 (JSON)</span>
-          <button id="copy-friend-info-btn" type="button" data-copy={copySnippet} class="md3-btn md3-btn-tonal h-8 px-3 text-xs">
-            <Icon name="content_copy" size={14} />
-            <span>一键复制</span>
-          </button>
+      <div class="m3e-seg-group">
+        {friendsConfig.items.map((friend) => (
+          <a
+            href={friend.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            data-category={friend.category}
+            class="friend-card m3e-seg-item md3-ripple group flex min-h-[76px] items-center gap-3.5 py-3.5 pl-4 pr-5 sm:gap-4 sm:pr-6"
+          >
+            <img
+              src={friend.avatar}
+              alt={friend.name}
+              loading="lazy"
+              referrerpolicy="no-referrer"
+              class="h-11 w-11 shrink-0 rounded-full bg-surface-container-highest object-cover transition-transform duration-300 group-hover:scale-105 sm:h-12 sm:w-12"
+            />
+            <div class="min-w-0 flex-1">
+              <div class="flex flex-wrap items-center gap-2">
+                <h2 class="truncate text-sm font-bold text-on-surface transition-colors group-hover:text-primary sm:text-[15px]">
+                  {friend.name}
+                </h2>
+                <span class="rounded-full bg-secondary-container px-2 py-0.5 text-[10px] font-bold text-on-secondary-container">
+                  {friend.category}
+                </span>
+              </div>
+              <p class="mt-0.5 line-clamp-2 text-xs leading-relaxed text-on-surface-variant">
+                {friend.description}
+              </p>
+              {friend.tags && friend.tags.length > 0 && (
+                <div class="mt-1.5 hidden flex-wrap gap-1.5 sm:flex">
+                  {friend.tags.map((t) => (
+                    <span class="text-[11px] font-medium text-on-surface-variant/80">#{t}</span>
+                  ))}
+                </div>
+              )}
+            </div>
+            <Icon
+              name="open_in_new"
+              size={18}
+              class="shrink-0 text-on-surface-variant transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-primary"
+            />
+          </a>
+        ))}
+      </div>
+    </section>
+
+    <!-- Apply for Link Exchange (Segmented Info Cards) -->
+    <section class="mt-7">
+      <div class="m3e-section-eyebrow">
+        <span>申请交换友链</span>
+      </div>
+
+      <div class="m3e-seg-group">
+        <div class="m3e-seg-item flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-start sm:gap-4 sm:px-6 sm:py-5">
+          <span class="m3e-icon-badge tone-tertiary h-10 w-10">
+            <Icon name="verified_user" size={19} />
+          </span>
+          <div class="min-w-0 flex-1">
+            <h2 class="text-sm font-extrabold text-on-surface sm:text-base">友链约定</h2>
+            <ul class="mt-2 space-y-1.5 text-xs leading-relaxed text-on-surface-variant sm:text-sm">
+              {friendsConfig.requirements.map((req) => (
+                <li class="flex items-start gap-2">
+                  <span class="mt-0.5 text-primary"><Icon name="check" size={15} /></span>
+                  <span>{req}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
         </div>
-        <pre class="overflow-x-auto rounded-2xl bg-surface-container-lowest p-3.5 font-mono text-xs leading-relaxed text-on-surface">{copySnippet}</pre>
+
+        <div class="m3e-seg-item px-4 py-4 sm:px-6 sm:py-5">
+          <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-3">
+              <span class="m3e-icon-badge tone-primary h-10 w-10">
+                <Icon name="code" size={18} />
+              </span>
+              <div>
+                <span class="block text-sm font-extrabold text-on-surface">本站友链信息</span>
+                <span class="block font-mono text-[11px] text-on-surface-variant">JSON 格式，可直接复制</span>
+              </div>
+            </div>
+            <button id="copy-friend-info-btn" type="button" data-copy={copySnippet} class="md3-btn md3-btn-tonal h-9 px-3.5 text-xs">
+              <Icon name="content_copy" size={15} />
+              <span>一键复制</span>
+            </button>
+          </div>
+          <pre class="overflow-x-auto rounded-2xl bg-surface-container p-3.5 font-mono text-xs leading-relaxed text-on-surface">{copySnippet}</pre>
+        </div>
       </div>
     </section>
 
@@ -104,25 +140,61 @@ const copySnippet = JSON.stringify(friendsConfig.applyInfo, null, 2);
 
 <script>
   function setupFriendsPage() {
+    const filterRoot = document.getElementById('friends-cat-filters');
+    if (!filterRoot || filterRoot.dataset.bound === 'true') return;
+    filterRoot.dataset.bound = 'true';
+
     const btns = Array.from(document.querySelectorAll<HTMLButtonElement>('#friends-cat-filters [data-fcat]'));
     const cards = Array.from(document.querySelectorAll<HTMLElement>('.friend-card'));
 
+    const countEl = document.getElementById('friends-visible-count');
     btns.forEach((btn) => {
       btn.addEventListener('click', () => {
         const cat = btn.dataset.fcat || 'all';
         btns.forEach((b) => b.classList.toggle('active', b === btn));
-        cards.forEach((c) => c.classList.toggle('hidden', cat !== 'all' && c.dataset.category !== cat));
+        let visible = 0;
+        cards.forEach((c) => {
+          const hide = cat !== 'all' && c.dataset.category !== cat;
+          c.classList.toggle('hidden', hide);
+          if (!hide) visible++;
+        });
+        if (countEl) countEl.textContent = String(visible);
       });
     });
 
     const copyBtn = document.getElementById('copy-friend-info-btn');
     copyBtn?.addEventListener('click', async () => {
       const text = copyBtn.dataset.copy || '';
-      await navigator.clipboard.writeText(text);
-      const span = copyBtn.querySelector('span');
-      if (span) {
-        span.textContent = '已复制 ✓';
-        setTimeout(() => (span.textContent = '一键复制'), 1800);
+      let copied = false;
+      try {
+        if (navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(text);
+          copied = true;
+        }
+      } catch {}
+      if (!copied) {
+        try {
+          const ta = document.createElement('textarea');
+          ta.value = text;
+          ta.setAttribute('readonly', '');
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          copied = document.execCommand('copy');
+          ta.remove();
+        } catch {}
+      }
+      const lumina = (window as unknown as Record<string, { showSnackbar?: (m: string) => void }>).__LUMINA__;
+      if (copied) {
+        lumina?.showSnackbar?.('已复制本站友链 JSON 信息');
+        const span = copyBtn.querySelector('span');
+        if (span) {
+          span.textContent = '已复制 ✓';
+          setTimeout(() => (span.textContent = '一键复制'), 1800);
+        }
+      } else {
+        lumina?.showSnackbar?.('当前浏览器限制自动复制，请手动选中上方文本复制');
       }
     });
   }

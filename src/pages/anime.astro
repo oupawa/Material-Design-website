@@ -39,23 +39,25 @@ const counts = {
           </p>
         </div>
 
-        <!-- M3 Segmented Filter Tabs -->
-        <div class="md3-segmented" id="anime-status-tabs">
-          <button type="button" data-status="all" class="active">全部 ({counts.all})</button>
-          <button type="button" data-status="watching">在看 ({counts.watching})</button>
-          <button type="button" data-status="completed">看过 ({counts.completed})</button>
-          <button type="button" data-status="planned">想看 ({counts.planned})</button>
+        <!-- M3 Segmented Filter Tabs (horizontally scrollable on narrow phones) -->
+        <div class="no-scrollbar max-w-full overflow-x-auto pb-0.5">
+          <div class="md3-segmented whitespace-nowrap" id="anime-status-tabs" role="group" aria-label="按观看状态筛选">
+            <button type="button" data-status="all" class="active whitespace-nowrap" aria-pressed="true">全部 ({counts.all})</button>
+            <button type="button" data-status="watching" class="whitespace-nowrap" aria-pressed="false">在看 ({counts.watching})</button>
+            <button type="button" data-status="completed" class="whitespace-nowrap" aria-pressed="false">看过 ({counts.completed})</button>
+            <button type="button" data-status="planned" class="whitespace-nowrap" aria-pressed="false">想看 ({counts.planned})</button>
+          </div>
         </div>
       </div>
     </header>
 
-    <div class="grid gap-5 md:grid-cols-2">
+    <div id="anime-grid" class="grid gap-5 md:grid-cols-2">
       {animeConfig.items.map((item) => {
         const pct = item.totalEpisodes > 0 ? Math.min(100, Math.round((item.watchedEpisodes / item.totalEpisodes) * 100)) : 0;
         const meta = statusMeta[item.status];
         return (
           <article class="anime-card md3-card-elevated interactive flex flex-col overflow-hidden sm:flex-row" data-status={item.status}>
-            <div class="relative aspect-[3/4] w-full max-h-[340px] shrink-0 overflow-hidden bg-surface-container-highest sm:aspect-[3/4] sm:max-h-none sm:w-44">
+            <div class="relative aspect-[3/4] max-h-[340px] w-full shrink-0 overflow-hidden bg-surface-container-highest sm:aspect-[3/4] sm:max-h-none sm:w-44">
               <img src={item.cover} alt={item.title} loading="lazy" referrerpolicy="no-referrer" class="h-full w-full object-cover object-top transition-transform duration-500 hover:scale-105" />
               <span class:list={['absolute left-3 top-3 rounded-full px-2.5 py-0.5 text-[11px] font-bold shadow-xs', meta.badgeClass]}>
                 {meta.label}
@@ -64,12 +66,12 @@ const counts = {
 
             <div class="flex flex-1 flex-col p-5">
               <div class="flex items-start justify-between gap-2">
-                <div>
+                <div class="min-w-0">
                   <h2 class="text-base font-extrabold text-on-surface">{item.title}</h2>
-                  <p class="text-xs text-on-surface-variant">{item.originalTitle} · {item.year}</p>
+                  <p class="mt-0.5 truncate text-xs text-on-surface-variant">{item.originalTitle} · {item.year}</p>
                 </div>
                 <span
-                  class="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-primary-container px-2.5 py-0.5 text-xs font-bold text-on-primary-container"
+                  class="m3e-tabular inline-flex shrink-0 items-center gap-0.5 rounded-full bg-primary-container px-2.5 py-0.5 text-xs font-bold text-on-primary-container"
                   title="Bangumi 评分"
                 >
                   <Icon name="star" size={13} />
@@ -79,21 +81,33 @@ const counts = {
 
               <p class="mt-2.5 flex-1 whitespace-pre-line text-xs leading-relaxed text-on-surface-variant">{item.review}</p>
 
-              <!-- Progress Bar -->
-              <div class="mt-3">
-                <div class="mb-1 flex items-center justify-between text-[11px] font-semibold text-on-surface-variant">
-                  <span>进度</span>
-                  <span class="font-mono text-primary">{item.watchedEpisodes} / {item.totalEpisodes} 集 ({pct}%)</span>
+              <!-- Official M3 Expressive Determinate Linear Progress Indicator -->
+              <div class="mt-3.5">
+                <div class="mb-2 flex items-center justify-between text-[11px] font-semibold text-on-surface-variant">
+                  <span>观看进度</span>
+                  <span class="m3e-tabular font-mono text-primary">{item.watchedEpisodes} / {item.totalEpisodes} 集 ({pct}%)</span>
                 </div>
-                <div class="h-2 w-full overflow-hidden rounded-full bg-surface-container-highest">
-                  <div class="h-full rounded-full bg-primary transition-all" style={`width: ${pct}%`} />
+                <div
+                  class="m3e-linear-progress"
+                  role="progressbar"
+                  aria-valuenow={pct}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-label={`${item.title} 观看进度 ${pct}%`}
+                >
+                  {pct > 0 && <span class="m3e-linear-progress-active" style={`width: ${pct}%`} />}
+                  {pct < 100 && (
+                    <span class="m3e-linear-progress-track">
+                      {pct < 98 && <span class="m3e-linear-progress-stop" aria-hidden="true" />}
+                    </span>
+                  )}
                 </div>
               </div>
 
-              <div class="mt-3 flex flex-wrap items-center justify-between gap-2">
-                <div class="flex flex-wrap gap-1">
+              <div class="mt-3.5 flex flex-wrap items-center justify-between gap-2">
+                <div class="flex flex-wrap gap-1.5">
                   {item.genres.map((g) => (
-                    <span class="rounded-lg bg-surface-container px-2 py-0.5 text-[11px] text-on-surface-variant">{g}</span>
+                    <span class="rounded-full bg-surface-container px-2.5 py-0.5 text-[11px] font-medium text-on-surface-variant">{g}</span>
                   ))}
                 </div>
                 {item.link && (
@@ -101,7 +115,7 @@ const counts = {
                     href={item.link}
                     target="_blank"
                     rel="noopener noreferrer"
-                    class="inline-flex items-center gap-1 text-xs font-bold text-primary hover:underline"
+                    class="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-bold text-primary transition-colors hover:bg-primary/10"
                   >
                     <span>Bangumi</span>
                     <Icon name="open_in_new" size={13} />
@@ -113,27 +127,96 @@ const counts = {
         );
       })}
     </div>
+
+    <!-- Actionable M3 Empty State (when a filtered status has 0 items) -->
+    <div
+      id="anime-empty"
+      class:list={[
+        'md3-card-filled flex flex-col items-center justify-center px-6 py-12 text-center',
+        animeConfig.items.length > 0 && 'hidden',
+      ]}
+    >
+      <span class="m3e-icon-badge tone-mix-pt mb-3.5 h-14 w-14">
+        <Icon name="movie" size={26} />
+      </span>
+      <h2 id="anime-empty-title" class="text-base font-extrabold text-on-surface">该分组下暂无番剧记录</h2>
+      <p class="mt-1 max-w-sm text-xs leading-relaxed text-on-surface-variant">
+        当前筛选分类还没有收录作品，你可以切回「全部」浏览所有番剧，或在创作后台随时新增追番记录。
+      </p>
+      <div class="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+        <button id="anime-reset-status-btn" type="button" class="md3-btn md3-btn-tonal h-10 px-5 text-xs">
+          <Icon name="restart_alt" size={16} />
+          <span>查看全部番剧 ({counts.all})</span>
+        </button>
+      </div>
+    </div>
   </div>
 </BaseLayout>
 
 <script>
   function setupAnimeTabs() {
-    const tabs = Array.from(document.querySelectorAll<HTMLButtonElement>('#anime-status-tabs [data-status]'));
+    const tabGroup = document.getElementById('anime-status-tabs');
+    if (!tabGroup || tabGroup.dataset.bound === 'true') return;
+    tabGroup.dataset.bound = 'true';
+
+    const ac = new AbortController();
+    const { signal } = ac;
+
+    const tabs = Array.from(tabGroup.querySelectorAll<HTMLButtonElement>('[data-status]'));
     const cards = Array.from(document.querySelectorAll<HTMLElement>('.anime-card'));
+    const emptyEl = document.getElementById('anime-empty');
+    const emptyTitleEl = document.getElementById('anime-empty-title');
+    const resetBtn = document.getElementById('anime-reset-status-btn');
+
+    const statusLabelMap: Record<string, string> = {
+      all: '全部',
+      watching: '在看',
+      completed: '看过',
+      planned: '想看',
+    };
+
+    const applyFilter = (status: string) => {
+      tabs.forEach((t) => {
+        const active = (t.dataset.status || 'all') === status;
+        t.classList.toggle('active', active);
+        t.setAttribute('aria-pressed', active ? 'true' : 'false');
+      });
+
+      let visibleCount = 0;
+      cards.forEach((card) => {
+        const hidden = status !== 'all' && card.dataset.status !== status;
+        card.classList.toggle('hidden', hidden);
+        if (!hidden) visibleCount += 1;
+      });
+
+      if (emptyEl) {
+        emptyEl.classList.toggle('hidden', visibleCount > 0);
+      }
+      if (emptyTitleEl) {
+        const label = statusLabelMap[status] || '该分组';
+        emptyTitleEl.textContent = status === 'all' ? '暂时还没有追番记录' : `「${label}」分类下暂无番剧记录`;
+      }
+    };
 
     tabs.forEach((tab) => {
-      tab.addEventListener('click', () => {
-        const status = tab.dataset.status || 'all';
-        tabs.forEach((t) => {
-          const active = t === tab;
-          t.classList.toggle('active', active);
-          t.setAttribute('aria-pressed', active ? 'true' : 'false');
-        });
-        cards.forEach((card) => {
-          card.classList.toggle('hidden', status !== 'all' && card.dataset.status !== status);
-        });
-      });
+      tab.addEventListener(
+        'click',
+        () => {
+          applyFilter(tab.dataset.status || 'all');
+        },
+        { signal }
+      );
     });
+
+    resetBtn?.addEventListener(
+      'click',
+      () => {
+        applyFilter('all');
+      },
+      { signal }
+    );
+
+    document.addEventListener('astro:before-swap', () => ac.abort(), { once: true });
   }
   document.addEventListener('astro:page-load', setupAnimeTabs);
 </script>

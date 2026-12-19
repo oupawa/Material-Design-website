@@ -143,13 +143,16 @@ import { wallpaperConfig } from '../config';
         </section>
 
         <!-- 4. Advanced Color & Typography Disclosure -->
-        <div class="m3e-disclosure rounded-[24px] bg-surface-container" data-open="false">
+        <div class="m3e-disclosure rounded-[20px] bg-surface-container" data-open="false">
           <button
             type="button"
-            class="m3e-disclosure-summary flex w-full cursor-pointer items-center justify-between gap-2 px-4 py-3.5 text-left select-none"
+            class="m3e-disclosure-summary flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3.5 text-left select-none"
             aria-expanded="false"
           >
-            <div class="min-w-0">
+            <span class="m3e-icon-badge tone-tertiary h-9 w-9">
+              <Icon name="tune" size={17} />
+            </span>
+            <div class="min-w-0 flex-1">
               <span class="block text-xs font-bold text-on-surface">进阶色彩与字形细节</span>
               <span id="adv-theme-summary" class="mt-0.5 block truncate font-mono text-[11px] text-on-surface-variant">
                 Tonal · 标准 0.0 · ROND 30
@@ -302,21 +305,26 @@ import { wallpaperConfig } from '../config';
           </div>
         </section>
 
-        <!-- 3. Custom Image URL, Local Upload & External Random API Manager (Collapsible) -->
-        <div class="m3e-disclosure rounded-[24px] bg-surface-container" data-open="false">
-          <button
-            type="button"
-            class="m3e-disclosure-summary flex w-full cursor-pointer items-center justify-between gap-2 px-4 py-3.5 text-left select-none"
-            aria-expanded="false"
-          >
-            <div class="min-w-0">
-              <span class="block text-xs font-bold text-on-surface">自定义图片与外部 API</span>
-              <span id="bg-source-summary" class="mt-0.5 block truncate text-[11px] text-on-surface-variant">
-                外链 · 本地上传 · 随机图接口管理
+        <!-- 3-5. Segmented Wallpaper Controls Group (Google Account / Android 16 Settings Style) -->
+        <div class="m3e-seg-group surface-mid">
+          <!-- 3. Custom Image URL, Local Upload & External Random API Manager (Collapsible) -->
+          <div class="m3e-disclosure m3e-seg-item" data-open="false">
+            <button
+              type="button"
+              class="m3e-disclosure-summary flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3.5 text-left select-none"
+              aria-expanded="false"
+            >
+              <span class="m3e-icon-badge tone-primary h-9 w-9">
+                <Icon name="auto_awesome" size={17} />
               </span>
-            </div>
-            <Icon name="expand_more" size={18} class="m3e-disclosure-chevron shrink-0 text-on-surface-variant" />
-          </button>
+              <div class="min-w-0 flex-1">
+                <span class="block text-xs font-bold text-on-surface">自定义图片与外部 API</span>
+                <span id="bg-source-summary" class="mt-0.5 block truncate text-[11px] text-on-surface-variant">
+                  外链 · 本地上传 · 随机图接口管理
+                </span>
+              </div>
+              <Icon name="expand_more" size={18} class="m3e-disclosure-chevron shrink-0 text-on-surface-variant" />
+            </button>
 
           <div class="m3e-disclosure-panel" inert>
             <div class="m3e-disclosure-inner">
@@ -423,21 +431,24 @@ import { wallpaperConfig } from '../config';
           </div>
         </div>
 
-        <!-- 4. Dim, Blur & Focal Point Framing (Collapsible) -->
-        <div id="bg-tune-section" class="m3e-disclosure rounded-[24px] bg-surface-container" data-open="false">
-          <button
-            type="button"
-            class="m3e-disclosure-summary flex w-full cursor-pointer items-center justify-between gap-2 px-4 py-3.5 text-left select-none"
-            aria-expanded="false"
-          >
-            <div class="min-w-0">
-              <span class="block text-xs font-bold text-on-surface">画面与取景调整</span>
-              <span id="bg-tune-summary" class="mt-0.5 block truncate font-mono text-[11px] text-on-surface-variant">
-                遮罩 50% · 模糊 0px · 居中
+          <!-- 4. Dim, Blur & Focal Point Framing (Collapsible) -->
+          <div id="bg-tune-section" class="m3e-disclosure m3e-seg-item" data-open="false">
+            <button
+              type="button"
+              class="m3e-disclosure-summary flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3.5 text-left select-none"
+              aria-expanded="false"
+            >
+              <span class="m3e-icon-badge tone-tertiary h-9 w-9">
+                <Icon name="tune" size={17} />
               </span>
-            </div>
-            <Icon name="expand_more" size={18} class="m3e-disclosure-chevron shrink-0 text-on-surface-variant" />
-          </button>
+              <div class="min-w-0 flex-1">
+                <span class="block text-xs font-bold text-on-surface">画面与取景调整</span>
+                <span id="bg-tune-summary" class="mt-0.5 block truncate font-mono text-[11px] text-on-surface-variant">
+                  遮罩 50% · 模糊 0px · 居中
+                </span>
+              </div>
+              <Icon name="expand_more" size={18} class="m3e-disclosure-chevron shrink-0 text-on-surface-variant" />
+            </button>
 
           <div class="m3e-disclosure-panel" inert>
             <div class="m3e-disclosure-inner">
@@ -540,21 +551,24 @@ import { wallpaperConfig } from '../config';
       </div>
     </div>
 
-        <!-- 5. Profile Card Header Background (Collapsible) -->
-        <div id="profile-bg-section" class="m3e-disclosure rounded-[24px] bg-surface-container" data-open="false">
-          <button
-            type="button"
-            class="m3e-disclosure-summary flex w-full cursor-pointer items-center justify-between gap-2 px-4 py-3.5 text-left select-none"
-            aria-expanded="false"
-          >
-            <div class="min-w-0">
-              <span class="block text-xs font-bold text-on-surface">个人信息栏背景</span>
-              <span id="profile-bg-status" class="mt-0.5 block truncate text-[11px] text-primary">
-                当前：默认莫奈渐变
+          <!-- 5. Profile Card Header Background (Collapsible) -->
+          <div id="profile-bg-section" class="m3e-disclosure m3e-seg-item" data-open="false">
+            <button
+              type="button"
+              class="m3e-disclosure-summary flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3.5 text-left select-none"
+              aria-expanded="false"
+            >
+              <span class="m3e-icon-badge tone-secondary h-9 w-9">
+                <Icon name="person" size={17} />
               </span>
-            </div>
-            <Icon name="expand_more" size={18} class="m3e-disclosure-chevron shrink-0 text-on-surface-variant" />
-          </button>
+              <div class="min-w-0 flex-1">
+                <span class="block text-xs font-bold text-on-surface">个人信息栏背景</span>
+                <span id="profile-bg-status" class="mt-0.5 block truncate text-[11px] text-primary">
+                  当前：默认莫奈渐变
+                </span>
+              </div>
+              <Icon name="expand_more" size={18} class="m3e-disclosure-chevron shrink-0 text-on-surface-variant" />
+            </button>
 
           <div class="m3e-disclosure-panel" inert>
             <div class="m3e-disclosure-inner">
@@ -666,57 +680,75 @@ import { wallpaperConfig } from '../config';
         </div>
       </div>
     </div>
+        </div>
       </div>
 
       <!-- ===============================================================
-           TAB 3: 布局（文章排版 · 侧边栏 · 界面语言）
+           TAB 3: 布局（文章排版 · 侧边栏 · 界面语言 — Segmented Settings Cards）
            =============================================================== -->
-      <div data-settings-panel="layout" class="settings-tab-pane hidden space-y-5">
-        <!-- Post Layout -->
-        <section>
-          <h3 class="mb-2 text-xs font-bold tracking-wide text-on-surface-variant" data-i18n="settings.postLayout">
-            文章列表排版
-          </h3>
-          <div class="md3-segmented grid w-full grid-cols-3" data-setting-group="postLayout">
-            <button type="button" data-value="list">
-              <Icon name="view_agenda" size={15} />
-              <span data-i18n="settings.layoutList">单列</span>
-            </button>
-            <button type="button" data-value="grid">
-              <Icon name="grid_view" size={15} />
-              <span data-i18n="settings.layoutGrid">网格</span>
-            </button>
-            <button type="button" data-value="masonry">
-              <Icon name="dashboard" size={15} />
-              <span data-i18n="settings.layoutMasonry">瀑布流</span>
-            </button>
-          </div>
-        </section>
+      <div data-settings-panel="layout" class="settings-tab-pane hidden space-y-4">
+        <div class="m3e-seg-group surface-mid">
+          <!-- Post Layout -->
+          <section class="m3e-seg-item space-y-3 p-4">
+            <div class="flex items-center gap-3">
+              <span class="m3e-icon-badge tone-primary h-8 w-8">
+                <Icon name="view_agenda" size={16} />
+              </span>
+              <h3 class="text-xs font-bold tracking-wide text-on-surface" data-i18n="settings.postLayout">
+                文章列表排版
+              </h3>
+            </div>
+            <div class="md3-segmented grid w-full grid-cols-3" data-setting-group="postLayout">
+              <button type="button" data-value="list">
+                <Icon name="view_agenda" size={15} />
+                <span data-i18n="settings.layoutList">单列</span>
+              </button>
+              <button type="button" data-value="grid">
+                <Icon name="grid_view" size={15} />
+                <span data-i18n="settings.layoutGrid">网格</span>
+              </button>
+              <button type="button" data-value="masonry">
+                <Icon name="dashboard" size={15} />
+                <span data-i18n="settings.layoutMasonry">瀑布流</span>
+              </button>
+            </div>
+          </section>
 
-        <!-- Sidebar Layout -->
-        <section>
-          <h3 class="mb-2 text-xs font-bold tracking-wide text-on-surface-variant" data-i18n="settings.sidebar">
-            侧边栏布局
-          </h3>
-          <div class="md3-segmented grid w-full grid-cols-3" data-setting-group="sidebar">
-            <button type="button" data-value="dual" data-i18n="settings.sidebarDual">双侧栏</button>
-            <button type="button" data-value="left" data-i18n="settings.sidebarLeft">单侧栏</button>
-            <button type="button" data-value="none" data-i18n="settings.sidebarNone">极简无栏</button>
-          </div>
-        </section>
+          <!-- Sidebar Layout -->
+          <section class="m3e-seg-item space-y-3 p-4">
+            <div class="flex items-center gap-3">
+              <span class="m3e-icon-badge tone-tertiary h-8 w-8">
+                <Icon name="dashboard" size={16} />
+              </span>
+              <h3 class="text-xs font-bold tracking-wide text-on-surface" data-i18n="settings.sidebar">
+                侧边栏布局
+              </h3>
+            </div>
+            <div class="md3-segmented grid w-full grid-cols-3" data-setting-group="sidebar">
+              <button type="button" data-value="dual" data-i18n="settings.sidebarDual">双侧栏</button>
+              <button type="button" data-value="left" data-i18n="settings.sidebarLeft">单侧栏</button>
+              <button type="button" data-value="none" data-i18n="settings.sidebarNone">极简无栏</button>
+            </div>
+          </section>
 
-        <!-- Language (i18n) -->
-        <section>
-          <h3 class="mb-2 text-xs font-bold tracking-wide text-on-surface-variant" data-i18n="settings.language">
-            界面语言
-          </h3>
-          <div class="m3e-chip-group grid grid-cols-2 gap-2" data-setting-group="lang">
-            <button type="button" data-value="zh-CN" class="md3-chip justify-center py-2">简体中文</button>
-            <button type="button" data-value="zh-TW" class="md3-chip justify-center py-2">繁體中文</button>
-            <button type="button" data-value="en" class="md3-chip justify-center py-2">English</button>
-            <button type="button" data-value="ja" class="md3-chip justify-center py-2">日本語</button>
-          </div>
-        </section>
+          <!-- Language (i18n) -->
+          <section class="m3e-seg-item space-y-3 p-4">
+            <div class="flex items-center gap-3">
+              <span class="m3e-icon-badge tone-secondary h-8 w-8">
+                <Icon name="translate" size={16} />
+              </span>
+              <h3 class="text-xs font-bold tracking-wide text-on-surface" data-i18n="settings.language">
+                界面语言
+              </h3>
+            </div>
+            <div class="m3e-chip-group grid grid-cols-2 gap-2" data-setting-group="lang">
+              <button type="button" data-value="zh-CN" class="md3-chip justify-center py-2">简体中文</button>
+              <button type="button" data-value="zh-TW" class="md3-chip justify-center py-2">繁體中文</button>
+              <button type="button" data-value="en" class="md3-chip justify-center py-2">English</button>
+              <button type="button" data-value="ja" class="md3-chip justify-center py-2">日本語</button>
+            </div>
+          </section>
+        </div>
       </div>
     </div>
 
@@ -888,10 +920,11 @@ import { wallpaperConfig } from '../config';
   .m3e-disclosure-summary {
     transition: background-color 180ms var(--md-sys-motion-emphasized),
                 border-radius 220ms var(--md-sys-motion-emphasized);
-    border-radius: 24px;
+    border-radius: inherit;
   }
   .m3e-disclosure[data-open="true"] > .m3e-disclosure-summary {
-    border-radius: 24px 24px 0 0;
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
   }
   .m3e-disclosure-summary:hover {
     background-color: color-mix(in srgb, var(--md-sys-color-on-surface) 5%, transparent);

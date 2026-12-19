@@ -10,6 +10,32 @@ function isActive(href?: string): boolean {
   if (href === '/') return currentPath === '/';
   return currentPath.startsWith(href);
 }
+
+const navBadgeTones = ['tone-primary', 'tone-secondary', 'tone-tertiary', 'tone-mix-pt', 'tone-mix-st'];
+function getBadgeTone(key?: string, fallbackIdx = 0): string {
+  switch (key) {
+    case 'nav.home':
+      return 'tone-primary';
+    case 'nav.archive':
+      return 'tone-secondary';
+    case 'nav.moments':
+      return 'tone-tertiary';
+    case 'nav.gallery':
+      return 'tone-mix-pt';
+    case 'nav.anime':
+      return 'tone-tertiary';
+    case 'nav.projects':
+      return 'tone-primary';
+    case 'nav.friends':
+      return 'tone-mix-st';
+    case 'nav.about':
+      return 'tone-secondary';
+    case 'nav.sponsor':
+      return 'tone-tertiary';
+    default:
+      return navBadgeTones[fallbackIdx % navBadgeTones.length];
+  }
+}
 ---
 
 <header
@@ -67,32 +93,36 @@ function isActive(href?: string): boolean {
                 <Icon name="expand_more" size={16} class="transition-transform duration-300 group-hover:rotate-180" />
               </button>
 
-              <!-- M3 Expressive Elevated Menu -->
+              <!-- M3 Expressive Elevated Menu (Segmented Tiles + Pastel Circular Icon Badges) -->
               <div class="pointer-events-none invisible absolute left-0 top-full pt-2 opacity-0 transition-all duration-200 group-hover:pointer-events-auto group-hover:visible group-hover:opacity-100">
-                <div class="w-64 rounded-[24px] border border-outline-variant/60 bg-surface-container p-2 shadow-xl">
-                  {item.children.map((sub) => (
-                    <a
-                      href={sub.href}
-                      target={sub.external ? '_blank' : undefined}
-                      rel={sub.external ? 'noopener noreferrer' : undefined}
-                      class:list={[
-                        'flex items-start gap-3 rounded-2xl px-3 py-2.5 transition-all',
-                        isActive(sub.href)
-                          ? 'bg-secondary-container text-on-secondary-container'
-                          : 'text-on-surface hover:bg-surface-container-highest',
-                      ]}
-                    >
-                      <span class="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-primary-container text-on-primary-container">
-                        <Icon name={sub.icon} size={18} />
-                      </span>
-                      <span class="min-w-0">
-                        <span class="block text-sm font-bold" data-i18n={sub.key}>{sub.label}</span>
-                        {sub.description && (
-                          <span class="block text-xs text-on-surface-variant">{sub.description}</span>
-                        )}
-                      </span>
-                    </a>
-                  ))}
+                <div class="w-68 rounded-[24px] bg-surface-container-low p-2 shadow-2xl ring-1 ring-outline-variant/45">
+                  <div class="m3e-seg-group surface-mid">
+                    {item.children.map((sub, subIdx) => {
+                      const subActive = isActive(sub.href);
+                      return (
+                        <a
+                          href={sub.href}
+                          target={sub.external ? '_blank' : undefined}
+                          rel={sub.external ? 'noopener noreferrer' : undefined}
+                          aria-current={subActive ? 'page' : undefined}
+                          class:list={[
+                            'm3e-seg-item md3-ripple flex items-center gap-3 py-2.5 pl-3 pr-4',
+                            subActive && 'm3e-nav-pill-active',
+                          ]}
+                        >
+                          <span class:list={['m3e-icon-badge h-9 w-9', getBadgeTone(sub.key, subIdx)]}>
+                            <Icon name={sub.icon} size={18} />
+                          </span>
+                          <span class="min-w-0 flex-1">
+                            <span class="block text-sm font-bold" data-i18n={sub.key}>{sub.label}</span>
+                            {sub.description && (
+                              <span class="block truncate text-xs opacity-75">{sub.description}</span>
+                            )}
+                          </span>
+                        </a>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
             </div>
@@ -191,46 +221,57 @@ function isActive(href?: string): boolean {
       </button>
     </div>
 
-    <div class="mobile-drawer-body flex-1 space-y-1 overflow-y-auto overscroll-contain px-1">
-      {navBarConfig.items.map((item) => {
+    <div class="mobile-drawer-body flex-1 space-y-1.5 overflow-y-auto overscroll-contain px-1">
+      {navBarConfig.items.map((item, itemIdx) => {
         if (item.children) {
           return (
-            <div class="py-1.5">
-              <div class="px-4 pb-1.5 text-xs font-bold uppercase tracking-wider text-on-surface-variant" data-i18n={item.key}>
+            <div class="pt-2.5">
+              <div class="px-3.5 pb-1.5 text-[11px] font-bold uppercase tracking-wider text-on-surface-variant" data-i18n={item.key}>
                 {item.label}
               </div>
               <div class="space-y-1">
-                {item.children.map((sub) => (
-                  <a
-                    href={sub.href}
-                    target={sub.external ? '_blank' : undefined}
-                    class:list={[
-                      'flex h-12 items-center gap-3 rounded-full px-4 text-sm font-bold transition-colors',
-                      isActive(sub.href)
-                        ? 'bg-secondary-container text-on-secondary-container'
-                        : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface',
-                    ]}
-                  >
-                    <Icon name={sub.icon} size={20} />
-                    <span data-i18n={sub.key}>{sub.label}</span>
-                  </a>
-                ))}
+                {item.children.map((sub, subIdx) => {
+                  const subActive = isActive(sub.href);
+                  return (
+                    <a
+                      href={sub.href}
+                      target={sub.external ? '_blank' : undefined}
+                      aria-current={subActive ? 'page' : undefined}
+                      class:list={[
+                        'md3-ripple flex h-12 items-center gap-3 rounded-full pl-2.5 pr-4 text-sm font-bold transition-colors',
+                        subActive
+                          ? 'm3e-nav-pill-active bg-secondary-container text-on-secondary-container'
+                          : 'text-on-surface hover:bg-surface-container-high',
+                      ]}
+                    >
+                      <span class:list={['m3e-icon-badge h-8 w-8', getBadgeTone(sub.key, subIdx)]}>
+                        <Icon name={sub.icon} size={17} />
+                      </span>
+                      <span class="min-w-0 flex-1 truncate" data-i18n={sub.key}>{sub.label}</span>
+                      {sub.external && <Icon name="open_in_new" size={15} class="shrink-0 opacity-65" />}
+                    </a>
+                  );
+                })}
               </div>
             </div>
           );
         }
+        const active = isActive(item.href);
         return (
           <a
             href={item.href}
+            aria-current={active ? 'page' : undefined}
             class:list={[
-              'flex h-12 items-center gap-3 rounded-full px-4 text-sm font-bold transition-colors',
-              isActive(item.href)
-                ? 'bg-secondary-container text-on-secondary-container'
-                : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface',
+              'md3-ripple flex h-12 items-center gap-3 rounded-full pl-2.5 pr-4 text-sm font-bold transition-colors',
+              active
+                ? 'm3e-nav-pill-active bg-secondary-container text-on-secondary-container'
+                : 'text-on-surface hover:bg-surface-container-high',
             ]}
           >
-            <Icon name={item.icon} size={20} />
-            <span data-i18n={item.key}>{item.label}</span>
+            <span class:list={['m3e-icon-badge h-8 w-8', getBadgeTone(item.key, itemIdx)]}>
+              <Icon name={item.icon} size={17} />
+            </span>
+            <span class="min-w-0 flex-1 truncate" data-i18n={item.key}>{item.label}</span>
           </a>
         );
       })}

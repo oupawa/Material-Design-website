@@ -161,15 +161,13 @@ const initialLabel =
         </button>
       </div>
 
-      <!-- M3 Expressive Wavy Volume Slider Row (Pure-GPU Zero-Jitter Squiggle) -->
+      <!-- M3 Expressive Standard Volume Slider Row (Straight Active Track + Vertical Pill Handle) -->
       <div class="flex shrink-0 items-center gap-2.5 px-4 pb-3">
         <span class="text-[11px] font-semibold text-on-surface-variant">音量</span>
         <div
           id="music-volume-wrap"
-          data-wavy="true"
-          data-flowing="false"
           style={`--p: ${musicConfig.defaultVolume};`}
-          class="m3e-wavy-bar relative flex h-6 flex-1 cursor-pointer items-center select-none touch-none"
+          class="m3e-slider music-volume-slider min-w-0 flex-1"
         >
           <input
             id="music-volume-slider"
@@ -178,32 +176,14 @@ const initialLabel =
             max="100"
             value={Math.round(musicConfig.defaultVolume * 100)}
             aria-label="音量调节"
-            class="m3e-wavy-range-input"
+            class="m3e-slider-input"
           />
-          <div class="m3e-wavy-active">
-            <svg
-              id="music-volume-wave-svg"
-              class="m3e-wavy-svg"
-              viewBox="0 0 408 16"
-              width="408"
-              height="16"
-              aria-hidden="true"
-            >
-              <path
-                id="music-volume-wave-path"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="3"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              />
-            </svg>
-          </div>
-          <div class="m3e-wavy-handle-track">
-            <div class="m3e-wavy-handle" />
-          </div>
-          <div class="m3e-wavy-inactive">
-            <span class="m3e-wavy-stop-dot" />
+          <div class="m3e-slider-visual" aria-hidden="true">
+            <div class="m3e-slider-active" />
+            <div class="m3e-slider-inactive">
+              <span class="m3e-slider-stop-dot" />
+            </div>
+            <div class="m3e-slider-handle" />
           </div>
         </div>
         <span id="music-volume-label" class="m3e-tabular w-8 text-right font-mono text-[11px] font-semibold text-on-surface-variant">
@@ -519,8 +499,6 @@ const initialLabel =
     const trackBar = document.getElementById('music-progress-track');
     const progressWaveSvg = document.getElementById('music-progress-wave-svg') as SVGSVGElement | null;
     const progressWavePath = document.getElementById('music-progress-wave-path') as SVGPathElement | null;
-    const volumeWaveSvg = document.getElementById('music-volume-wave-svg') as SVGSVGElement | null;
-    const volumeWavePath = document.getElementById('music-volume-wave-path') as SVGPathElement | null;
     const filterInput = document.getElementById('music-playlist-filter') as HTMLInputElement | null;
     const countBadge = document.getElementById('music-count-badge');
     const rowsContainer = document.getElementById('music-playlist-rows');
@@ -616,14 +594,6 @@ const initialLabel =
     };
 
     const progressWave = createWaveState(trackBar, progressWaveSvg, progressWavePath, 3.4, 20, 0);
-    const volumeWave = createWaveState(
-      volumeWrap,
-      volumeWaveSvg,
-      volumeWavePath,
-      3.1,
-      14,
-      (cfg.defaultVolume ?? 0.65) > 0 ? 3.1 : 0
-    );
 
     let draggingTrack = false;
     let draggingVol = false;
@@ -633,15 +603,11 @@ const initialLabel =
 
     const needsWaveLoop = (): boolean => {
       if (!isOpen) return false;
-      const activeProgress =
+      return (
         isPlaying ||
         Math.abs(progressWave.amp - progressWave.targetAmp) > 0.015 ||
-        Math.abs(progressWave.speed - progressWave.targetSpeed) > 0.08;
-      const activeVolume =
-        Math.abs(volumeWave.amp - volumeWave.targetAmp) > 0.015 ||
-        Math.abs(volumeWave.speed - volumeWave.targetSpeed) > 0.08 ||
-        volumeWave.targetSpeed > 0;
-      return activeProgress || activeVolume;
+        Math.abs(progressWave.speed - progressWave.targetSpeed) > 0.08
+      );
     };
 
     const stepWave = (st: WavyBarState, dt: number) => {
@@ -676,7 +642,6 @@ const initialLabel =
       }
 
       stepWave(progressWave, dt);
-      stepWave(volumeWave, dt);
 
       if (needsWaveLoop()) {
         waveRafId = requestAnimationFrame(runWaveFrame);
@@ -687,30 +652,21 @@ const initialLabel =
 
     const ensureWaveLoop = () => {
       renderWavePath(progressWave);
-      renderWavePath(volumeWave);
       if (!waveRafId && needsWaveLoop()) {
         waveLastTs = 0;
         waveRafId = requestAnimationFrame(runWaveFrame);
       }
     };
 
-    const syncWaveTargets = (_progressRatio: number, volRatio: number) => {
+    const syncWaveTargets = () => {
       const reduced = prefersReducedMotion.matches;
       const progWavy = isPlaying;
       progressWave.targetAmp = progWavy ? progressWave.maxAmp : 0;
       progressWave.targetSpeed = progWavy && !reduced ? progressWave.flowSpeed : 0;
 
-      const volHasSound = !isMuted && volRatio > 0.005;
-      volumeWave.targetAmp = volHasSound ? volumeWave.maxAmp : 0;
-      volumeWave.targetSpeed = volHasSound && isPlaying && !reduced ? volumeWave.flowSpeed : 0;
-
       if (trackBar) {
         trackBar.dataset.wavy = progWavy ? 'true' : 'false';
         trackBar.dataset.flowing = progWavy && !reduced ? 'true' : 'false';
-      }
-      if (volumeWrap) {
-        volumeWrap.dataset.wavy = volHasSound ? 'true' : 'false';
-        volumeWrap.dataset.flowing = volHasSound && isPlaying && !reduced ? 'true' : 'false';
       }
       ensureWaveLoop();
     };
@@ -1074,7 +1030,7 @@ const initialLabel =
         if (volumeLabel) volumeLabel.textContent = `${volPct}%`;
       }
 
-      syncWaveTargets(progressRatio, volRatio);
+      syncWaveTargets();
 
       if (modeBtn) {
         modeBtn.querySelector('.mode-repeat')?.classList.toggle('hidden', isShuffle);
@@ -1283,10 +1239,6 @@ const initialLabel =
       if (volumeLabel) volumeLabel.textContent = `${volPct}%`;
       muteBtn?.querySelector('.vol-on')?.classList.toggle('hidden', isMuted || clamped <= 0.005);
       muteBtn?.querySelector('.vol-off')?.classList.toggle('hidden', !(isMuted || clamped <= 0.005));
-
-      const dur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : 0;
-      const progressRatio = dur > 0 ? Math.max(0, Math.min(1, (audio.currentTime || 0) / dur)) : 0;
-      syncWaveTargets(progressRatio, clamped);
 
       if (persistVol) {
         try {
@@ -1573,6 +1525,45 @@ const initialLabel =
   }
   .music-play-btn[data-playing="true"] {
     border-radius: 14px;
+  }
+
+  /* Straight M3 Expressive Volume Slider — matches playback bar geometry (3px track, 6px gap, 4x18px handle) */
+  .music-volume-slider {
+    height: 24px;
+  }
+  .music-volume-slider .m3e-slider-visual {
+    height: 24px;
+  }
+  .music-volume-slider .m3e-slider-active,
+  .music-volume-slider .m3e-slider-inactive {
+    height: 3px;
+    border-radius: 9999px;
+  }
+  .music-volume-slider .m3e-slider-active {
+    width: max(0px, calc(var(--cx) - 6px));
+  }
+  .music-volume-slider .m3e-slider-inactive {
+    width: max(0px, calc(100% - var(--cx) - 6px));
+    background-color: color-mix(in srgb, var(--md-sys-color-on-surface) 24%, transparent);
+    overflow: visible;
+  }
+  .music-volume-slider .m3e-slider-stop-dot {
+    right: 0;
+    width: 3.5px;
+    height: 3.5px;
+    opacity: clamp(0, calc((0.96 - var(--p)) * 30), 0.85);
+  }
+  .music-volume-slider .m3e-slider-handle {
+    width: 4px;
+    height: 18px;
+  }
+  .music-volume-slider:hover .m3e-slider-handle {
+    height: 20px;
+  }
+  .music-volume-slider.is-dragging .m3e-slider-handle,
+  .music-volume-slider:has(.m3e-slider-input:active) .m3e-slider-handle {
+    width: 3px;
+    height: 22px;
   }
 
   /* ==========================================================================

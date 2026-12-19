@@ -340,6 +340,222 @@ h1, h2, h3, .m3e-display {
     display: none;
   }
 
+  /* ==========================================================================
+     M3 Expressive Segmented List Cards & Pastel Circular Icon Badges
+     Spec: m3.material.io/components/lists (2025-12 Expressive Segmented Lists)
+     Outer radius: 20px (18px compact) · Inner radius: 4px · Gap: 2.5px
+     Hover state layer: 8% · Press state layer: 10% + corner morph to 14px
+     ========================================================================== */
+  .m3e-section-eyebrow {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0 0.5rem;
+    margin-bottom: 0.5rem;
+    font-size: 0.8125rem;
+    font-weight: 750;
+    letter-spacing: 0.01em;
+    color: var(--md-sys-color-on-surface-variant);
+  }
+
+  .m3e-seg-group {
+    display: flex;
+    flex-direction: column;
+    gap: 2.5px;
+  }
+
+  .m3e-seg-item {
+    position: relative;
+    overflow: hidden;
+    isolation: isolate;
+    background-color: var(--md-sys-color-surface-container-low);
+    color: var(--md-sys-color-on-surface);
+    border-radius: 4px;
+    transition:
+      background-color 180ms var(--md-sys-motion-emphasized),
+      color 180ms var(--md-sys-motion-emphasized),
+      border-radius 220ms var(--md-sys-motion-shape);
+  }
+  .m3e-seg-group.surface-mid > .m3e-seg-item {
+    background-color: var(--md-sys-color-surface-container);
+  }
+
+  /* Outer rounded caps (wrapped in :where so :active / selected states override cleanly) */
+  :where(.m3e-seg-group > .m3e-seg-item:first-child),
+  :where(.m3e-seg-group > .m3e-seg-item:nth-child(1 of :not(.hidden))),
+  :where(.m3e-seg-group > .m3e-seg-item[data-seg-first="true"]) {
+    border-top-left-radius: 20px;
+    border-top-right-radius: 20px;
+  }
+  :where(.m3e-seg-group > .m3e-seg-item:last-child),
+  :where(.m3e-seg-group > .m3e-seg-item:nth-last-child(1 of :not(.hidden))),
+  :where(.m3e-seg-group > .m3e-seg-item[data-seg-last="true"]) {
+    border-bottom-left-radius: 20px;
+    border-bottom-right-radius: 20px;
+  }
+  @media (max-width: 639px) {
+    :where(.m3e-seg-group > .m3e-seg-item:first-child),
+    :where(.m3e-seg-group > .m3e-seg-item:nth-child(1 of :not(.hidden))),
+    :where(.m3e-seg-group > .m3e-seg-item[data-seg-first="true"]) {
+      border-top-left-radius: 18px;
+      border-top-right-radius: 18px;
+    }
+    :where(.m3e-seg-group > .m3e-seg-item:last-child),
+    :where(.m3e-seg-group > .m3e-seg-item:nth-last-child(1 of :not(.hidden))),
+    :where(.m3e-seg-group > .m3e-seg-item[data-seg-last="true"]) {
+      border-bottom-left-radius: 18px;
+      border-bottom-right-radius: 18px;
+    }
+  }
+
+  /* Official M3 8% hover & 10% press state layers (zero heavy border clutter) */
+  :is(a, button).m3e-seg-item,
+  .m3e-seg-item.interactive {
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  :is(a, button).m3e-seg-item:hover,
+  .m3e-seg-item.interactive:hover {
+    background-color: color-mix(in srgb, var(--md-sys-color-on-surface) 8%, var(--md-sys-color-surface-container-low));
+  }
+  .m3e-seg-group.surface-mid > :is(a, button).m3e-seg-item:hover,
+  .m3e-seg-group.surface-mid > .m3e-seg-item.interactive:hover {
+    background-color: color-mix(in srgb, var(--md-sys-color-on-surface) 8%, var(--md-sys-color-surface-container));
+  }
+  :is(a, button).m3e-seg-item:active,
+  .m3e-seg-item.interactive:active {
+    background-color: color-mix(in srgb, var(--md-sys-color-on-surface) 10%, var(--md-sys-color-surface-container-low));
+    border-radius: 14px;
+  }
+  .m3e-seg-group.surface-mid > :is(a, button).m3e-seg-item:active,
+  .m3e-seg-group.surface-mid > .m3e-seg-item.interactive:active {
+    background-color: color-mix(in srgb, var(--md-sys-color-on-surface) 10%, var(--md-sys-color-surface-container));
+    border-radius: 14px;
+  }
+
+  /* Expressive Selected List Item (16px uniform corners + container role, preserves tint on hover/press) */
+  .m3e-seg-group > .m3e-seg-item[aria-selected="true"],
+  .m3e-seg-group > .m3e-seg-item[aria-current="page"],
+  .m3e-seg-group > .m3e-seg-item.is-selected {
+    border-radius: 16px;
+    background-color: var(--md-sys-color-secondary-container);
+    color: var(--md-sys-color-on-secondary-container);
+  }
+  .m3e-seg-group > .m3e-seg-item[aria-selected="true"]:hover,
+  .m3e-seg-group > .m3e-seg-item[aria-current="page"]:hover,
+  .m3e-seg-group > .m3e-seg-item.is-selected:hover {
+    background-color: color-mix(
+      in srgb,
+      var(--md-sys-color-on-secondary-container) 8%,
+      var(--md-sys-color-secondary-container)
+    );
+  }
+  .m3e-seg-group > .m3e-seg-item[aria-selected="true"]:active,
+  .m3e-seg-group > .m3e-seg-item[aria-current="page"]:active,
+  .m3e-seg-group > .m3e-seg-item.is-selected:active {
+    background-color: color-mix(
+      in srgb,
+      var(--md-sys-color-on-secondary-container) 10%,
+      var(--md-sys-color-secondary-container)
+    );
+    border-radius: 14px;
+  }
+
+  /* Google Account Signature Pastel Circular Expressive Icon Badges (100% Monet semantic) */
+  .m3e-icon-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    border-radius: 9999px;
+    transition:
+      background-color 180ms var(--md-sys-motion-emphasized),
+      color 180ms var(--md-sys-motion-emphasized),
+      transform 220ms var(--md-sys-motion-shape);
+  }
+  .m3e-icon-badge.tone-primary {
+    background-color: var(--md-sys-color-primary-container);
+    color: var(--md-sys-color-on-primary-container);
+  }
+  .m3e-icon-badge.tone-secondary {
+    background-color: var(--md-sys-color-secondary-container);
+    color: var(--md-sys-color-on-secondary-container);
+  }
+  .m3e-icon-badge.tone-tertiary {
+    background-color: var(--md-sys-color-tertiary-container);
+    color: var(--md-sys-color-on-tertiary-container);
+  }
+  .m3e-icon-badge.tone-mix-pt {
+    background-color: color-mix(in srgb, var(--md-sys-color-primary-container) 52%, var(--md-sys-color-tertiary-container));
+    color: var(--md-sys-color-on-primary-container);
+  }
+  .m3e-icon-badge.tone-mix-st {
+    background-color: color-mix(in srgb, var(--md-sys-color-secondary-container) 55%, var(--md-sys-color-tertiary-container));
+    color: var(--md-sys-color-on-secondary-container);
+  }
+  .m3e-icon-badge.tone-neutral {
+    background-color: var(--md-sys-color-surface-container-highest);
+    color: var(--md-sys-color-on-surface-variant);
+  }
+  /* Crisp Google Account inverse-badge treatment inside active pill nav items */
+  .m3e-nav-pill-active .m3e-icon-badge {
+    background-color: var(--md-sys-color-surface-container-lowest);
+    color: var(--md-sys-color-primary);
+  }
+
+  /* Google Account Trailing Count Pill Badge */
+  .m3e-count-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 1.75rem;
+    height: 1.5rem;
+    padding: 0 0.5rem;
+    border-radius: 9999px;
+    background-color: var(--md-sys-color-surface-container-highest);
+    font-size: 0.75rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    color: var(--md-sys-color-on-surface-variant);
+  }
+
+  /* Official M3 Expressive Determinate Linear Progress Indicator (progress-indicator.md)
+     4px height · 4px active/track gap · 4px trailing circular stop indicator */
+  .m3e-linear-progress {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    width: 100%;
+    height: 4px;
+  }
+  .m3e-linear-progress-active {
+    height: 100%;
+    flex-shrink: 0;
+    border-radius: 9999px;
+    background-color: var(--md-sys-color-primary);
+    transition: width 320ms var(--md-sys-motion-emphasized);
+  }
+  .m3e-linear-progress-track {
+    position: relative;
+    flex: 1 1 0%;
+    min-width: 4px;
+    height: 100%;
+    border-radius: 9999px;
+    background-color: var(--md-sys-color-secondary-container);
+  }
+  .m3e-linear-progress-stop {
+    position: absolute;
+    right: 0;
+    top: 50%;
+    width: 4px;
+    height: 4px;
+    border-radius: 9999px;
+    transform: translateY(-50%);
+    background-color: var(--md-sys-color-primary);
+  }
+
   /* M3 Expressive Buttons — calm grounded state layer & corner morph, zero bounce */
   .md3-btn {
     position: relative;
@@ -878,7 +1094,8 @@ html[data-wallpaper="translucent"] #global-wallpaper-scrim {
 
 html[data-wallpaper="translucent"] .md3-card-elevated,
 html[data-wallpaper="translucent"] .md3-card-filled,
-html[data-wallpaper="translucent"] .md3-card-outlined {
+html[data-wallpaper="translucent"] .md3-card-outlined,
+html[data-wallpaper="translucent"] .m3e-seg-group:not(.surface-mid) > .m3e-seg-item:not([aria-current="page"]):not([aria-selected="true"]):not(.is-selected) {
   background-color: color-mix(in srgb, var(--md-sys-color-surface-container-low) 78%, transparent);
   backdrop-filter: blur(22px) saturate(1.25);
   -webkit-backdrop-filter: blur(22px) saturate(1.25);

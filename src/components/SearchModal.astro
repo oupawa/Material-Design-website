@@ -11,62 +11,85 @@ import Icon from './Icon.astro';
   aria-modal="true"
   aria-label="全站全文搜索"
 >
-  <div class="m3e-modal-surface flex h-[100dvh] w-full flex-col overflow-hidden bg-surface-container-high text-on-surface shadow-2xl sm:h-auto sm:max-h-[80vh] sm:max-w-2xl sm:rounded-[28px]">
-    <!-- M3 Expressive Search Bar Header -->
-    <div class="flex shrink-0 items-center gap-2.5 border-b border-outline-variant/65 px-4 py-3.5 sm:px-5">
-      <Icon name="search" size={22} class="shrink-0 text-primary" />
-      <input
-        id="lumina-search-input"
-        type="search"
-        autocomplete="off"
-        data-i18n-placeholder="action.search"
-        placeholder="搜索文章、动态、追番、开源项目或展览室..."
-        class="min-w-0 flex-1 bg-transparent text-base text-on-surface placeholder:text-on-surface-variant focus:outline-none"
-      />
-      <button
-        id="clear-search-btn"
-        type="button"
-        class="md3-icon-btn hidden h-8 w-8"
-        aria-label="清空关键词"
-        title="清空"
-      >
-        <Icon name="close" size={17} />
-      </button>
-      <kbd class="hidden rounded-lg border border-outline-variant bg-surface-container-lowest px-2 py-0.5 font-mono text-xs text-on-surface-variant sm:inline-block">
-        ESC
-      </kbd>
-      <button id="close-search-btn" type="button" class="md3-icon-btn h-9 w-9" aria-label="关闭搜索">
-        <Icon name="close" size={20} />
-      </button>
-    </div>
-
-    <!-- M3 Expressive Quick Filter Chips (with gliding active pill) -->
-    <div class="shrink-0 border-b border-outline-variant/45 bg-surface-container/60 px-4 py-2.5 sm:px-5">
-      <div id="search-scope-chips" class="m3e-chip-group flex flex-wrap items-center gap-1.5" role="tablist" aria-label="搜索范围筛选">
-        <button type="button" role="tab" data-scope="all" class="md3-chip active h-8 px-3 text-xs" aria-selected="true">全部</button>
-        <button type="button" role="tab" data-scope="post" class="md3-chip h-8 px-3 text-xs" aria-selected="false">文章</button>
-        <button type="button" role="tab" data-scope="moment" class="md3-chip h-8 px-3 text-xs" aria-selected="false">动态</button>
-        <button type="button" role="tab" data-scope="anime" class="md3-chip h-8 px-3 text-xs" aria-selected="false">追番</button>
-        <button type="button" role="tab" data-scope="project" class="md3-chip h-8 px-3 text-xs" aria-selected="false">项目</button>
-        <button type="button" role="tab" data-scope="gallery" class="md3-chip h-8 px-3 text-xs" aria-selected="false">展览室</button>
+  <div class="m3e-modal-surface flex h-[100dvh] w-full flex-col overflow-hidden bg-surface-container-low text-on-surface shadow-2xl ring-1 ring-outline-variant/45 sm:h-auto sm:max-h-[68vh] sm:min-w-[360px] sm:max-w-[680px] sm:rounded-[28px]">
+    <!-- M3 Expressive Contained Search Bar (m3.material.io/components/search) -->
+    <div class="shrink-0 px-3 pb-2 pt-3 sm:px-4 sm:pt-4">
+      <div class="m3e-contained-searchbar flex h-14 items-center gap-2 rounded-full bg-surface-container-high pl-4 pr-2 transition-[background-color,box-shadow] duration-200 focus-within:bg-surface-container-highest focus-within:ring-2 focus-within:ring-primary/35">
+        <Icon name="search" size={21} class="shrink-0 text-primary" />
+        <input
+          id="lumina-search-input"
+          type="search"
+          autocomplete="off"
+          data-i18n-placeholder="action.search"
+          placeholder="搜索文章、动态、追番、开源项目或展览室..."
+          class="min-w-0 flex-1 bg-transparent text-[15px] font-medium text-on-surface placeholder:text-on-surface-variant focus:outline-none sm:text-base"
+        />
+        <button
+          id="clear-search-btn"
+          type="button"
+          class="md3-icon-btn hidden h-9 w-9 shrink-0"
+          aria-label="清空关键词"
+          title="清空"
+        >
+          <Icon name="close" size={17} />
+        </button>
+        <kbd class="hidden shrink-0 rounded-full bg-surface-container-low px-2.5 py-1 font-mono text-[11px] font-bold text-on-surface-variant sm:inline-flex">
+          ESC
+        </kbd>
+        <button id="close-search-btn" type="button" class="md3-icon-btn h-10 w-10 shrink-0" aria-label="关闭搜索">
+          <Icon name="close" size={20} />
+        </button>
       </div>
     </div>
 
-    <!-- Results Area -->
-    <div id="lumina-search-results" class="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 sm:max-h-[54vh]">
-      <div class="flex flex-col items-center justify-center gap-3 px-4 py-10 text-center text-sm text-on-surface-variant">
+    <!-- M3 Expressive Scope Filter Chips (scrollable on mobile, gliding active pill) -->
+    <div class="no-scrollbar shrink-0 overflow-x-auto px-3 pb-2.5 sm:px-4">
+      <div id="search-scope-chips" class="m3e-chip-group inline-flex flex-nowrap items-center gap-1.5 sm:flex sm:flex-wrap" role="tablist" aria-label="搜索范围筛选">
+        <button type="button" role="tab" data-scope="all" class="md3-chip active h-8 shrink-0 whitespace-nowrap px-3.5 text-xs" aria-selected="true">全部</button>
+        <button type="button" role="tab" data-scope="post" class="md3-chip h-8 shrink-0 whitespace-nowrap px-3.5 text-xs" aria-selected="false">文章</button>
+        <button type="button" role="tab" data-scope="moment" class="md3-chip h-8 shrink-0 whitespace-nowrap px-3.5 text-xs" aria-selected="false">动态</button>
+        <button type="button" role="tab" data-scope="anime" class="md3-chip h-8 shrink-0 whitespace-nowrap px-3.5 text-xs" aria-selected="false">追番</button>
+        <button type="button" role="tab" data-scope="project" class="md3-chip h-8 shrink-0 whitespace-nowrap px-3.5 text-xs" aria-selected="false">项目</button>
+        <button type="button" role="tab" data-scope="gallery" class="md3-chip h-8 shrink-0 whitespace-nowrap px-3.5 text-xs" aria-selected="false">展览室</button>
+      </div>
+    </div>
+
+    <!-- Contained Segmented Results Area -->
+    <div id="lumina-search-results" class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-3 pt-1 sm:px-4">
+      <div class="flex flex-col items-center justify-center gap-3 rounded-[20px] bg-surface-container px-4 py-10 text-center text-sm text-on-surface-variant">
         <span class="m3e-loader m3e-loader-md m3e-loader-contained" role="status" aria-label="准备索引中"></span>
         <span>正在加载站点搜索索引...</span>
       </div>
     </div>
 
-    <!-- Footer Status -->
-    <div class="flex shrink-0 items-center justify-between border-t border-outline-variant/55 bg-surface-container px-4 py-2.5 text-xs text-on-surface-variant sm:px-5">
-      <span id="search-engine-status">Powered by Pagefind &amp; Site Index</span>
-      <span class="hidden sm:inline">支持分类筛选 · 标题 / 标签 / 正文检索</span>
+    <!-- Borderless Tonal Footer Status -->
+    <div class="flex shrink-0 items-center justify-between bg-surface-container/75 px-4 py-2.5 text-[11px] font-medium text-on-surface-variant sm:px-5">
+      <span id="search-engine-status" class="m3e-tabular truncate">Powered by Pagefind &amp; Site Index</span>
+      <span class="hidden shrink-0 sm:inline">支持分类筛选 · 标题 / 标签 / 正文检索</span>
     </div>
   </div>
 </div>
+
+<style is:global>
+  #lumina-search-input:focus-visible {
+    outline: none !important;
+  }
+  #lumina-search-input::-webkit-search-decoration,
+  #lumina-search-input::-webkit-search-cancel-button,
+  #lumina-search-input::-webkit-search-results-button,
+  #lumina-search-input::-webkit-search-results-decoration {
+    -webkit-appearance: none;
+    appearance: none;
+    display: none;
+  }
+  #lumina-search-results mark {
+    background-color: var(--md-sys-color-primary-container);
+    color: var(--md-sys-color-on-primary-container);
+    border-radius: 4px;
+    padding: 0 0.2rem;
+    font-weight: 700;
+  }
+</style>
 
 <script>
   interface SiteIndexItem {
@@ -124,11 +147,44 @@ import Icon from './Icon.astro';
       .replace(/"/g, '&quot;');
   }
 
+  const ICON_PATHS: Record<string, string> = {
+    article: 'M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-5 14H7v-2h7v2zm3-4H7v-2h10v2zm0-4H7V7h10v2z',
+    bolt: 'M11 21h-1l1-7H7.5c-.88 0-.33-.75-.31-.78C8.48 10.94 10.42 7.54 13.01 3h1l-1 7h3.51c.4 0 .62.19.4.66C12.97 17.55 11 21 11 21z',
+    movie: 'M18 4l2 4h-3l-2-4h-2l2 4h-3l-2-4H8l2 4H7L5 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V4h-4z',
+    code: 'M9.4 16.6L4.8 12l4.6-4.6L8 6l-6 6 6 6 1.4-1.4zm5.2 0l4.6-4.6-4.6-4.6L16 6l6 6-6 6-1.4-1.4z',
+    photo_library: 'M22 16V4c0-1.1-.9-2-2-2H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2zm-11-4l2.03 2.71L16 11l4 5H8l3-4zM2 6v14c0 1.1.9 2 2 2h14v-2H4V6H2z',
+    inventory: 'M20 2H4c-1 0-2 .9-2 2v3.01c0 .72.43 1.34 1 1.69V20c0 1.1 1.1 2 2 2h14c.9 0 2-.9 2-2V8.7c.57-.35 1-.97 1-1.69V4c0-1.1-1-2-2-2zm-5 12H9v-2h6v2zm5-7H4V4h16v3z',
+    search: 'M15.5 14h-.79l-.28-.27A6.471 6.471 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z',
+    chevron_right: 'M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z',
+  };
+
+  function svgIcon(name: string, size = 18, extraClass = ''): string {
+    const d = ICON_PATHS[name] || ICON_PATHS.search;
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" class="inline-block shrink-0 ${extraClass}"><path d="${d}" /></svg>`;
+  }
+
+  function typeBadgeMeta(type?: string): { icon: string; tone: string } {
+    switch (type) {
+      case 'post':
+        return { icon: 'article', tone: 'tone-primary' };
+      case 'moment':
+        return { icon: 'bolt', tone: 'tone-tertiary' };
+      case 'anime':
+        return { icon: 'movie', tone: 'tone-mix-pt' };
+      case 'project':
+        return { icon: 'code', tone: 'tone-secondary' };
+      case 'gallery':
+        return { icon: 'photo_library', tone: 'tone-mix-st' };
+      default:
+        return { icon: 'search', tone: 'tone-primary' };
+    }
+  }
+
   const QUICK_LINKS = [
-    { title: '归档时间轴', desc: '按年份与分类浏览全部文章', url: '/archive', badge: 'Archive' },
-    { title: '图片展览室 · Reverse 1999', desc: '高清壁纸与精选摄影画廊', url: '/gallery#reverse-1999', badge: 'Gallery' },
-    { title: '追番清单', desc: 'Bangumi 观影进度与评分记录', url: '/anime', badge: 'Bangumi' },
-    { title: '动态瞬间', desc: '碎碎念与日常更新', url: '/moments', badge: 'Moments' },
+    { title: '归档时间轴', desc: '按年份与分类浏览全部文章', url: '/archive', icon: 'inventory', tone: 'tone-primary' },
+    { title: '图片展览室 · Reverse 1999', desc: '高清壁纸与精选摄影画廊', url: '/gallery#reverse-1999', icon: 'photo_library', tone: 'tone-mix-st' },
+    { title: '追番清单', desc: 'Bangumi 观影进度与评分记录', url: '/anime', icon: 'movie', tone: 'tone-mix-pt' },
+    { title: '动态瞬间', desc: '碎碎念与日常更新', url: '/moments', icon: 'bolt', tone: 'tone-tertiary' },
   ];
 
   function setupSearchModal() {
@@ -157,74 +213,101 @@ import Icon from './Icon.astro';
         unlockPageScroll?: (ownerId: string, delayMs?: number) => void;
       }>).__LUMINA__;
 
+    const setScope = (nextScope: string) => {
+      activeScope = nextScope;
+      scopeButtons.forEach((b) => {
+        const isAct = (b.dataset.scope || 'all') === nextScope;
+        b.classList.toggle('active', isAct);
+        b.setAttribute('aria-selected', isAct ? 'true' : 'false');
+      });
+    };
+
     const renderLoading = (msg = '正在检索内容...') => {
       if (!resultsEl) return;
       resultsEl.innerHTML = `
-        <div class="flex flex-col items-center justify-center gap-3 px-4 py-10 text-center text-sm text-on-surface-variant">
+        <div class="flex flex-col items-center justify-center gap-3 rounded-[20px] bg-surface-container px-4 py-10 text-center text-sm text-on-surface-variant">
           <span class="m3e-loader m3e-loader-md m3e-loader-contained" role="status" aria-label="${escapeHtml(msg)}"></span>
           <span>${escapeHtml(msg)}</span>
         </div>`;
     };
 
+    const renderNoResults = (message: string, actionLabel: string) => {
+      if (!resultsEl) return;
+      resultsEl.innerHTML = `
+        <div class="flex flex-col items-center justify-center gap-3 rounded-[20px] bg-surface-container px-5 py-9 text-center">
+          <span class="m3e-icon-badge tone-neutral h-12 w-12">${svgIcon('search', 22)}</span>
+          <p class="text-sm font-semibold text-on-surface">${escapeHtml(message)}</p>
+          <p class="text-xs text-on-surface-variant">试试更换关键词，或重置范围查看全站内容。</p>
+          <button type="button" data-search-reset class="md3-btn md3-btn-tonal mt-1 h-9 px-4 text-xs">
+            ${escapeHtml(actionLabel)}
+          </button>
+        </div>`;
+    };
+
+    const renderSiteItemRow = (item: SiteIndexItem, compactExcerpt = false) => {
+      const meta = typeBadgeMeta(item.type);
+      return `
+        <a href="${escapeHtml(item.url)}" class="search-result-link m3e-seg-item flex min-h-[64px] items-center gap-3.5 py-3 pl-3.5 pr-4">
+          <span class="m3e-icon-badge ${meta.tone} h-10 w-10">${svgIcon(meta.icon, 18)}</span>
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center gap-2">
+              <span class="truncate text-sm font-bold text-on-surface">${escapeHtml(item.title)}</span>
+              ${item.category ? `<span class="shrink-0 rounded-full bg-secondary-container px-2 py-0.5 text-[10px] font-bold text-on-secondary-container">${escapeHtml(item.category)}</span>` : ''}
+            </div>
+            ${item.excerpt ? `<p class="mt-0.5 ${compactExcerpt ? 'line-clamp-1' : 'line-clamp-2'} text-xs leading-relaxed text-on-surface-variant">${escapeHtml(item.excerpt)}</p>` : ''}
+          </div>
+          ${svgIcon('chevron_right', 18, 'text-on-surface-variant/75')}
+        </a>`;
+    };
+
     const renderSiteItems = (items: SiteIndexItem[], heading?: string) => {
       if (!resultsEl) return;
       if (items.length === 0) {
-        resultsEl.innerHTML = `<div class="px-4 py-10 text-center text-sm text-on-surface-variant">当前分类下暂无匹配记录</div>`;
+        renderNoResults('当前分类下暂无匹配记录', '切换到全部范围');
         return;
       }
       resultsEl.innerHTML = `
-        ${heading ? `<div class="px-3 pb-1.5 pt-1 text-[11px] font-bold tracking-wide text-on-surface-variant">${escapeHtml(heading)}</div>` : ''}
-        ${items
-          .map(
-            (item) => `
-          <a href="${escapeHtml(item.url)}" class="search-result-link block rounded-2xl p-3.5 transition-colors hover:bg-surface-container-highest">
-            <div class="flex items-center justify-between gap-2">
-              <span class="truncate text-sm font-bold text-on-surface">${escapeHtml(item.title)}</span>
-              <span class="shrink-0 rounded-full bg-secondary-container px-2.5 py-0.5 text-[11px] font-semibold text-on-secondary-container">${escapeHtml(item.category)}</span>
-            </div>
-            ${item.excerpt ? `<p class="mt-1 line-clamp-2 text-xs leading-relaxed text-on-surface-variant">${escapeHtml(item.excerpt)}</p>` : ''}
-          </a>`
-          )
-          .join('')}`;
+        ${heading ? `<div class="m3e-section-eyebrow"><span>${escapeHtml(heading)}</span><span class="m3e-count-pill">${items.length}</span></div>` : ''}
+        <div class="m3e-seg-group surface-mid">
+          ${items.map((item) => renderSiteItemRow(item, false)).join('')}
+        </div>`;
     };
 
     const renderEmptyOverview = () => {
       if (!resultsEl) return;
       if (activeScope !== 'all' && siteIndex) {
         const scoped = siteIndex.filter((item) => item.type === activeScope).slice(0, 12);
-        renderSiteItems(scoped, `当前分类 · 共 ${scoped.length} 条`);
+        renderSiteItems(scoped, '当前分类收录');
         return;
       }
+      const recentList = siteIndex ? siteIndex.slice(0, 4) : [];
       const recentHtml =
-        siteIndex && siteIndex.length > 0
+        recentList.length > 0
           ? `
-          <div class="px-3 pb-1.5 pt-1 text-[11px] font-bold tracking-wide text-on-surface-variant">站内精选条目</div>
-          ${siteIndex
-            .slice(0, 5)
-            .map(
-              (item) => `
-            <a href="${escapeHtml(item.url)}" class="search-result-link block rounded-2xl px-3.5 py-2.5 transition-colors hover:bg-surface-container-highest">
-              <div class="flex items-center justify-between gap-2">
-                <span class="truncate text-sm font-bold text-on-surface">${escapeHtml(item.title)}</span>
-                <span class="shrink-0 rounded-full bg-secondary-container px-2.5 py-0.5 text-[11px] font-semibold text-on-secondary-container">${escapeHtml(item.category)}</span>
-              </div>
-              ${item.excerpt ? `<p class="mt-0.5 line-clamp-1 text-xs text-on-surface-variant">${escapeHtml(item.excerpt)}</p>` : ''}
-            </a>`
-            )
-            .join('')}`
+          <div class="m3e-section-eyebrow">
+            <span>站内精选条目</span>
+            <span class="m3e-count-pill">${recentList.length}</span>
+          </div>
+          <div class="m3e-seg-group surface-mid mb-4">
+            ${recentList.map((item) => renderSiteItemRow(item, true)).join('')}
+          </div>`
           : '';
 
       const quickHtml = `
-        <div class="px-3 pb-1.5 pt-3 text-[11px] font-bold tracking-wide text-on-surface-variant">快捷直达</div>
-        <div class="grid gap-1.5 px-1 sm:grid-cols-2">
+        <div class="m3e-section-eyebrow">
+          <span>快捷直达</span>
+          <span class="m3e-count-pill">${QUICK_LINKS.length}</span>
+        </div>
+        <div class="m3e-seg-group surface-mid">
           ${QUICK_LINKS.map(
             (q) => `
-            <a href="${q.url}" class="search-result-link flex items-center justify-between gap-2 rounded-2xl bg-surface-container px-3.5 py-2.5 transition-colors hover:bg-surface-container-highest">
-              <div class="min-w-0">
-                <div class="truncate text-xs font-extrabold text-on-surface">${q.title}</div>
-                <div class="truncate text-[11px] text-on-surface-variant">${q.desc}</div>
+            <a href="${q.url}" class="search-result-link m3e-seg-item flex min-h-[60px] items-center gap-3.5 py-2.5 pl-3.5 pr-4">
+              <span class="m3e-icon-badge ${q.tone} h-9 w-9">${svgIcon(q.icon, 18)}</span>
+              <div class="min-w-0 flex-1">
+                <div class="truncate text-sm font-bold text-on-surface">${q.title}</div>
+                <div class="truncate text-xs text-on-surface-variant">${q.desc}</div>
               </div>
-              <span class="shrink-0 rounded-full bg-primary-container px-2 py-0.5 font-mono text-[10px] font-bold text-on-primary-container">${q.badge}</span>
+              ${svgIcon('chevron_right', 18, 'text-on-surface-variant/75')}
             </a>`
           ).join('')}
         </div>`;
@@ -265,10 +348,13 @@ import Icon from './Icon.astro';
           .slice(0, 14);
 
         if (matched.length === 0) {
-          resultsEl.innerHTML = `<div class="px-4 py-10 text-center text-sm text-on-surface-variant">未找到与「${escapeHtml(q)}」相关的内容</div>`;
+          renderNoResults(
+            `未找到与「${q}」相关的内容`,
+            activeScope !== 'all' ? '重置关键词与范围' : '清空搜索词'
+          );
           return;
         }
-        renderSiteItems(matched, `找到 ${matched.length} 条匹配结果`);
+        renderSiteItems(matched, '匹配结果');
         return;
       }
 
@@ -291,24 +377,33 @@ import Icon from './Icon.astro';
           )
           .slice(0, 10);
         if (fallbackHits.length > 0) {
-          renderSiteItems(fallbackHits, `找到 ${fallbackHits.length} 条站内匹配`);
+          renderSiteItems(fallbackHits, '站内匹配结果');
           return;
         }
-        resultsEl.innerHTML = `<div class="px-4 py-10 text-center text-sm text-on-surface-variant">未找到与「${escapeHtml(q)}」相关的内容</div>`;
+        renderNoResults(`未找到与「${q}」相关的内容`, '清空搜索词');
         return;
       }
 
       resultsEl.innerHTML = `
-        <div class="px-3 pb-1.5 pt-1 text-[11px] font-bold tracking-wide text-on-surface-variant">全文检索结果 · ${items.length} 条</div>
-        ${items
-          .map(
-            (item: any) => `
-          <a href="${escapeHtml(item.url)}" class="search-result-link block rounded-2xl p-3.5 transition-colors hover:bg-surface-container-highest">
-            <div class="text-sm font-bold text-on-surface">${escapeHtml(item.meta?.title || item.url)}</div>
-            <div class="mt-1 line-clamp-2 text-xs leading-relaxed text-on-surface-variant">${item.excerpt}</div>
-          </a>`
-          )
-          .join('')}`;
+        <div class="m3e-section-eyebrow">
+          <span>全文检索结果</span>
+          <span class="m3e-count-pill">${items.length}</span>
+        </div>
+        <div class="m3e-seg-group surface-mid">
+          ${items
+            .map(
+              (item: any) => `
+            <a href="${escapeHtml(item.url)}" class="search-result-link m3e-seg-item flex min-h-[68px] items-center gap-3.5 py-3 pl-3.5 pr-4">
+              <span class="m3e-icon-badge tone-primary h-10 w-10">${svgIcon('article', 18)}</span>
+              <div class="min-w-0 flex-1">
+                <div class="truncate text-sm font-bold text-on-surface">${escapeHtml(item.meta?.title || item.url)}</div>
+                <div class="mt-0.5 line-clamp-2 text-xs leading-relaxed text-on-surface-variant">${item.excerpt}</div>
+              </div>
+              ${svgIcon('chevron_right', 18, 'text-on-surface-variant/75')}
+            </a>`
+            )
+            .join('')}
+        </div>`;
     };
 
     const openModal = async () => {
@@ -331,12 +426,7 @@ import Icon from './Icon.astro';
       btn.addEventListener(
         'click',
         () => {
-          activeScope = btn.dataset.scope || 'all';
-          scopeButtons.forEach((b) => {
-            const isAct = b === btn;
-            b.classList.toggle('active', isAct);
-            b.setAttribute('aria-selected', isAct ? 'true' : 'false');
-          });
+          setScope(btn.dataset.scope || 'all');
           void runQuery();
         },
         { signal }
@@ -357,7 +447,17 @@ import Icon from './Icon.astro';
     resultsEl?.addEventListener(
       'click',
       (e) => {
-        if ((e.target as HTMLElement | null)?.closest('.search-result-link')) {
+        const target = e.target as HTMLElement | null;
+        if (target?.closest('[data-search-reset]')) {
+          if (input) {
+            input.value = '';
+            input.focus();
+          }
+          setScope('all');
+          void runQuery();
+          return;
+        }
+        if (target?.closest('.search-result-link')) {
           closeModal();
         }
       },

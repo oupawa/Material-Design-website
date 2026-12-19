@@ -8,26 +8,36 @@ interface Props {
 
 const { posts } = Astro.props;
 const recent = posts.slice(0, 4);
+const tones = ['tone-primary', 'tone-tertiary', 'tone-secondary', 'tone-mix-pt'];
 ---
 
-<section class="md3-card-outlined p-5">
-  <div class="mb-3 flex items-center gap-2 text-sm font-bold text-on-surface">
-    <Icon name="article" size={18} class="text-primary" />
-    <span data-i18n="widget.recent">近期发布</span>
+<section>
+  <div class="m3e-section-eyebrow">
+    <span class="inline-flex items-center gap-1.5">
+      <Icon name="article" size={16} class="text-primary" />
+      <span data-i18n="widget.recent">近期发布</span>
+    </span>
+    <span class="m3e-count-pill">{recent.length}</span>
   </div>
-  <div class="space-y-2.5">
-    {recent.map((post) => (
+
+  <div class="m3e-seg-group">
+    {recent.map((post, idx) => (
       <a
         href={`/posts/${post.slug}`}
-        class="group block rounded-2xl p-2 -mx-2 transition-colors hover:bg-surface-container"
+        class="m3e-seg-item md3-ripple group flex min-h-[62px] items-center gap-3 py-2.5 pl-3.5 pr-4"
       >
-        <div class="line-clamp-2 text-xs font-semibold leading-snug text-on-surface group-hover:text-primary">
-          {post.entry.data.title}
-        </div>
-        <div class="mt-1 flex items-center gap-2 text-[11px] text-on-surface-variant">
-          <span>{formatDate(post.entry.data.pubDate)}</span>
-          <span>·</span>
-          <span>{post.entry.data.category}</span>
+        <span class:list={['m3e-icon-badge h-8 w-8', tones[idx % tones.length]]}>
+          <Icon name={post.entry.data.encrypted ? 'lock' : 'article'} size={15} />
+        </span>
+        <div class="min-w-0 flex-1">
+          <div class="line-clamp-2 text-xs font-bold leading-snug text-on-surface transition-colors group-hover:text-primary">
+            {post.entry.data.title}
+          </div>
+          <div class="mt-0.5 flex items-center gap-1.5 text-[11px] text-on-surface-variant">
+            <span class="m3e-tabular font-mono">{formatDate(post.entry.data.pubDate, 'short')}</span>
+            <span>·</span>
+            <span class="truncate">{post.entry.data.category}</span>
+          </div>
         </div>
       </a>
     ))}

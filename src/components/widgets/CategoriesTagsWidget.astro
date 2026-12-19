@@ -7,21 +7,30 @@ interface Props {
 }
 
 const { categories, tags } = Astro.props;
+const catTones = ['tone-primary', 'tone-tertiary', 'tone-secondary', 'tone-mix-pt'];
 ---
 
-<section class="md3-card-elevated p-5">
-  <div class="mb-3 flex items-center gap-2 text-sm font-bold text-on-surface">
-    <Icon name="category" size={18} class="text-primary" />
-    <span data-i18n="widget.categories">文章分类</span>
+<section>
+  <div class="m3e-section-eyebrow">
+    <span class="inline-flex items-center gap-1.5">
+      <Icon name="category" size={16} class="text-primary" />
+      <span data-i18n="widget.categories">文章分类</span>
+    </span>
+    <span class="m3e-count-pill">{categories.length}</span>
   </div>
-  <div class="space-y-1">
-    {categories.map((cat) => (
+  <div class="m3e-seg-group">
+    {categories.map((cat, idx) => (
       <a
         href={`/archive?category=${encodeURIComponent(cat.name)}`}
-        class="group flex items-center justify-between rounded-xl px-3 py-2 text-sm font-medium text-on-surface-variant transition-colors hover:bg-secondary-container hover:text-on-secondary-container"
+        class="m3e-seg-item md3-ripple group flex min-h-[52px] items-center justify-between gap-2.5 py-2.5 pl-3.5 pr-4 text-sm font-bold text-on-surface"
       >
-        <span>{cat.name}</span>
-        <span class="rounded-full bg-surface-container-highest px-2 py-0.5 font-mono text-xs font-semibold text-on-surface-variant group-hover:bg-on-secondary-container/12 group-hover:text-on-secondary-container">
+        <span class="flex min-w-0 items-center gap-2.5">
+          <span class:list={['m3e-icon-badge h-7 w-7', catTones[idx % catTones.length]]}>
+            <Icon name="category" size={14} />
+          </span>
+          <span class="truncate transition-colors group-hover:text-primary">{cat.name}</span>
+        </span>
+        <span class="m3e-count-pill shrink-0">
           {cat.count}
         </span>
       </a>
@@ -29,20 +38,25 @@ const { categories, tags } = Astro.props;
   </div>
 </section>
 
-<section class="md3-card-filled p-5">
-  <div class="mb-3 flex items-center gap-2 text-sm font-bold text-on-surface">
-    <Icon name="label" size={18} class="text-tertiary" />
-    <span data-i18n="widget.tags">热门标签</span>
+<section>
+  <div class="m3e-section-eyebrow">
+    <span class="inline-flex items-center gap-1.5">
+      <Icon name="label" size={16} class="text-tertiary" />
+      <span data-i18n="widget.tags">热门标签</span>
+    </span>
+    <span class="m3e-count-pill">{tags.length}</span>
   </div>
-  <div class="flex flex-wrap gap-1.5">
-    {tags.map((tag) => (
-      <a
-        href={`/archive?tag=${encodeURIComponent(tag.name)}`}
-        class="md3-chip h-7 rounded-lg px-2.5 text-xs"
-      >
-        <span># {tag.name}</span>
-        <span class="opacity-65">{tag.count}</span>
-      </a>
-    ))}
+  <div class="md3-card-filled p-4">
+    <div class="flex flex-wrap gap-1.5">
+      {tags.map((tag) => (
+        <a
+          href={`/archive?tag=${encodeURIComponent(tag.name)}`}
+          class="md3-chip h-7 rounded-full px-2.5 text-xs"
+        >
+          <span># {tag.name}</span>
+          <span class="opacity-65">{tag.count}</span>
+        </a>
+      ))}
+    </div>
   </div>
 </section>
