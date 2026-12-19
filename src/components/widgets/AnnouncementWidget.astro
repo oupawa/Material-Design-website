@@ -6,12 +6,12 @@ import { announcementConfig } from '../../config';
 {announcementConfig.enabled && (
   <section
     id="sidebar-announcement"
-    class="rounded-[22px] border border-primary/20 bg-surface-container-high p-4 text-on-surface shadow-xs sm:rounded-[28px] sm:p-5"
+    class="md3-card-filled p-4 text-on-surface ring-1 ring-primary/20 sm:p-5"
   >
     <div class="mb-2.5 flex items-center justify-between gap-2">
       <div class="flex items-center gap-2.5">
-        <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-primary-container text-on-primary-container">
-          <Icon name="campaign" size={17} />
+        <span class="m3e-icon-badge tone-primary h-8 w-8">
+          <Icon name="campaign" size={16} />
         </span>
         <h3 class="text-sm font-extrabold text-on-surface" data-i18n="widget.announcement">{announcementConfig.title}</h3>
       </div>
@@ -30,7 +30,7 @@ import { announcementConfig } from '../../config';
     {announcementConfig.link && (
       <a
         href={announcementConfig.link.href}
-        class="mt-3 inline-flex items-center gap-1 rounded-[16px] bg-primary-container px-3.5 py-1.5 text-xs font-bold text-on-primary-container transition-colors hover:bg-primary hover:text-on-primary"
+        class="mt-3 inline-flex items-center gap-1 rounded-full bg-primary-container px-3.5 py-1.5 text-xs font-bold text-on-primary-container transition-colors hover:bg-primary hover:text-on-primary"
       >
         <span>{announcementConfig.link.text}</span>
         <Icon name="chevron_right" size={15} />
@@ -48,10 +48,13 @@ import { announcementConfig } from '../../config';
       card.classList.add('hidden');
       return;
     }
-    btn?.addEventListener('click', () => {
-      card.classList.add('hidden');
-      sessionStorage.setItem('lumina_announcement_dismissed', '1');
-    });
+    if (btn && btn.dataset.bound !== 'true') {
+      btn.dataset.bound = 'true';
+      btn.addEventListener('click', () => {
+        card.classList.add('hidden');
+        sessionStorage.setItem('lumina_announcement_dismissed', '1');
+      });
+    }
   }
   document.addEventListener('astro:page-load', setupAnnouncement);
 </script>

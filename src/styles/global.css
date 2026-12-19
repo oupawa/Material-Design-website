@@ -369,7 +369,7 @@ h1, h2, h3, .m3e-display {
     position: relative;
     overflow: hidden;
     isolation: isolate;
-    background-color: var(--md-sys-color-surface-container-low);
+    background-color: var(--md-sys-color-surface-container);
     color: var(--md-sys-color-on-surface);
     border-radius: 4px;
     transition:
@@ -378,32 +378,33 @@ h1, h2, h3, .m3e-display {
       border-radius 220ms var(--md-sys-motion-shape);
   }
   .m3e-seg-group.surface-mid > .m3e-seg-item {
-    background-color: var(--md-sys-color-surface-container);
+    background-color: var(--md-sys-color-surface-container-high);
   }
 
-  /* Outer rounded caps (wrapped in :where so :active / selected states override cleanly) */
-  :where(.m3e-seg-group > .m3e-seg-item:first-child),
-  :where(.m3e-seg-group > .m3e-seg-item:nth-child(1 of :not(.hidden))),
-  :where(.m3e-seg-group > .m3e-seg-item[data-seg-first="true"]) {
+  /* Outer rounded caps: specificity (0,1,0) matches base .m3e-seg-item (declared after, so 20px wins),
+     while :active (0,2,1+) and selected (0,3,0) still override cleanly without specificity conflicts */
+  :where(.m3e-seg-group) > .m3e-seg-item:where(:first-child),
+  :where(.m3e-seg-group) > .m3e-seg-item:where(:nth-child(1 of :not(.hidden))),
+  :where(.m3e-seg-group) > .m3e-seg-item:where([data-seg-first="true"]) {
     border-top-left-radius: 20px;
     border-top-right-radius: 20px;
   }
-  :where(.m3e-seg-group > .m3e-seg-item:last-child),
-  :where(.m3e-seg-group > .m3e-seg-item:nth-last-child(1 of :not(.hidden))),
-  :where(.m3e-seg-group > .m3e-seg-item[data-seg-last="true"]) {
+  :where(.m3e-seg-group) > .m3e-seg-item:where(:last-child),
+  :where(.m3e-seg-group) > .m3e-seg-item:where(:nth-last-child(1 of :not(.hidden))),
+  :where(.m3e-seg-group) > .m3e-seg-item:where([data-seg-last="true"]) {
     border-bottom-left-radius: 20px;
     border-bottom-right-radius: 20px;
   }
   @media (max-width: 639px) {
-    :where(.m3e-seg-group > .m3e-seg-item:first-child),
-    :where(.m3e-seg-group > .m3e-seg-item:nth-child(1 of :not(.hidden))),
-    :where(.m3e-seg-group > .m3e-seg-item[data-seg-first="true"]) {
+    :where(.m3e-seg-group) > .m3e-seg-item:where(:first-child),
+    :where(.m3e-seg-group) > .m3e-seg-item:where(:nth-child(1 of :not(.hidden))),
+    :where(.m3e-seg-group) > .m3e-seg-item:where([data-seg-first="true"]) {
       border-top-left-radius: 18px;
       border-top-right-radius: 18px;
     }
-    :where(.m3e-seg-group > .m3e-seg-item:last-child),
-    :where(.m3e-seg-group > .m3e-seg-item:nth-last-child(1 of :not(.hidden))),
-    :where(.m3e-seg-group > .m3e-seg-item[data-seg-last="true"]) {
+    :where(.m3e-seg-group) > .m3e-seg-item:where(:last-child),
+    :where(.m3e-seg-group) > .m3e-seg-item:where(:nth-last-child(1 of :not(.hidden))),
+    :where(.m3e-seg-group) > .m3e-seg-item:where([data-seg-last="true"]) {
       border-bottom-left-radius: 18px;
       border-bottom-right-radius: 18px;
     }
@@ -417,20 +418,20 @@ h1, h2, h3, .m3e-display {
   }
   :is(a, button).m3e-seg-item:hover,
   .m3e-seg-item.interactive:hover {
-    background-color: color-mix(in srgb, var(--md-sys-color-on-surface) 8%, var(--md-sys-color-surface-container-low));
+    background-color: color-mix(in srgb, var(--md-sys-color-on-surface) 8%, var(--md-sys-color-surface-container));
   }
   .m3e-seg-group.surface-mid > :is(a, button).m3e-seg-item:hover,
   .m3e-seg-group.surface-mid > .m3e-seg-item.interactive:hover {
-    background-color: color-mix(in srgb, var(--md-sys-color-on-surface) 8%, var(--md-sys-color-surface-container));
+    background-color: color-mix(in srgb, var(--md-sys-color-on-surface) 8%, var(--md-sys-color-surface-container-high));
   }
   :is(a, button).m3e-seg-item:active,
   .m3e-seg-item.interactive:active {
-    background-color: color-mix(in srgb, var(--md-sys-color-on-surface) 10%, var(--md-sys-color-surface-container-low));
+    background-color: color-mix(in srgb, var(--md-sys-color-on-surface) 10%, var(--md-sys-color-surface-container));
     border-radius: 14px;
   }
   .m3e-seg-group.surface-mid > :is(a, button).m3e-seg-item:active,
   .m3e-seg-group.surface-mid > .m3e-seg-item.interactive:active {
-    background-color: color-mix(in srgb, var(--md-sys-color-on-surface) 10%, var(--md-sys-color-surface-container));
+    background-color: color-mix(in srgb, var(--md-sys-color-on-surface) 10%, var(--md-sys-color-surface-container-high));
     border-radius: 14px;
   }
 
@@ -1096,7 +1097,7 @@ html[data-wallpaper="translucent"] .md3-card-elevated,
 html[data-wallpaper="translucent"] .md3-card-filled,
 html[data-wallpaper="translucent"] .md3-card-outlined,
 html[data-wallpaper="translucent"] .m3e-seg-group:not(.surface-mid) > .m3e-seg-item:not([aria-current="page"]):not([aria-selected="true"]):not(.is-selected) {
-  background-color: color-mix(in srgb, var(--md-sys-color-surface-container-low) 78%, transparent);
+  background-color: color-mix(in srgb, var(--md-sys-color-surface-container) 78%, transparent);
   backdrop-filter: blur(22px) saturate(1.25);
   -webkit-backdrop-filter: blur(22px) saturate(1.25);
 }

@@ -17,7 +17,7 @@ const tags = getTagsMap(posts);
 <aside class="sidebar-left-col space-y-4 lg:space-y-5">
   <ProfileWidget postCount={posts.length} categoryCount={categories.length} tagCount={tags.length} />
   <AnnouncementWidget />
-  <div class="hidden lg:block">
+  <div class="hidden space-y-5 lg:block">
     <CategoriesTagsWidget categories={categories} tags={tags} />
   </div>
 </aside>

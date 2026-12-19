@@ -21,7 +21,7 @@ This repository powers **Sonetto_Library (`Tranquil Repose`)** at `https://sonet
 
 ### Segmented Lists & Expressive Badges
 - Use `.m3e-seg-group` + `.m3e-seg-item` (`20px` outer / `18px` compact outer, `4px` inner, `2.5px` gap, `16px` leading / `24px` trailing padding) with `.m3e-section-eyebrow` canvas headings, `.m3e-count-pill` trailing counters, and `.m3e-icon-badge` Monet circular icon badges for grouped lists (Archive, Friends, About, Sponsor, Dropdowns, Settings Disclosures, Sidebars, Post Bottom Navigation).
-- Keep outer-cap border-radius selectors wrapped in `:where(...)` so `:active` (`14px`) and selected (`16px`) morph states override cleanly without specificity conflicts.
+- Keep outer-cap border-radius selectors at `(0,1,0)` via `:where(.m3e-seg-group) > .m3e-seg-item:where(...)` (never wrap `.m3e-seg-item` itself inside `:where`, which would drop specificity to `(0,0,0)` below base `4px`) so outer `20px` caps win over `4px` while `:active` (`14px`) and selected (`16px`) morph states still override cleanly.
 
 ### Motion, Controls & Sliders
 - **Zero exaggerated button bounce**: Keep button/chip/tab/nav gliding indicators on zero-overshoot `var(--md-sys-motion-emphasized)` (`cubic-bezier(0.2, 0, 0, 1)`) and `var(--md-sys-motion-shape)`; do not add neighbor press shoving.
