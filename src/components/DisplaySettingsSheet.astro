@@ -1454,7 +1454,13 @@ import { wallpaperConfig } from '../config';
         if (isLocked) {
           bgStatusHint.textContent = '已锁定当前背景图，刷新页面不会更换';
         } else if (isR1999) {
-          bgStatusHint.textContent = `当前：Reverse 1999 官方壁纸（${isMob ? '移动端竖屏' : 'PC 横屏'} · 每次打开随机）`;
+          const stats = api.getR1999PoolStats?.();
+          const orientCount = isMob ? stats?.portraitCount || 0 : stats?.landscapeCount || 0;
+          if (stats?.synced && orientCount > 0) {
+            bgStatusHint.textContent = `当前：Reverse 1999 全量图库（${isMob ? '竖屏' : '横屏'} ${orientCount} 张 · 共 ${stats.total} 张不重复轮播）`;
+          } else {
+            bgStatusHint.textContent = `当前：Reverse 1999 官方壁纸（${isMob ? '移动端竖屏' : 'PC 横屏'} · 正在同步全量图库）`;
+          }
         } else if (isRandom) {
           const activeSource = api.getActiveRandomWallpaperApi?.(prefs.wallpaperRandomSource);
           bgStatusHint.textContent = `当前：外部 API · ${activeSource?.name || '随机壁纸'}（${isMob ? '移动端' : 'PC 端'}）`;
@@ -1553,6 +1559,7 @@ import { wallpaperConfig } from '../config';
     window.addEventListener('lumina:close-overlays', closeSheet, { signal });
     window.addEventListener('lumina:prefs-changed', syncUI, { signal });
     window.addEventListener('lumina:wallpaper-resolved', syncUI, { signal });
+    window.addEventListener('lumina:r1999-pool-synced', syncUI, { signal });
     window.addEventListener('lumina:focal-updated', syncUI, { signal });
 
     document.addEventListener(

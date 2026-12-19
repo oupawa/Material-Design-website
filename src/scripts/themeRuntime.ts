@@ -130,56 +130,192 @@ interface RandomBgWindow {
   __SONETTO_RANDOM_SOURCE__?: string;
   __SONETTO_R1999_BG__?: string;
   __SONETTO_R1999_DEVICE__?: 'pc' | 'mobile';
+  __SONETTO_R1999_FROM_SEED__?: boolean;
   __SONETTO_ACTIVE_BG__?: string;
 }
 
-interface R1999WallpaperEntry {
-  url: string;
-  orientation: 'landscape' | 'portrait';
+const R1999_POOL_CACHE_KEY = 'sonetto_r1999_pool_v1';
+const R1999_SEEN_KEY = 'sonetto_r1999_seen_v1';
+const R1999_POOL_TTL_MS = 6 * 60 * 60 * 1000;
+
+interface R1999CatalogPool {
+  landscape: string[];
+  portrait: string[];
+  total: number;
+  syncedAt: number;
+  isLive: boolean;
 }
 
-let liveR1999Pool: R1999WallpaperEntry[] | null = null;
-let liveR1999FetchInFlight: Promise<R1999WallpaperEntry[]> | null = null;
+let liveR1999Pool: R1999CatalogPool | null = null;
+let liveR1999FetchInFlight: Promise<R1999CatalogPool> | null = null;
 
-function getSeedR1999Pool(): R1999WallpaperEntry[] {
-  return galleryConfig.reverse1999.fallbackWallpapers.map((item) => ({
-    url: item.url,
-    orientation: item.orientation,
-  }));
+function sanitizeR1999Urls(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const url = item.trim();
+    if (!/^https?:\/\//i.test(url) || seen.has(url)) continue;
+    seen.add(url);
+    out.push(url);
+  }
+  return out;
 }
 
-async function loadLiveR1999Pool(): Promise<R1999WallpaperEntry[]> {
-  if (liveR1999Pool && liveR1999Pool.length > 0) return liveR1999Pool;
+function getSeedR1999Pool(): R1999CatalogPool {
+  const landscape = galleryConfig.reverse1999.fallbackWallpapers
+    .filter((item) => item.orientation === 'landscape')
+    .map((item) => item.url);
+  const portrait = galleryConfig.reverse1999.fallbackWallpapers
+    .filter((item) => item.orientation === 'portrait')
+    .map((item) => item.url);
+  return {
+    landscape,
+    portrait,
+    total: landscape.length + portrait.length,
+    syncedAt: 0,
+    isLive: false,
+  };
+}
+
+function readCachedR1999Pool(): R1999CatalogPool | null {
+  try {
+    const raw = localStorage.getItem(R1999_POOL_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as {
+      landscape?: unknown;
+      portrait?: unknown;
+      syncedAt?: unknown;
+    };
+    const landscape = sanitizeR1999Urls(parsed?.landscape);
+    const portrait = sanitizeR1999Urls(parsed?.portrait);
+    const total = landscape.length + portrait.length;
+    if (total === 0) return null;
+    return {
+      landscape,
+      portrait,
+      total,
+      syncedAt: typeof parsed?.syncedAt === 'number' ? parsed.syncedAt : 0,
+      isLive: true,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function saveCachedR1999Pool(pool: R1999CatalogPool): void {
+  try {
+    localStorage.setItem(
+      R1999_POOL_CACHE_KEY,
+      JSON.stringify({
+        landscape: pool.landscape,
+        portrait: pool.portrait,
+        total: pool.total,
+        syncedAt: pool.syncedAt,
+      })
+    );
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function getBestAvailableR1999Pool(): R1999CatalogPool {
+  if (liveR1999Pool && liveR1999Pool.total > 0) return liveR1999Pool;
+  const cached = readCachedR1999Pool();
+  if (cached) {
+    liveR1999Pool = cached;
+    return cached;
+  }
+  return getSeedR1999Pool();
+}
+
+export function getR1999PoolStats(): {
+  total: number;
+  landscapeCount: number;
+  portraitCount: number;
+  synced: boolean;
+} {
+  const pool = getBestAvailableR1999Pool();
+  return {
+    total: pool.total,
+    landscapeCount: pool.landscape.length,
+    portraitCount: pool.portrait.length,
+    synced: pool.isLive && pool.total > galleryConfig.reverse1999.fallbackWallpapers.length,
+  };
+}
+
+async function loadLiveR1999Pool(forceRefresh = false): Promise<R1999CatalogPool> {
+  const now = Date.now();
+  const cached = liveR1999Pool || readCachedR1999Pool();
+  if (
+    !forceRefresh &&
+    cached &&
+    cached.isLive &&
+    cached.total > galleryConfig.reverse1999.fallbackWallpapers.length &&
+    now - cached.syncedAt < R1999_POOL_TTL_MS
+  ) {
+    liveR1999Pool = cached;
+    return cached;
+  }
   if (liveR1999FetchInFlight) return liveR1999FetchInFlight;
 
   liveR1999FetchInFlight = (async () => {
     try {
-      const res = await fetch('/api/reverse1999-wallpapers?page=1&pageSize=30', {
+      const endpoint = forceRefresh
+        ? '/api/reverse1999-wallpapers?mode=pool&refresh=1'
+        : '/api/reverse1999-wallpapers?mode=pool';
+      const res = await fetch(endpoint, {
         headers: { Accept: 'application/json' },
-        signal: AbortSignal.timeout(7000),
+        signal: AbortSignal.timeout(12000),
       });
       if (res.ok && (res.headers.get('content-type') || '').includes('application/json')) {
         const data = (await res.json()) as {
           ok?: boolean;
+          landscape?: unknown;
+          portrait?: unknown;
           items?: Array<{ url?: string; orientation?: 'landscape' | 'portrait' }>;
         };
-        const valid = (data.items || [])
-          .filter((item): item is R1999WallpaperEntry =>
-            Boolean(item && typeof item.url === 'string' && /^https?:\/\//i.test(item.url))
-          )
-          .map((item) => ({
-            url: item.url,
-            orientation: item.orientation === 'portrait' ? ('portrait' as const) : ('landscape' as const),
-          }));
-        if (valid.length > 0) {
-          liveR1999Pool = valid;
-          return valid;
+        let landscape = sanitizeR1999Urls(data.landscape);
+        let portrait = sanitizeR1999Urls(data.portrait);
+
+        // Graceful backward-compatible parse if an older edge cache responds with `items`
+        if (landscape.length === 0 && portrait.length === 0 && Array.isArray(data.items)) {
+          landscape = sanitizeR1999Urls(
+            data.items.filter((it) => it?.orientation !== 'portrait').map((it) => it?.url)
+          );
+          portrait = sanitizeR1999Urls(
+            data.items.filter((it) => it?.orientation === 'portrait').map((it) => it?.url)
+          );
+        }
+
+        const total = landscape.length + portrait.length;
+        if (total > 0) {
+          const freshPool: R1999CatalogPool = {
+            landscape,
+            portrait,
+            total,
+            syncedAt: Date.now(),
+            isLive: true,
+          };
+          liveR1999Pool = freshPool;
+          saveCachedR1999Pool(freshPool);
+          window.dispatchEvent(
+            new CustomEvent('lumina:r1999-pool-synced', {
+              detail: {
+                total: freshPool.total,
+                landscapeCount: freshPool.landscape.length,
+                portraitCount: freshPool.portrait.length,
+              },
+            })
+          );
+          return freshPool;
         }
       }
     } catch {
-      // Fall back to curated SSR verified official Reverse: 1999 pool
+      // Fall back to stale localStorage cache or SSR verified official Reverse: 1999 pool
     }
-    return getSeedR1999Pool();
+    return cached || getSeedR1999Pool();
   })();
 
   try {
@@ -189,13 +325,44 @@ async function loadLiveR1999Pool(): Promise<R1999WallpaperEntry[]> {
   }
 }
 
-function pickFromR1999Entries(entries: R1999WallpaperEntry[], device: 'pc' | 'mobile', excludeUrl?: string): string {
-  const targetOrient = device === 'mobile' ? 'portrait' : 'landscape';
-  const oriented = entries.filter((item) => item.orientation === targetOrient);
-  const pool = oriented.length > 0 ? oriented : entries;
-  if (pool.length === 0) return wallpaperConfig.fullscreenImage;
-  const filtered = excludeUrl && pool.length > 1 ? pool.filter((item) => item.url !== excludeUrl) : pool;
-  const chosen = filtered[Math.floor(Math.random() * filtered.length)]?.url || pool[0].url;
+function pickFromR1999Pool(pool: R1999CatalogPool, device: 'pc' | 'mobile', excludeUrl?: string): string {
+  const preferred = device === 'mobile' ? pool.portrait : pool.landscape;
+  const list = preferred.length > 0 ? preferred : device === 'mobile' ? pool.landscape : pool.portrait;
+  if (list.length === 0) return wallpaperConfig.fullscreenImage;
+
+  let seenObj: { pc: string[]; mobile: string[] } = { pc: [], mobile: [] };
+  try {
+    const raw = localStorage.getItem(R1999_SEEN_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as { pc?: unknown; mobile?: unknown };
+      if (Array.isArray(parsed?.pc)) seenObj.pc = parsed.pc.filter((u): u is string => typeof u === 'string');
+      if (Array.isArray(parsed?.mobile)) seenObj.mobile = parsed.mobile.filter((u): u is string => typeof u === 'string');
+    }
+  } catch {}
+
+  let seenList = seenObj[device];
+  const seenSet = new Set(seenList);
+  let candidates = list.filter((u) => u !== excludeUrl && !seenSet.has(u));
+
+  // Once the user has cycled through every official Reverse: 1999 wallpaper for this orientation,
+  // start a fresh non-repeating shuffle round across the full catalog.
+  if (candidates.length === 0) {
+    seenList = [];
+    candidates = excludeUrl && list.length > 1 ? list.filter((u) => u !== excludeUrl) : list;
+  }
+
+  const chosen = candidates[Math.floor(Math.random() * candidates.length)] || list[0];
+  try {
+    seenList.push(chosen);
+    const maxKeep = Math.max(1, list.length - 1);
+    if (seenList.length > maxKeep) {
+      seenList = seenList.slice(seenList.length - maxKeep);
+    }
+    seenObj[device] = seenList;
+    localStorage.setItem(R1999_SEEN_KEY, JSON.stringify(seenObj));
+    sessionStorage.setItem('sonetto_last_r1999_bg', chosen);
+  } catch {}
+
   return chosen;
 }
 
@@ -211,14 +378,12 @@ export function getOrPickReverse1999Wallpaper(forceNew = false): string {
       prev = sessionStorage.getItem('sonetto_last_r1999_bg') || '';
     } catch {}
   }
-  const pool = liveR1999Pool && liveR1999Pool.length > 0 ? liveR1999Pool : getSeedR1999Pool();
-  const chosen = pickFromR1999Entries(pool, device, prev);
+  const pool = getBestAvailableR1999Pool();
+  const chosen = pickFromR1999Pool(pool, device, prev);
   win.__SONETTO_R1999_BG__ = chosen;
   win.__SONETTO_R1999_DEVICE__ = device;
+  win.__SONETTO_R1999_FROM_SEED__ = !pool.isLive;
   win.__SONETTO_ACTIVE_BG__ = chosen;
-  try {
-    sessionStorage.setItem('sonetto_last_r1999_bg', chosen);
-  } catch {}
   return chosen;
 }
 
@@ -752,8 +917,31 @@ export function applyPrefs(prefs: UserPrefs, persist = true, options?: { silent?
 
   if (prefs.wallpaperImage === '__reverse1999__' || !prefs.wallpaperImage) {
     setRenderedWallpaperElements(getOrPickReverse1999Wallpaper(false), prefs);
-    // Warm up full live Reverse: 1999 catalog in the background for rerolls without flashing current image
-    void loadLiveR1999Pool();
+    // Sync full official Reverse: 1999 catalog (all landscape & portrait wallpapers) into localStorage.
+    // On a first-ever visit that painted from the 15-item SSR seed, seamlessly upgrade once the full pool arrives.
+    void loadLiveR1999Pool(false).then((pool) => {
+      const win = getRandomBgWindow();
+      const latest = loadPrefs();
+      if (
+        win.__SONETTO_R1999_FROM_SEED__ &&
+        pool.isLive &&
+        pool.total > galleryConfig.reverse1999.fallbackWallpapers.length &&
+        !latest.wallpaperLocked &&
+        (latest.wallpaperImage === '__reverse1999__' || !latest.wallpaperImage)
+      ) {
+        const device: 'pc' | 'mobile' = isMobileViewport() ? 'mobile' : 'pc';
+        const upgradedUrl = pickFromR1999Pool(pool, device, win.__SONETTO_R1999_BG__);
+        win.__SONETTO_R1999_BG__ = upgradedUrl;
+        win.__SONETTO_R1999_DEVICE__ = device;
+        win.__SONETTO_R1999_FROM_SEED__ = false;
+        win.__SONETTO_ACTIVE_BG__ = upgradedUrl;
+        setRenderedWallpaperElements(upgradedUrl, latest);
+        if (latest.profileBgImage === '__wallpaper__') {
+          setRenderedProfileBgElements(upgradedUrl, latest.profileBgPosY ?? 50);
+        }
+        window.dispatchEvent(new CustomEvent('lumina:wallpaper-resolved', { detail: { url: upgradedUrl } }));
+      }
+    });
   } else if (prefs.wallpaperImage === '__random__') {
     const win = getRandomBgWindow();
     const device: 'pc' | 'mobile' = isMobileViewport() ? 'mobile' : 'pc';
@@ -921,14 +1109,12 @@ export async function enableReverse1999Wallpaper(forceReroll = false): Promise<U
 
   let chosenUrl: string;
   if (forceReroll) {
-    const pool = await loadLiveR1999Pool();
-    chosenUrl = pickFromR1999Entries(pool, device, prevUrl);
+    const pool = await loadLiveR1999Pool(false);
+    chosenUrl = pickFromR1999Pool(pool, device, prevUrl);
     win.__SONETTO_R1999_BG__ = chosenUrl;
     win.__SONETTO_R1999_DEVICE__ = device;
+    win.__SONETTO_R1999_FROM_SEED__ = !pool.isLive;
     win.__SONETTO_ACTIVE_BG__ = chosenUrl;
-    try {
-      sessionStorage.setItem('sonetto_last_r1999_bg', chosenUrl);
-    } catch {}
   } else {
     chosenUrl = getOrPickReverse1999Wallpaper(false);
   }
@@ -1391,6 +1577,7 @@ export function initLuminaRuntime(): void {
       setCustomProfileBgDataUrl,
       clearCustomProfileBg,
       enableReverse1999Wallpaper,
+      getR1999PoolStats,
       enableRandomWallpaper,
       selectRandomWallpaperApi,
       toggleLockCurrentWallpaper,

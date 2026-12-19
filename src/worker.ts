@@ -83,6 +83,7 @@ interface SponsorsPayload {
 const AFDIAN_QUERY_SPONSOR_URL = 'https://afdian.com/api/open/query-sponsor';
 const REVERSE1999_WALLPAPER_API = 'https://re.bluepoch.com/activity/official/websites/picture/query';
 const REVERSE1999_CACHE_TTL_SEC = 600;
+const REVERSE1999_POOL_CACHE_TTL_SEC = 1800;
 const BUILTIN_RANDOM_WALLPAPER_APIS: Record<string, { pc: string; mobile: string }> = {
   alcy: {
     pc: 'https://t.alcy.cc/pc',
@@ -1982,6 +1983,16 @@ interface Reverse1999WallpapersPayload {
   items: Reverse1999WallpaperItem[];
 }
 
+export interface Reverse1999WallpaperPoolPayload {
+  ok: boolean;
+  source: 'bluepoch';
+  mode: 'pool';
+  total: number;
+  landscape: string[];
+  portrait: string[];
+  syncedAt: string;
+}
+
 export function parseReverse1999WallpaperRecord(rec: Record<string, unknown>): Reverse1999WallpaperItem | null {
   const url = toHttpsUrl(rec.pictureUrl);
   if (!url || !/^https:\/\//i.test(url)) return null;
@@ -2001,9 +2012,9 @@ export function parseReverse1999WallpaperRecord(rec: Record<string, unknown>): R
   // Bluepoch CMS filenames accurately indicate 横版 (landscape) vs 竖版 (portrait),
   // while `title` often lists dimensions in swapped order (e.g. "横版-1125x2436" is 2436x1125 landscape).
   let orientation: 'landscape' | 'portrait';
-  if (/横版|横屏/.test(decodedUrl)) {
+  if (/横版|横屏/.test(decodedUrl) || /横版|横屏/.test(rawTitle)) {
     orientation = 'landscape';
-  } else if (/竖版|竖屏/.test(decodedUrl)) {
+  } else if (/竖版|竖屏/.test(decodedUrl) || /竖版|竖屏/.test(rawTitle)) {
     orientation = 'portrait';
   } else {
     orientation = d2 > d1 ? 'portrait' : 'landscape';
@@ -2078,18 +2089,126 @@ async function fetchReverse1999WallpapersPage(page: number, pageSize: number): P
   };
 }
 
+export async function fetchAllReverse1999WallpaperPool(): Promise<Reverse1999WallpaperPoolPayload> {
+  const seen = new Set<string>();
+  const landscape: string[] = [];
+  const portrait: string[] = [];
+
+  const appendItems = (items: Reverse1999WallpaperItem[]) => {
+    for (const item of items) {
+      if (!item.url || seen.has(item.url)) continue;
+      seen.add(item.url);
+      if (item.orientation === 'portrait') {
+        portrait.push(item.url);
+      } else {
+        landscape.push(item.url);
+      }
+    }
+  };
+
+  // Bluepoch CMS supports fetching the full catalog in one call (e.g. 1092/1092 with pageSize=2000).
+  // Keep a bounded pagination fallback in case the upstream ever caps pageSize or grows beyond 2000.
+  const first = await fetchReverse1999WallpapersPage(1, 2000);
+  appendItems(first.items);
+
+  const expectedTotal = Math.max(first.total, first.items.length);
+  if (first.items.length > 0 && seen.size < expectedTotal) {
+    const stepSize = Math.max(1, first.items.length);
+    const maxPages = Math.min(20, Math.ceil(expectedTotal / stepSize));
+    for (let page = 2; page <= maxPages && seen.size < expectedTotal; page++) {
+      const next = await fetchReverse1999WallpapersPage(page, stepSize);
+      if (next.items.length === 0) break;
+      appendItems(next.items);
+    }
+  }
+
+  return {
+    ok: true,
+    source: 'bluepoch',
+    mode: 'pool',
+    total: landscape.length + portrait.length,
+    landscape,
+    portrait,
+    syncedAt: new Date().toISOString(),
+  };
+}
+
 async function handleReverse1999WallpapersRoute(request: Request, env: Env, url: URL): Promise<Response> {
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     return jsonResponse({ error: 'Method Not Allowed' }, 405);
   }
+  const mode = (url.searchParams.get('mode') || '').trim().toLowerCase();
+  const forceRefresh = url.searchParams.get('refresh') === '1';
+  const kv = getSiteKv(env);
+  const edgeCache = getEdgeCache();
+
+  if (mode === 'pool') {
+    const poolKvKey = 'r1999_wp_pool_v1';
+    const poolCacheUrl = 'https://r1999-cache.sonetto.internal/v1/pool';
+
+    if (!forceRefresh) {
+      if (kv) {
+        try {
+          const cached = await kv.get(poolKvKey);
+          if (cached) {
+            return jsonResponse(JSON.parse(cached), 200, 'public, max-age=300, s-maxage=1800');
+          }
+        } catch {}
+      }
+      if (edgeCache) {
+        try {
+          const hit = await edgeCache.match(poolCacheUrl);
+          if (hit) {
+            return jsonResponse(await hit.json(), 200, 'public, max-age=300, s-maxage=1800');
+          }
+        } catch {}
+      }
+    }
+
+    try {
+      const freshPool = await fetchAllReverse1999WallpaperPool();
+      const serialized = JSON.stringify(freshPool);
+      if (kv) {
+        try {
+          await kv.put(poolKvKey, serialized, { expirationTtl: REVERSE1999_POOL_CACHE_TTL_SEC });
+        } catch {}
+      }
+      if (edgeCache) {
+        try {
+          await edgeCache.put(
+            poolCacheUrl,
+            new Response(serialized, {
+              headers: {
+                'Content-Type': 'application/json; charset=utf-8',
+                'Cache-Control': `public, max-age=${REVERSE1999_POOL_CACHE_TTL_SEC}`,
+              },
+            })
+          );
+        } catch {}
+      }
+      return jsonResponse(freshPool, 200, 'public, max-age=300, s-maxage=1800');
+    } catch {
+      return jsonResponse(
+        {
+          ok: false,
+          source: 'bluepoch',
+          mode: 'pool',
+          total: 0,
+          landscape: [],
+          portrait: [],
+          syncedAt: new Date().toISOString(),
+        } satisfies Reverse1999WallpaperPoolPayload,
+        200,
+        'no-store'
+      );
+    }
+  }
+
   const page = Math.max(1, Math.min(50, Math.floor(Number(url.searchParams.get('page') || '1') || 1)));
   const pageSize = Math.max(6, Math.min(30, Math.floor(Number(url.searchParams.get('pageSize') || '18') || 18)));
-  const forceRefresh = url.searchParams.get('refresh') === '1';
 
   const kvKey = `r1999_wp_v1:p${page}_s${pageSize}`;
   const cacheUrl = `https://r1999-cache.sonetto.internal/v1/p${page}_s${pageSize}`;
-  const kv = getSiteKv(env);
-  const edgeCache = getEdgeCache();
 
   if (!forceRefresh) {
     if (kv) {

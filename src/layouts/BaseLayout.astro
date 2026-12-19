@@ -199,17 +199,64 @@ const ogImage = new URL(image, siteConfig.url);
           var isMob = window.matchMedia('(max-width: 768px)').matches;
           var dev = isMob ? 'mobile' : 'pc';
           var pool = isMob && r1999SeedPool.portrait.length ? r1999SeedPool.portrait : r1999SeedPool.landscape;
+          var fromSeed = true;
+          try {
+            var cachedPoolRaw = localStorage.getItem('sonetto_r1999_pool_v1');
+            if (cachedPoolRaw) {
+              var cachedPool = JSON.parse(cachedPoolRaw);
+              var liveList = isMob
+                ? (Array.isArray(cachedPool && cachedPool.portrait) && cachedPool.portrait.length ? cachedPool.portrait : cachedPool && cachedPool.landscape)
+                : (Array.isArray(cachedPool && cachedPool.landscape) && cachedPool.landscape.length ? cachedPool.landscape : cachedPool && cachedPool.portrait);
+              if (Array.isArray(liveList) && liveList.length > 0) {
+                pool = liveList;
+                fromSeed = false;
+              }
+            }
+          } catch (e) {}
+
           var pickR1999 = function () {
             if (typeof window.__SONETTO_R1999_BG__ === 'string' && window.__SONETTO_R1999_DEVICE__ === dev) {
               return window.__SONETTO_R1999_BG__;
             }
             var prev = '';
             try { prev = sessionStorage.getItem('sonetto_last_r1999_bg') || ''; } catch (e) {}
-            var candidates = pool.length > 1 ? pool.filter(function (u) { return u !== prev; }) : pool;
+            var seenObj = { pc: [], mobile: [] };
+            try {
+              var seenRaw = localStorage.getItem('sonetto_r1999_seen_v1');
+              if (seenRaw) {
+                var parsedSeen = JSON.parse(seenRaw);
+                if (parsedSeen && typeof parsedSeen === 'object') {
+                  if (Array.isArray(parsedSeen.pc)) seenObj.pc = parsedSeen.pc;
+                  if (Array.isArray(parsedSeen.mobile)) seenObj.mobile = parsedSeen.mobile;
+                }
+              }
+            } catch (e) {}
+            var seenList = seenObj[dev] || [];
+            var seenMap = Object.create(null);
+            for (var i = 0; i < seenList.length; i++) {
+              seenMap[seenList[i]] = true;
+            }
+            var candidates = pool.filter(function (u) { return u !== prev && !seenMap[u]; });
+            if (candidates.length === 0) {
+              seenList = [];
+              candidates = pool.length > 1 ? pool.filter(function (u) { return u !== prev; }) : pool;
+            }
             var chosen = candidates[Math.floor(Math.random() * candidates.length)] || pool[0] || '';
             window.__SONETTO_R1999_BG__ = chosen;
             window.__SONETTO_R1999_DEVICE__ = dev;
-            try { if (chosen) sessionStorage.setItem('sonetto_last_r1999_bg', chosen); } catch (e) {}
+            window.__SONETTO_R1999_FROM_SEED__ = fromSeed;
+            try {
+              if (chosen) {
+                sessionStorage.setItem('sonetto_last_r1999_bg', chosen);
+                seenList.push(chosen);
+                var maxKeep = Math.max(1, pool.length - 1);
+                if (seenList.length > maxKeep) {
+                  seenList = seenList.slice(seenList.length - maxKeep);
+                }
+                seenObj[dev] = seenList;
+                localStorage.setItem('sonetto_r1999_seen_v1', JSON.stringify(seenObj));
+              }
+            } catch (e) {}
             return chosen;
           };
 
