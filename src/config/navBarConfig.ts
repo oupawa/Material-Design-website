@@ -94,10 +94,9 @@ export const navBarConfig: {
         {
           key: 'nav.rss',
           label: 'RSS 订阅',
-          description: '通过阅读器实时获取更新',
-          href: '/rss.xml',
+          description: '本站订阅与橘鸦 AI 早报等外部订阅源',
+          href: '/rss',
           icon: 'rss',
-          external: true,
         },
       ],
     },

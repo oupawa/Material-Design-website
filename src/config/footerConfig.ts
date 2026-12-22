@@ -25,7 +25,7 @@ export const footerConfig: FooterConfig = {
     { name: 'Cloudflare', url: 'https://www.cloudflare.com' },
   ],
   links: [
-    { label: 'RSS', href: '/rss.xml', external: true },
+    { label: 'RSS', href: '/rss' },
     { label: 'Sitemap', href: '/sitemap-index.xml', external: true },
     { label: '归档', href: '/archive' },
     { label: '社交', href: '/friends' },

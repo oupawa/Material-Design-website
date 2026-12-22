@@ -10,3 +10,4 @@ export * from './animeConfig';
 export * from './projectsConfig';
 export * from './sponsorConfig';
 export * from './footerConfig';
+export * from './rssConfig';

@@ -84,6 +84,14 @@ const AFDIAN_QUERY_SPONSOR_URL = 'https://afdian.com/api/open/query-sponsor';
 const REVERSE1999_WALLPAPER_API = 'https://re.bluepoch.com/activity/official/websites/picture/query';
 const REVERSE1999_CACHE_TTL_SEC = 600;
 const REVERSE1999_POOL_CACHE_TTL_SEC = 1800;
+const RSS_FEED_CACHE_TTL_SEC = 900;
+const BUILTIN_RSS_SUBSCRIPTIONS: Record<string, { name: string; feedUrl: string; siteUrl: string }> = {
+  'juya-ai-daily': {
+    name: '橘鸦 AI 早报',
+    feedUrl: 'https://daily.juya.uk/rss.xml',
+    siteUrl: 'https://daily.juya.uk/',
+  },
+};
 const BUILTIN_RANDOM_WALLPAPER_APIS: Record<string, { pc: string; mobile: string }> = {
   alcy: {
     pc: 'https://t.alcy.cc/pc',
@@ -2270,6 +2278,264 @@ async function handleReverse1999WallpapersRoute(request: Request, env: Env, url:
 }
 
 /* ============================================================================
+   External RSS / Atom Subscription Proxy & Sanitized Reader API (/api/rss-feed)
+   ============================================================================ */
+export interface ParsedRssItem {
+  title: string;
+  link: string;
+  pubDate: string;
+  summary: string;
+  cover: string;
+  contentHtml: string;
+}
+
+export interface ParsedRssFeedPayload {
+  ok: boolean;
+  id: string;
+  feedUrl: string;
+  title: string;
+  siteUrl: string;
+  description: string;
+  icon: string;
+  updatedAt: string;
+  syncedAt: string;
+  items: ParsedRssItem[];
+  error?: string;
+}
+
+function decodeXmlEntities(input: string): string {
+  return input
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+    .replace(/&#x([0-9a-fA-F]+);/g, (_m, hex) => {
+      const code = Number.parseInt(hex, 16);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : '';
+    })
+    .replace(/&#(\d+);/g, (_m, dec) => {
+      const code = Number.parseInt(dec, 10);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : '';
+    })
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&#39;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&');
+}
+
+function stripHtmlTags(html: string): string {
+  return html
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function sanitizeRssHtml(rawHtml: string): string {
+  if (!rawHtml) return '';
+  let out = rawHtml
+    .replace(/<script[\s\S]*?<\/script>/gi, '')
+    .replace(/<style[\s\S]*?<\/style>/gi, '')
+    .replace(/<(iframe|object|embed|form|input|button|textarea|select|meta|link|base)[^>]*>[\s\S]*?<\/\1>/gi, '')
+    .replace(/<(iframe|object|embed|form|input|button|textarea|select|meta|link|base)[^>]*\/?>/gi, '')
+    .replace(/\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/\s+style\s*=\s*(?:"[^"]*"|'[^']*')/gi, '')
+    .replace(/\s+(href|src)\s*=\s*"(\s*(?:javascript|vbscript|data):[^"]*)"/gi, ' $1="#"')
+    .replace(/\s+(href|src)\s*=\s*'(\s*(?:javascript|vbscript|data):[^']*)'/gi, " $1='#'");
+
+  // Ensure external links open safely in a new tab and images lazy-load cleanly without referrer leaks
+  out = out.replace(/<a\b([^>]*)>/gi, (_m, attrs: string) => {
+    const cleaned = attrs
+      .replace(/\s+target\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+      .replace(/\s+rel\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+    return `<a${cleaned} target="_blank" rel="noopener noreferrer">`;
+  });
+  out = out.replace(/<img\b([^>]*)>/gi, (_m, attrs: string) => {
+    const cleaned = attrs
+      .replace(/\s+loading\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+      .replace(/\s+referrerpolicy\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+    return `<img${cleaned} loading="lazy" referrerpolicy="no-referrer">`;
+  });
+
+  return out.trim();
+}
+
+function extractXmlTag(block: string, tagName: string): string {
+  const re = new RegExp(`<${tagName}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${tagName}>`, 'i');
+  const m = block.match(re);
+  return m ? decodeXmlEntities(m[1]).trim() : '';
+}
+
+function extractFirstImageSrc(html: string): string {
+  const m = html.match(/<img\b[^>]*\bsrc\s*=\s*(?:"([^"]+)"|'([^']+)')/i);
+  const candidate = (m?.[1] || m?.[2] || '').trim();
+  return /^https?:\/\//i.test(candidate) ? toHttpsUrl(candidate) : '';
+}
+
+export function parseRssOrAtomXml(xml: string, id: string, feedUrl: string, fallbackSiteUrl = ''): ParsedRssFeedPayload {
+  const isAtom = /<feed[\s>]/i.test(xml) && !/<rss[\s>]/i.test(xml);
+  const channelHeader = isAtom
+    ? xml.split(/<entry[\s>]/i)[0] || xml
+    : xml.split(/<item[\s>]/i)[0] || xml;
+
+  const title = extractXmlTag(channelHeader, 'title') || id;
+  let siteUrl = fallbackSiteUrl;
+  if (isAtom) {
+    const altLink = channelHeader.match(/<link\b[^>]*href\s*=\s*(?:"([^"]+)"|'([^']+)')[^>]*>/i);
+    siteUrl = (altLink?.[1] || altLink?.[2] || fallbackSiteUrl).trim();
+  } else {
+    siteUrl = extractXmlTag(channelHeader, 'link') || fallbackSiteUrl;
+  }
+  const description = stripHtmlTags(extractXmlTag(channelHeader, 'description') || extractXmlTag(channelHeader, 'subtitle'));
+  const imageBlock = channelHeader.match(/<image\b[^>]*>([\s\S]*?)<\/image>/i)?.[1] || '';
+  const icon = toHttpsUrl(extractXmlTag(imageBlock, 'url') || extractXmlTag(channelHeader, 'icon') || extractXmlTag(channelHeader, 'logo'));
+  const updatedAt = extractXmlTag(channelHeader, 'lastBuildDate') || extractXmlTag(channelHeader, 'updated') || extractXmlTag(channelHeader, 'pubDate');
+
+  const itemRegex = isAtom ? /<entry\b[^>]*>([\s\S]*?)<\/entry>/gi : /<item\b[^>]*>([\s\S]*?)<\/item>/gi;
+  const items: ParsedRssItem[] = [];
+  let match: RegExpExecArray | null;
+
+  while ((match = itemRegex.exec(xml)) !== null && items.length < 20) {
+    const block = match[1];
+    const itemTitle = stripHtmlTags(extractXmlTag(block, 'title')) || '无标题';
+    let link = '';
+    if (isAtom) {
+      const mLink = block.match(/<link\b[^>]*href\s*=\s*(?:"([^"]+)"|'([^']+)')[^>]*>/i);
+      link = (mLink?.[1] || mLink?.[2] || '').trim();
+    } else {
+      link = extractXmlTag(block, 'link') || extractXmlTag(block, 'guid');
+    }
+    const pubDate = extractXmlTag(block, 'pubDate') || extractXmlTag(block, 'published') || extractXmlTag(block, 'updated');
+    const rawDesc = extractXmlTag(block, 'description') || extractXmlTag(block, 'summary');
+    const rawEncoded = extractXmlTag(block, 'content:encoded') || extractXmlTag(block, 'content');
+    const richRaw = rawEncoded || rawDesc;
+    const sanitized = sanitizeRssHtml(richRaw);
+
+    const enclosureImg = block.match(/<(?:enclosure|media:content)\b[^>]*url\s*=\s*(?:"([^"]+)"|'([^']+)')[^>]*>/i);
+    const cover = extractFirstImageSrc(sanitized) || toHttpsUrl(enclosureImg?.[1] || enclosureImg?.[2] || '');
+
+    const plainSummary = stripHtmlTags(rawDesc || sanitized);
+    const summary = plainSummary.length > 220 ? `${plainSummary.slice(0, 220).trim()}…` : plainSummary;
+
+    items.push({
+      title: itemTitle,
+      link: /^https?:\/\//i.test(link) ? link : siteUrl,
+      pubDate,
+      summary,
+      cover,
+      contentHtml: sanitized,
+    });
+  }
+
+  return {
+    ok: true,
+    id,
+    feedUrl,
+    title,
+    siteUrl,
+    description,
+    icon,
+    updatedAt,
+    syncedAt: new Date().toISOString(),
+    items,
+  };
+}
+
+async function handleRssFeedRoute(request: Request, env: Env, url: URL): Promise<Response> {
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    return jsonResponse({ error: 'Method Not Allowed' }, 405);
+  }
+
+  const id = (url.searchParams.get('id') || 'juya-ai-daily').trim();
+  const forceRefresh = url.searchParams.get('refresh') === '1';
+  const builtin = BUILTIN_RSS_SUBSCRIPTIONS[id];
+  if (!builtin) {
+    return jsonResponse({ ok: false, error: 'Unknown RSS subscription id' }, 404, 'no-store');
+  }
+  if (!isSafePublicHttpsUrl(builtin.feedUrl)) {
+    return jsonResponse({ ok: false, error: 'Unsafe feed URL' }, 400, 'no-store');
+  }
+
+  const kvKey = `rss_feed_v1:${id}`;
+  const cacheUrl = `https://rss-cache.sonetto.internal/v1/${encodeURIComponent(id)}`;
+  const kv = getSiteKv(env);
+  const edgeCache = getEdgeCache();
+
+  if (!forceRefresh) {
+    if (kv) {
+      try {
+        const cached = await kv.get(kvKey);
+        if (cached) {
+          return jsonResponse(JSON.parse(cached), 200, 'public, max-age=180, s-maxage=900');
+        }
+      } catch {}
+    }
+    if (edgeCache) {
+      try {
+        const hit = await edgeCache.match(cacheUrl);
+        if (hit) {
+          return jsonResponse(await hit.json(), 200, 'public, max-age=180, s-maxage=900');
+        }
+      } catch {}
+    }
+  }
+
+  try {
+    const upstream = await fetch(builtin.feedUrl, {
+      method: 'GET',
+      headers: {
+        Accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.1',
+        'User-Agent': 'SonettoLibraryRSS/1.0 (+https://sonetto.wiki/rss)',
+      },
+    });
+    if (!upstream.ok) {
+      throw new Error(`RSS upstream HTTP ${upstream.status}`);
+    }
+    const xml = await upstream.text();
+    const parsed = parseRssOrAtomXml(xml, id, builtin.feedUrl, builtin.siteUrl);
+    const serialized = JSON.stringify(parsed);
+
+    if (kv) {
+      try {
+        await kv.put(kvKey, serialized, { expirationTtl: RSS_FEED_CACHE_TTL_SEC });
+      } catch {}
+    }
+    if (edgeCache) {
+      try {
+        await edgeCache.put(
+          cacheUrl,
+          new Response(serialized, {
+            headers: {
+              'Content-Type': 'application/json; charset=utf-8',
+              'Cache-Control': `public, max-age=${RSS_FEED_CACHE_TTL_SEC}`,
+            },
+          })
+        );
+      } catch {}
+    }
+    return jsonResponse(parsed, 200, 'public, max-age=180, s-maxage=900');
+  } catch (err) {
+    return jsonResponse(
+      {
+        ok: false,
+        id,
+        feedUrl: builtin.feedUrl,
+        title: builtin.name,
+        siteUrl: builtin.siteUrl,
+        description: '',
+        icon: '',
+        updatedAt: '',
+        syncedAt: new Date().toISOString(),
+        items: [],
+        error: err instanceof Error ? err.message : 'RSS fetch failed',
+      } satisfies ParsedRssFeedPayload,
+      200,
+      'no-store'
+    );
+  }
+}
+
+/* ============================================================================
    Cloudflare Turnstile Full-Site First-Visit Gate (HMAC HttpOnly Cookie)
    ============================================================================ */
 export function isTurnstileEnabled(env: Env): boolean {
@@ -2540,6 +2806,11 @@ export default {
     // 4. Reverse: 1999 Official Wallpaper Sync API (re.bluepoch.com)
     if (url.pathname === '/api/reverse1999-wallpapers' || url.pathname === '/api/reverse1999-wallpapers/') {
       return handleReverse1999WallpapersRoute(request, env, url);
+    }
+
+    // 4b. Subscribed External RSS Feed Reader API (daily.juya.uk etc.)
+    if (url.pathname === '/api/rss-feed' || url.pathname === '/api/rss-feed/') {
+      return handleRssFeedRoute(request, env, url);
     }
 
     // 5. Live Sponsors Endpoint
