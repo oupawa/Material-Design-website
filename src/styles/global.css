@@ -1197,7 +1197,19 @@ html[data-wallpaper="fullscreen"] .hero-banner-visual {
   }
 }
 
-html[data-sidebar="left"] .sidebar-right-col {
+/* Focused Article Reading Layout (M3 Supporting Pane: centered prose + optional sticky TOC only) */
+.layout-shell[data-layout-mode="reading"] {
+  max-width: 840px;
+  margin-inline: auto;
+}
+@media (min-width: 1024px) {
+  .layout-shell[data-layout-mode="reading"][data-has-right="true"] {
+    max-width: 1160px;
+    grid-template-columns: minmax(0, 1fr) 268px;
+  }
+}
+
+html[data-sidebar="left"] .layout-shell:not([data-layout-mode="reading"]) .sidebar-right-col {
   display: none !important;
 }
 @media (min-width: 1280px) {
@@ -1214,6 +1226,9 @@ html[data-sidebar="none"] .layout-shell {
   grid-template-columns: minmax(0, 1fr) !important;
   max-width: 960px;
   margin-inline: auto;
+}
+html[data-sidebar="none"] .layout-shell[data-layout-mode="reading"] {
+  max-width: 840px;
 }
 
 html[data-immersive="true"] .sidebar-left-col,

@@ -1,8 +1,7 @@
 ---
 import { render } from 'astro:content';
 import BaseLayout from '../../layouts/BaseLayout.astro';
-import SidebarLeft from '../../components/SidebarLeft.astro';
-import SidebarRight from '../../components/SidebarRight.astro';
+import TocWidget from '../../components/widgets/TocWidget.astro';
 import CommentSection from '../../components/CommentSection.astro';
 import SharePosterModal from '../../components/SharePosterModal.astro';
 import Icon from '../../components/Icon.astro';
@@ -86,6 +85,8 @@ if (isEncrypted && data.password) {
   ContentComponent = rendered.Content;
   headings = rendered.headings;
 }
+const tocHeadings = headings.filter((h) => h.depth >= 2 && h.depth <= 3);
+const hasToc = tocHeadings.length > 0;
 ---
 
 <BaseLayout title={data.title} description={data.description} image={data.cover} article={true}>
@@ -99,9 +100,13 @@ if (isEncrypted && data.password) {
   </div>
 
   <div class="mx-auto max-w-[1440px] px-3.5 py-4 sm:px-6 sm:py-6 lg:py-8">
-    <div class="layout-shell" data-has-left="true" data-has-right="true" data-mobile-clean="true">
-      <SidebarLeft posts={allPosts} />
-
+    <div
+      class="layout-shell"
+      data-layout-mode="reading"
+      data-has-left="false"
+      data-has-right={hasToc ? 'true' : 'false'}
+      data-mobile-clean="true"
+    >
       <div class="layout-main-col min-w-0">
         <article class="md3-card-elevated overflow-hidden">
           {data.cover && (
@@ -352,7 +357,11 @@ if (isEncrypted && data.password) {
         </div>
       </div>
 
-      <SidebarRight posts={allPosts} headings={headings} />
+      {hasToc && (
+        <aside class="sidebar-right-col">
+          <TocWidget headings={tocHeadings} />
+        </aside>
+      )}
     </div>
   </div>
 
@@ -364,7 +373,7 @@ if (isEncrypted && data.password) {
     role="toolbar"
     aria-label="文章阅读快捷工具栏"
   >
-    {headings.length > 0 && (
+    {hasToc && (
       <div
         id="reader-toc-popover"
         data-open="false"
@@ -376,9 +385,7 @@ if (isEncrypted && data.password) {
           <span class="font-mono text-[11px] font-bold text-primary" id="reader-toc-pct">0%</span>
         </div>
         <nav class="max-h-60 space-y-0.5 overflow-y-auto overscroll-contain pr-1">
-          {headings
-            .filter((h) => h.depth >= 2 && h.depth <= 3)
-            .map((h) => (
+          {tocHeadings.map((h) => (
               <a
                 href={`#${h.slug}`}
                 class:list={[
@@ -419,7 +426,7 @@ if (isEncrypted && data.password) {
         </span>
       </div>
 
-      {headings.length > 0 && (
+      {hasToc && (
         <button
           id="reader-toc-btn"
           type="button"
@@ -485,55 +492,6 @@ if (isEncrypted && data.password) {
     date={formatDate(data.pubDate)}
   />
 </BaseLayout>
-
-<style>
-  .reader-floating-toolbar {
-    opacity: 0;
-    visibility: hidden;
-    pointer-events: none;
-    transform: translate3d(-50%, 16px, 0) scale(0.95);
-    will-change: opacity, transform;
-    transition:
-      opacity 200ms var(--md-sys-motion-emphasized),
-      transform 240ms var(--md-sys-motion-emphasized),
-      visibility 0ms linear 240ms;
-  }
-  .reader-floating-toolbar[data-visible="true"] {
-    opacity: 1;
-    visibility: visible;
-    pointer-events: auto;
-    transform: translate3d(-50%, 0, 0) scale(1);
-    transition:
-      opacity 240ms var(--md-sys-motion-emphasized),
-      transform 300ms var(--md-sys-motion-emphasized),
-      visibility 0ms linear 0ms;
-  }
-  .reader-toc-popover {
-    opacity: 0;
-    visibility: hidden;
-    pointer-events: none;
-    transform: translate3d(-50%, 8px, 0) scale(0.96);
-    transition:
-      opacity 180ms var(--md-sys-motion-emphasized),
-      transform 220ms var(--md-sys-motion-emphasized),
-      visibility 0ms linear 220ms;
-  }
-  .reader-toc-popover[data-open="true"] {
-    opacity: 1;
-    visibility: visible;
-    pointer-events: auto;
-    transform: translate3d(-50%, 0, 0) scale(1);
-    transition:
-      opacity 200ms var(--md-sys-motion-emphasized),
-      transform 260ms var(--md-sys-motion-emphasized),
-      visibility 0ms linear 0ms;
-  }
-  @media (max-width: 1023px) {
-    :global(html[data-reader-bar="true"] .m3e-snackbar) {
-      bottom: 4.5rem;
-    }
-  }
-</style>
 
 <script>
   async function decryptHtml(payload: { salt: string; iv: string; ciphertext: string }, password: string): Promise<string> {
@@ -683,6 +641,7 @@ if (isEncrypted && data.password) {
     const progressRing = document.getElementById('reader-progress-ring');
     const progressText = document.getElementById('reader-progress-text');
     const tocPct = document.getElementById('reader-toc-pct');
+    const desktopTocPct = document.getElementById('post-desktop-toc-pct');
     const tocBtn = document.getElementById('reader-toc-btn');
     const tocPopover = document.getElementById('reader-toc-popover');
     const floatImmersiveBtn = document.getElementById('reader-immersive-btn');
@@ -708,6 +667,7 @@ if (isEncrypted && data.password) {
       if (progressRing) progressRing.style.strokeDashoffset = (RING_CIRC * (1 - ratio)).toFixed(2);
       if (progressText) progressText.textContent = `${pct}%`;
       if (tocPct) tocPct.textContent = `${pct}%`;
+      if (desktopTocPct) desktopTocPct.textContent = `${pct}%`;
 
       const isCompactViewport = window.innerWidth < 1024;
       const musicOpen = docEl.dataset.musicOpen === 'true';

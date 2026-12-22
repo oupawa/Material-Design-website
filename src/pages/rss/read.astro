@@ -1,12 +1,9 @@
 ---
 import BaseLayout from '../../layouts/BaseLayout.astro';
-import SidebarLeft from '../../components/SidebarLeft.astro';
 import Icon from '../../components/Icon.astro';
 import M3LoadingIndicator from '../../components/M3LoadingIndicator.astro';
-import { getPublishedPosts } from '../../utils/posts';
 import { rssConfig, siteConfig } from '../../config';
 
-const allPosts = await getPublishedPosts();
 const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
 ---
 
@@ -30,9 +27,14 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
     data-feeds={serializedFeeds}
     class="mx-auto max-w-[1440px] px-3.5 py-4 sm:px-6 sm:py-6 lg:py-8"
   >
-    <div class="layout-shell" data-has-left="true" data-has-right="true" data-mobile-clean="true">
-      <SidebarLeft posts={allPosts} />
-
+    <div
+      id="rss-read-shell"
+      class="layout-shell"
+      data-layout-mode="reading"
+      data-has-left="false"
+      data-has-right="false"
+      data-mobile-clean="true"
+    >
       <div class="layout-main-col min-w-0">
         <!-- Compact Back Strip -->
         <div class="mb-3.5 flex items-center justify-between gap-2">
@@ -204,20 +206,9 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
         </nav>
       </div>
 
-      <!-- Right Sidebar: More Issues + Sticky Dynamic TOC -->
-      <aside class="sidebar-right-col space-y-4 lg:space-y-5">
-        <section id="rss-more-issues-card" class="hidden" aria-label="同源近期内容">
-          <div class="m3e-section-eyebrow">
-            <span class="inline-flex items-center gap-1.5">
-              <Icon name="rss" size={16} class="text-primary" />
-              <span>近期订阅</span>
-            </span>
-            <span id="rss-more-issues-count" class="m3e-count-pill">0</span>
-          </div>
-          <div id="rss-more-issues-list" class="m3e-seg-group"></div>
-        </section>
-
-        <div id="rss-toc-card" class="md3-card-elevated sticky top-20 hidden p-5">
+      <!-- Right Supporting Pane: Sticky Dynamic TOC only (aligned with article card top edge) -->
+      <aside id="rss-toc-aside" class="sidebar-right-col hidden lg:pt-[50px]">
+        <div id="rss-toc-card" class="md3-card-elevated sticky top-20 p-5">
           <div class="mb-3 flex items-center justify-between gap-2">
             <div class="flex items-center gap-2 text-sm font-bold text-on-surface">
               <Icon name="toc" size={18} class="text-primary" />
@@ -227,7 +218,7 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
           </div>
           <nav
             id="rss-desktop-toc-nav"
-            class="max-h-[58vh] space-y-0.5 overflow-y-auto overscroll-contain pr-1 text-xs"
+            class="max-h-[calc(100vh-11.5rem)] space-y-0.5 overflow-y-auto overscroll-contain pr-1 text-xs"
             aria-label="订阅文章目录"
           ></nav>
         </div>
@@ -403,13 +394,11 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
 
     const adjNavEl = document.getElementById('rss-read-adj-nav');
     const adjListEl = document.getElementById('rss-read-adj-list');
-    const tocCard = document.getElementById('rss-toc-card');
+    const shellEl = document.getElementById('rss-read-shell');
+    const tocAside = document.getElementById('rss-toc-aside');
     const desktopTocNav = document.getElementById('rss-desktop-toc-nav');
     const desktopTocPct = document.getElementById('rss-desktop-toc-pct');
     const mobileTocNav = document.getElementById('rss-mobile-toc-nav');
-    const moreCard = document.getElementById('rss-more-issues-card');
-    const moreCount = document.getElementById('rss-more-issues-count');
-    const moreList = document.getElementById('rss-more-issues-list');
 
     const topFill = document.getElementById('rss-reading-progress-fill');
     const floatingToolbar = document.getElementById('reader-floating-toolbar');
@@ -577,10 +566,12 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
             .join('');
           if (desktopTocNav) desktopTocNav.innerHTML = tocLinksHtml;
           if (mobileTocNav) mobileTocNav.innerHTML = tocLinksHtml;
-          tocCard?.classList.remove('hidden');
+          if (shellEl) shellEl.dataset.hasRight = 'true';
+          tocAside?.classList.remove('hidden');
           tocBtn?.classList.remove('hidden');
         } else {
-          tocCard?.classList.add('hidden');
+          if (shellEl) shellEl.dataset.hasRight = 'false';
+          tocAside?.classList.add('hidden');
           tocBtn?.classList.add('hidden');
         }
       }
@@ -618,32 +609,6 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
         adjNavEl?.classList.add('hidden');
       }
 
-      // Right sidebar quick-jump issues list
-      if (moreCard && moreList && moreCount && items.length > 1) {
-        const recentSlice = items.slice(0, 6);
-        const tones = ['tone-primary', 'tone-tertiary', 'tone-secondary', 'tone-mix-pt'];
-        moreCount.textContent = String(recentSlice.length);
-        moreList.innerHTML = recentSlice
-          .map((it, i) => {
-            const isCur = i === safeIdx;
-            const d = formatRssDate(it.pubDate);
-            return `
-              <a
-                href="${buildRssReadUrl(src.id, i)}"
-                ${isCur ? 'aria-current="page"' : ''}
-                class="m3e-seg-item md3-ripple group flex min-h-[58px] items-center gap-3 py-2.5 pl-3.5 pr-4 ${isCur ? 'm3e-nav-pill-active' : ''}"
-              >
-                <span class="m3e-icon-badge ${tones[i % tones.length]} h-8 w-8">${svgIcon('article', 15)}</span>
-                <span class="min-w-0 flex-1">
-                  <span class="block truncate text-xs font-bold">${escapeRssHtml(it.title)}</span>
-                  <span class="m3e-tabular mt-0.5 block truncate font-mono text-[11px] opacity-75">${escapeRssHtml(d || feedTitle)}</span>
-                </span>
-              </a>`;
-          })
-          .join('');
-        moreCard.classList.remove('hidden');
-      }
-
       loadingEl?.classList.add('hidden');
       errorEl?.classList.add('hidden');
       errorEl?.classList.remove('flex');
@@ -652,6 +617,8 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
     };
 
     const loadCurrent = async (forceRefresh = false) => {
+      if (shellEl) shellEl.dataset.hasRight = 'false';
+      tocAside?.classList.add('hidden');
       if (!source) {
         loadingEl?.classList.add('hidden');
         errorEl?.classList.remove('hidden');

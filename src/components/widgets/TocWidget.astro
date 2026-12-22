@@ -17,19 +17,22 @@ const filtered = headings.filter((h) => h.depth >= 2 && h.depth <= 3);
 
 {filtered.length > 0 && (
   <section class="md3-card-elevated sticky top-20 p-5" id="post-toc-card">
-    <div class="mb-3 flex items-center gap-2 text-sm font-bold text-on-surface">
-      <Icon name="toc" size={18} class="text-primary" />
-      <span data-i18n="widget.toc">文章目录</span>
+    <div class="mb-3 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2 text-sm font-bold text-on-surface">
+        <Icon name="toc" size={18} class="text-primary" />
+        <span data-i18n="widget.toc">文章目录</span>
+      </div>
+      <span id="post-desktop-toc-pct" class="m3e-tabular font-mono text-[11px] font-bold text-primary">0%</span>
     </div>
 
-    <nav class="max-h-[60vh] space-y-1 overflow-y-auto pr-1" aria-label="文章目录">
+    <nav class="max-h-[calc(100vh-11.5rem)] space-y-0.5 overflow-y-auto overscroll-contain pr-1" aria-label="文章目录">
       {filtered.map((h) => (
         <a
           href={`#${h.slug}`}
           data-toc-slug={h.slug}
           class:list={[
-            'toc-link block rounded-xl py-1.5 pr-2.5 text-xs font-medium text-on-surface-variant transition-colors hover:bg-surface-container-highest hover:text-on-surface',
-            h.depth === 2 ? 'pl-3' : 'pl-6 text-[11px]',
+            'toc-link block truncate rounded-xl py-1.5 pr-2.5 text-xs font-medium text-on-surface-variant transition-colors hover:bg-secondary-container hover:text-on-secondary-container',
+            h.depth === 2 ? 'pl-2.5' : 'pl-5 text-[11px]',
           ]}
         >
           {h.text}
@@ -41,7 +44,11 @@ const filtered = headings.filter((h) => h.depth >= 2 && h.depth <= 3);
 
 <script>
   function setupTocScrollSpy() {
-    const links = Array.from(document.querySelectorAll<HTMLAnchorElement>('.toc-link'));
+    const card = document.getElementById('post-toc-card');
+    if (!card || card.dataset.bound === 'true') return;
+    card.dataset.bound = 'true';
+
+    const links = Array.from(card.querySelectorAll<HTMLAnchorElement>('.toc-link'));
     if (links.length === 0) return;
 
     const headingEls = links
@@ -71,6 +78,14 @@ const filtered = headings.filter((h) => h.depth >= 2 && h.depth <= 3);
 
     headingEls.forEach((el) => observer.observe(el));
     setActive(headingEls[0].id);
+
+    document.addEventListener(
+      'astro:before-swap',
+      () => {
+        observer.disconnect();
+      },
+      { once: true }
+    );
   }
 
   document.addEventListener('astro:page-load', setupTocScrollSpy);
