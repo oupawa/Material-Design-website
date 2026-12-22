@@ -1,9 +1,9 @@
 ---
-import BaseLayout from '../layouts/BaseLayout.astro';
-import Icon from '../components/Icon.astro';
-import ExpressiveShape from '../components/ExpressiveShape.astro';
-import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
-import { rssConfig, siteConfig } from '../config';
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import Icon from '../../components/Icon.astro';
+import ExpressiveShape from '../../components/ExpressiveShape.astro';
+import M3LoadingIndicator from '../../components/M3LoadingIndicator.astro';
+import { rssConfig, siteConfig } from '../../config';
 
 const siteFeedFullUrl = new URL(rssConfig.siteFeedPath, siteConfig.url).toString();
 const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
@@ -205,117 +205,17 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
       </div>
     </section>
   </div>
-
-  <!-- M3 Expressive In-Page RSS Article Reader Dialog -->
-  <div
-    id="rss-reader-backdrop"
-    data-open="false"
-    aria-hidden="true"
-    class="m3e-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-0 backdrop-blur-[3px] sm:p-5"
-    role="dialog"
-    aria-modal="true"
-    aria-labelledby="rss-reader-title"
-  >
-    <div class="m3e-modal-surface flex h-[100dvh] w-full flex-col overflow-hidden bg-surface-container-low text-on-surface shadow-2xl ring-1 ring-outline-variant/45 sm:h-auto sm:max-h-[86vh] sm:max-w-3xl sm:rounded-[28px]">
-      <!-- Reader Top App Bar -->
-      <div class="flex shrink-0 items-center justify-between gap-3 bg-surface-container px-4 py-3.5 sm:px-6">
-        <div class="flex min-w-0 flex-1 items-center gap-3">
-          <span class="m3e-icon-badge tone-primary h-9 w-9">
-            <Icon name="rss" size={18} />
-          </span>
-          <div class="min-w-0 flex-1">
-            <h2 id="rss-reader-title" class="truncate text-sm font-extrabold text-on-surface sm:text-base">
-              阅读全文
-            </h2>
-            <p id="rss-reader-meta" class="m3e-tabular truncate text-[11px] text-on-surface-variant"></p>
-          </div>
-        </div>
-
-        <div class="flex shrink-0 items-center gap-1.5">
-          <a
-            id="rss-reader-origin-link"
-            href="#"
-            target="_blank"
-            rel="noopener noreferrer"
-            class="md3-btn md3-btn-tonal h-9 px-3.5 text-xs"
-          >
-            <span>原文</span>
-            <Icon name="open_in_new" size={14} />
-          </a>
-          <button
-            id="rss-reader-close"
-            type="button"
-            class="md3-icon-btn h-10 w-10"
-            aria-label="关闭阅读窗口"
-          >
-            <Icon name="close" size={20} />
-          </button>
-        </div>
-      </div>
-
-      <!-- Reader Body -->
-      <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-6 sm:px-8 sm:py-7">
-        <article id="rss-reader-content" class="md3-prose max-w-none break-words"></article>
-      </div>
-    </div>
-  </div>
 </BaseLayout>
 
-<style is:global>
-  #rss-reader-content img {
-    border-radius: 18px;
-    max-width: 100%;
-    height: auto;
-  }
-  #rss-reader-content h1 {
-    font-size: 1.55rem;
-    margin-top: 0.5rem;
-    margin-bottom: 0.85rem;
-  }
-  #rss-reader-content h2 {
-    font-size: 1.25rem;
-    margin-top: 1.75rem;
-  }
-  #rss-reader-content h3 {
-    font-size: 1.06rem;
-    margin-top: 1.25rem;
-  }
-</style>
-
 <script>
-  interface RssSource {
-    id: string;
-    name: string;
-    feedUrl: string;
-    siteUrl: string;
-    iconUrl?: string;
-    category: string;
-    description: string;
-    tone: string;
-  }
-
-  interface RssItem {
-    title: string;
-    link: string;
-    pubDate: string;
-    summary: string;
-    cover: string;
-    contentHtml: string;
-  }
-
-  interface RssPayload {
-    ok: boolean;
-    id: string;
-    feedUrl: string;
-    title: string;
-    siteUrl: string;
-    description: string;
-    icon: string;
-    updatedAt: string;
-    syncedAt: string;
-    items: RssItem[];
-    error?: string;
-  }
+  import type { RssSubscriptionSource } from '../../config/rssConfig';
+  import {
+    buildRssReadUrl,
+    escapeRssHtml,
+    fetchRssFeedPayload,
+    formatRssDate,
+    type RssFeedPayload,
+  } from '../../utils/rssClient';
 
   const ICON_PATHS: Record<string, string> = {
     article: 'M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-5 14H7v-2h7v2zm3-4H7v-2h10v2zm0-4H7V7h10v2z',
@@ -331,107 +231,6 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
     return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" class="inline-block shrink-0 ${extraClass}"><path d="${d}" /></svg>`;
   }
 
-  function escapeHtml(str: string): string {
-    return str
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
-  }
-
-  function formatRssDate(raw: string): string {
-    if (!raw) return '';
-    const dt = new Date(raw);
-    if (Number.isNaN(dt.getTime())) return raw.slice(0, 16);
-    const y = dt.getFullYear();
-    const m = String(dt.getMonth() + 1).padStart(2, '0');
-    const d = String(dt.getDate()).padStart(2, '0');
-    return `${y}-${m}-${d}`;
-  }
-
-  function sanitizeClientHtml(rawHtml: string): string {
-    if (!rawHtml) return '';
-    const parser = new DOMParser();
-    const doc = parser.parseFromString(rawHtml, 'text/html');
-    const blockedTags = 'script,style,iframe,object,embed,form,input,button,textarea,select,meta,link,base';
-    doc.querySelectorAll(blockedTags).forEach((el) => el.remove());
-    doc.querySelectorAll('*').forEach((el) => {
-      for (const attr of Array.from(el.attributes)) {
-        const name = attr.name.toLowerCase();
-        const val = attr.value.trim();
-        if (name.startsWith('on') || name === 'style') {
-          el.removeAttribute(attr.name);
-        } else if ((name === 'href' || name === 'src') && /^(?:javascript|vbscript|data):/i.test(val)) {
-          el.setAttribute(attr.name, '#');
-        }
-      }
-      if (el.tagName === 'A') {
-        el.setAttribute('target', '_blank');
-        el.setAttribute('rel', 'noopener noreferrer');
-      } else if (el.tagName === 'IMG') {
-        el.setAttribute('loading', 'lazy');
-        el.setAttribute('referrerpolicy', 'no-referrer');
-      }
-    });
-    return doc.body.innerHTML.trim();
-  }
-
-  function parseXmlClientSide(xmlText: string, source: RssSource): RssPayload {
-    const parser = new DOMParser();
-    const xml = parser.parseFromString(xmlText, 'application/xml');
-    const channel = xml.querySelector('channel') || xml.querySelector('feed');
-    const title = channel?.querySelector(':scope > title')?.textContent?.trim() || source.name;
-    const description = channel?.querySelector(':scope > description, :scope > subtitle')?.textContent?.trim() || source.description;
-    const updatedAt = channel?.querySelector(':scope > lastBuildDate, :scope > updated')?.textContent?.trim() || '';
-
-    const nodes = Array.from(xml.querySelectorAll('item, entry')).slice(0, 20);
-    const items: RssItem[] = nodes.map((node) => {
-      const itemTitle = node.querySelector('title')?.textContent?.trim() || '无标题';
-      const linkNode = node.querySelector('link');
-      const link = (linkNode?.getAttribute('href') || linkNode?.textContent || source.siteUrl).trim();
-      const pubDate = node.querySelector('pubDate, published, updated')?.textContent?.trim() || '';
-      const rawDesc = node.querySelector('description, summary')?.textContent?.trim() || '';
-      const encoded =
-        node.getElementsByTagNameNS('http://purl.org/rss/1.0/modules/content/', 'encoded')[0]?.textContent?.trim() ||
-        node.querySelector('content')?.textContent?.trim() ||
-        '';
-      const contentHtml = sanitizeClientHtml(encoded || rawDesc);
-
-      const tmpDoc = new DOMParser().parseFromString(contentHtml || rawDesc, 'text/html');
-      const firstImg = tmpDoc.querySelector('img')?.getAttribute('src') || '';
-      const cover = /^https?:\/\//i.test(firstImg) ? firstImg.replace(/^http:\/\//i, 'https://') : '';
-      const plainSummary = (tmpDoc.body.textContent || rawDesc).replace(/\s+/g, ' ').trim();
-      const summary =
-        rawDesc && rawDesc.length <= 260 && !/<[a-z][\s\S]*>/i.test(rawDesc)
-          ? rawDesc
-          : plainSummary.length > 220
-            ? `${plainSummary.slice(0, 220).trim()}…`
-            : plainSummary;
-
-      return {
-        title: itemTitle,
-        link: /^https?:\/\//i.test(link) ? link : source.siteUrl,
-        pubDate,
-        summary,
-        cover,
-        contentHtml,
-      };
-    });
-
-    return {
-      ok: true,
-      id: source.id,
-      feedUrl: source.feedUrl,
-      title,
-      siteUrl: source.siteUrl,
-      description,
-      icon: source.iconUrl || '',
-      updatedAt,
-      syncedAt: new Date().toISOString(),
-      items,
-    };
-  }
-
   function setupRssHub() {
     const root = document.getElementById('rss-hub-root');
     if (!root || root.dataset.bound === 'true') return;
@@ -440,7 +239,7 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
     const ac = new AbortController();
     const { signal } = ac;
 
-    const feeds: RssSource[] = JSON.parse(root.dataset.feeds || '[]');
+    const feeds: RssSubscriptionSource[] = JSON.parse(root.dataset.feeds || '[]');
     const siteFeedUrl = root.dataset.siteFeed || `${window.location.origin}/rss.xml`;
     const stageEl = document.getElementById('rss-feed-stage');
     const titleEl = document.getElementById('rss-active-feed-title');
@@ -448,23 +247,11 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
     const countEl = document.getElementById('rss-item-count');
     const copySiteBtn = document.getElementById('copy-site-rss-btn');
 
-    const readerBackdrop = document.getElementById('rss-reader-backdrop');
-    const readerTitle = document.getElementById('rss-reader-title');
-    const readerMeta = document.getElementById('rss-reader-meta');
-    const readerOriginLink = document.getElementById('rss-reader-origin-link') as HTMLAnchorElement | null;
-    const readerContent = document.getElementById('rss-reader-content');
-    const readerCloseBtn = document.getElementById('rss-reader-close');
-
-    let activeSource: RssSource | null = feeds[0] || null;
-    let activeItems: RssItem[] = [];
+    let activeSource: RssSubscriptionSource | null = feeds[0] || null;
     let fetchSeq = 0;
 
     const getApi = () =>
-      (window as unknown as Record<string, {
-        lockPageScroll?: (ownerId: string) => void;
-        unlockPageScroll?: (ownerId: string, delayMs?: number) => void;
-        showSnackbar?: (msg: string) => void;
-      }>).__LUMINA__;
+      (window as unknown as Record<string, { showSnackbar?: (msg: string) => void }>).__LUMINA__;
 
     const copyText = async (text: string, feedback: string) => {
       try {
@@ -475,33 +262,7 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
       }
     };
 
-    const openReader = (idx: number) => {
-      const item = activeItems[idx];
-      if (!item || !readerBackdrop || !readerContent) return;
-      const dateStr = formatRssDate(item.pubDate);
-      if (readerTitle) readerTitle.textContent = `${activeSource?.name || 'RSS'} · ${item.title}`;
-      if (readerMeta) {
-        readerMeta.textContent = [dateStr, activeSource?.siteUrl ? new URL(activeSource.siteUrl).hostname : '']
-          .filter(Boolean)
-          .join(' · ');
-      }
-      if (readerOriginLink) readerOriginLink.href = item.link;
-      readerContent.innerHTML =
-        item.contentHtml ||
-        `<p>${escapeHtml(item.summary || '该条目暂未附带正文，请点击右上角「原文」访问原站阅读。')}</p>`;
-      getApi()?.lockPageScroll?.('rss-reader');
-      readerBackdrop.dataset.open = 'true';
-      readerBackdrop.setAttribute('aria-hidden', 'false');
-    };
-
-    const closeReader = () => {
-      if (!readerBackdrop || readerBackdrop.dataset.open !== 'true') return;
-      readerBackdrop.dataset.open = 'false';
-      readerBackdrop.setAttribute('aria-hidden', 'true');
-      getApi()?.unlockPageScroll?.('rss-reader', 220);
-    };
-
-    const renderLoading = (source: RssSource) => {
+    const renderLoading = (source: RssSubscriptionSource) => {
       if (!stageEl) return;
       if (titleEl) titleEl.textContent = source.name;
       if (statusEl) statusEl.textContent = '正在同步最新内容...';
@@ -509,25 +270,25 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
       stageEl.innerHTML = `
         <div class="flex flex-col items-center justify-center gap-3 rounded-[20px] bg-surface-container px-6 py-14 text-center text-sm text-on-surface-variant">
           <span class="m3e-loader m3e-loader-md m3e-loader-contained" role="status" aria-label="正在同步 RSS"></span>
-          <span>正在拉取「${escapeHtml(source.name)}」最新内容...</span>
+          <span>正在拉取「${escapeRssHtml(source.name)}」最新内容...</span>
         </div>`;
     };
 
-    const renderError = (source: RssSource, msg: string) => {
+    const renderError = (source: RssSubscriptionSource, msg: string) => {
       if (!stageEl) return;
       if (statusEl) statusEl.textContent = '同步失败';
       if (countEl) countEl.textContent = '0';
       stageEl.innerHTML = `
         <div class="flex flex-col items-center justify-center gap-3 rounded-[20px] bg-surface-container px-6 py-12 text-center">
           <span class="m3e-icon-badge tone-tertiary h-12 w-12">${svgIcon('warning', 22)}</span>
-          <p class="text-sm font-bold text-on-surface">暂时无法拉取「${escapeHtml(source.name)}」</p>
-          <p class="max-w-md text-xs text-on-surface-variant">${escapeHtml(msg)}</p>
+          <p class="text-sm font-bold text-on-surface">暂时无法拉取「${escapeRssHtml(source.name)}」</p>
+          <p class="max-w-md text-xs text-on-surface-variant">${escapeRssHtml(msg)}</p>
           <div class="mt-2 flex flex-wrap items-center justify-center gap-2.5">
             <button type="button" data-rss-retry class="md3-btn md3-btn-filled h-9 px-4 text-xs">
               ${svgIcon('restart_alt', 15)}
               <span>重新同步</span>
             </button>
-            <a href="${escapeHtml(source.siteUrl)}" target="_blank" rel="noopener noreferrer" class="md3-btn md3-btn-tonal h-9 px-4 text-xs">
+            <a href="${escapeRssHtml(source.siteUrl)}" target="_blank" rel="noopener noreferrer" class="md3-btn md3-btn-tonal h-9 px-4 text-xs">
               <span>前往原站阅读</span>
               ${svgIcon('open_in_new', 14)}
             </a>
@@ -535,17 +296,17 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
         </div>`;
     };
 
-    const renderItems = (source: RssSource, payload: RssPayload) => {
+    const renderItems = (source: RssSubscriptionSource, payload: RssFeedPayload) => {
       if (!stageEl) return;
-      activeItems = payload.items || [];
+      const items = payload.items || [];
       if (titleEl) titleEl.textContent = payload.title || source.name;
-      if (countEl) countEl.textContent = String(activeItems.length);
-      const updated = formatRssDate(payload.updatedAt || activeItems[0]?.pubDate || '');
+      if (countEl) countEl.textContent = String(items.length);
+      const updated = formatRssDate(payload.updatedAt || items[0]?.pubDate || '');
       if (statusEl) {
         statusEl.textContent = updated ? `最近更新 ${updated}` : '实时同步已就绪';
       }
 
-      if (activeItems.length === 0) {
+      if (items.length === 0) {
         stageEl.innerHTML = `
           <div class="flex flex-col items-center justify-center gap-3 rounded-[20px] bg-surface-container px-6 py-12 text-center">
             <span class="m3e-icon-badge tone-neutral h-12 w-12">${svgIcon('rss', 22)}</span>
@@ -558,15 +319,16 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
         return;
       }
 
-      const [latest, ...rest] = activeItems;
+      const [latest, ...rest] = items;
       const latestDate = formatRssDate(latest.pubDate);
+      const latestReadHref = buildRssReadUrl(source.id, 0);
       const featuredHtml = `
         <article class="md3-card-elevated interactive mb-6 overflow-hidden">
           ${
             latest.cover
-              ? `<button type="button" data-rss-open-idx="0" class="group relative block max-h-[290px] w-full cursor-pointer overflow-hidden bg-surface-container-highest text-left">
-                  <img src="${escapeHtml(latest.cover)}" alt="${escapeHtml(latest.title)}" loading="eager" referrerpolicy="no-referrer" class="h-full max-h-[290px] w-full object-cover transition-transform duration-500 group-hover:scale-[1.02]" />
-                </button>`
+              ? `<a href="${latestReadHref}" class="group relative block max-h-[290px] w-full overflow-hidden bg-surface-container-highest">
+                  <img src="${escapeRssHtml(latest.cover)}" alt="${escapeRssHtml(latest.title)}" loading="eager" referrerpolicy="no-referrer" class="h-full max-h-[290px] w-full object-cover transition-transform duration-500 group-hover:scale-[1.02]" />
+                </a>`
               : ''
           }
           <div class="p-5 sm:p-6">
@@ -574,22 +336,24 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
               <span class="rounded-full bg-primary-container px-2.5 py-0.5 text-[11px] font-bold text-on-primary-container">
                 最新一期
               </span>
-              ${latestDate ? `<span class="m3e-tabular font-mono text-xs font-semibold text-on-surface-variant">${escapeHtml(latestDate)}</span>` : ''}
+              ${latestDate ? `<span class="m3e-tabular font-mono text-xs font-semibold text-on-surface-variant">${escapeRssHtml(latestDate)}</span>` : ''}
             </div>
             <h2 class="mt-2.5 text-lg font-extrabold tracking-tight text-on-surface sm:text-xl">
-              ${escapeHtml(payload.title || source.name)} · ${escapeHtml(latest.title)}
+              <a href="${latestReadHref}" class="transition-colors hover:text-primary">
+                ${escapeRssHtml(payload.title || source.name)} · ${escapeRssHtml(latest.title)}
+              </a>
             </h2>
             ${
               latest.summary
-                ? `<p class="mt-2 line-clamp-3 text-sm leading-relaxed text-on-surface-variant">${escapeHtml(latest.summary)}</p>`
+                ? `<p class="mt-2 line-clamp-3 text-sm leading-relaxed text-on-surface-variant">${escapeRssHtml(latest.summary)}</p>`
                 : ''
             }
             <div class="mt-5 flex flex-wrap items-center gap-2.5">
-              <button type="button" data-rss-open-idx="0" class="md3-btn md3-btn-filled h-10 px-5 text-xs">
+              <a href="${latestReadHref}" class="md3-btn md3-btn-filled h-10 px-5 text-xs">
                 ${svgIcon('article', 16)}
-                <span>站内阅读全文</span>
-              </button>
-              <a href="${escapeHtml(latest.link)}" target="_blank" rel="noopener noreferrer" class="md3-btn md3-btn-tonal h-10 px-4 text-xs">
+                <span>全屏阅读全文</span>
+              </a>
+              <a href="${escapeRssHtml(latest.link)}" target="_blank" rel="noopener noreferrer" class="md3-btn md3-btn-tonal h-10 px-4 text-xs">
                 <span>访问原文</span>
                 ${svgIcon('open_in_new', 15)}
               </a>
@@ -612,21 +376,20 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
                 const d = formatRssDate(item.pubDate);
                 const tone = tones[offset % tones.length];
                 return `
-                  <button
-                    type="button"
-                    data-rss-open-idx="${idx}"
-                    class="m3e-seg-item md3-ripple flex min-h-[76px] w-full items-center gap-3.5 py-3.5 pl-4 pr-5 text-left"
+                  <a
+                    href="${buildRssReadUrl(source.id, idx)}"
+                    class="m3e-seg-item md3-ripple group flex min-h-[76px] w-full items-center gap-3.5 py-3.5 pl-4 pr-5 text-left"
                   >
                     <span class="m3e-icon-badge ${tone} h-10 w-10">${svgIcon('article', 18)}</span>
-                    <div class="min-w-0 flex-1">
-                      <div class="flex flex-wrap items-center gap-2">
-                        <span class="truncate text-sm font-extrabold text-on-surface">${escapeHtml(item.title)}</span>
-                        ${d && d !== item.title ? `<span class="m3e-tabular font-mono text-[11px] font-semibold text-primary">${escapeHtml(d)}</span>` : ''}
-                      </div>
-                      ${item.summary ? `<p class="mt-1 line-clamp-2 text-xs leading-relaxed text-on-surface-variant">${escapeHtml(item.summary)}</p>` : ''}
-                    </div>
-                    ${svgIcon('chevron_right', 18, 'text-on-surface-variant/80')}
-                  </button>`;
+                    <span class="min-w-0 flex-1">
+                      <span class="flex flex-wrap items-center gap-2">
+                        <span class="truncate text-sm font-extrabold text-on-surface transition-colors group-hover:text-primary">${escapeRssHtml(item.title)}</span>
+                        ${d && d !== item.title ? `<span class="m3e-tabular font-mono text-[11px] font-semibold text-primary">${escapeRssHtml(d)}</span>` : ''}
+                      </span>
+                      ${item.summary ? `<span class="mt-1 line-clamp-2 block text-xs leading-relaxed text-on-surface-variant">${escapeRssHtml(item.summary)}</span>` : ''}
+                    </span>
+                    ${svgIcon('chevron_right', 18, 'text-on-surface-variant/80 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:text-primary')}
+                  </a>`;
               })
               .join('')}
           </div>`
@@ -635,43 +398,13 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
       stageEl.innerHTML = `${featuredHtml}${archiveHtml}`;
     };
 
-    const loadFeed = async (source: RssSource, forceRefresh = false) => {
+    const loadFeed = async (source: RssSubscriptionSource, forceRefresh = false) => {
       activeSource = source;
       const seq = ++fetchSeq;
       renderLoading(source);
 
       try {
-        // 1. Prefer Cloudflare Worker edge-cached parser (/api/rss-feed)
-        let payload: RssPayload | null = null;
-        try {
-          const apiUrl = `/api/rss-feed?id=${encodeURIComponent(source.id)}${forceRefresh ? '&refresh=1' : ''}`;
-          const res = await fetch(apiUrl, {
-            headers: { Accept: 'application/json' },
-            signal: AbortSignal.timeout(10000),
-          });
-          if (res.ok && (res.headers.get('content-type') || '').includes('application/json')) {
-            const json = (await res.json()) as RssPayload;
-            if (json && json.ok && Array.isArray(json.items)) {
-              payload = json;
-            }
-          }
-        } catch {
-          // Fall through to direct CORS XML fetch (e.g. local astro preview without Worker)
-        }
-
-        // 2. Fallback to direct RSS XML fetch when CORS allows (daily.juya.uk sends Access-Control-Allow-Origin: *)
-        if (!payload) {
-          const directRes = await fetch(source.feedUrl, {
-            headers: { Accept: 'application/rss+xml, application/xml, text/xml, */*' },
-            signal: AbortSignal.timeout(12000),
-          });
-          if (!directRes.ok) {
-            throw new Error(`订阅源返回 HTTP ${directRes.status}`);
-          }
-          const xmlText = await directRes.text();
-          payload = parseXmlClientSide(xmlText, source);
-        }
-
+        const payload = await fetchRssFeedPayload(source, { forceRefresh, preferCache: !forceRefresh });
         if (seq !== fetchSeq) return;
         renderItems(source, payload);
         if (forceRefresh) {
@@ -723,27 +456,11 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
 
         if (target.closest('[data-rss-retry]') && activeSource) {
           void loadFeed(activeSource, true);
-          return;
-        }
-
-        const openTrigger = target.closest<HTMLElement>('[data-rss-open-idx]');
-        if (openTrigger) {
-          const idx = Number(openTrigger.dataset.rssOpenIdx);
-          if (Number.isFinite(idx)) openReader(idx);
         }
       },
       { signal }
     );
 
-    readerCloseBtn?.addEventListener('click', closeReader, { signal });
-    readerBackdrop?.addEventListener(
-      'click',
-      (e) => {
-        if (e.target === readerBackdrop) closeReader();
-      },
-      { signal }
-    );
-    window.addEventListener('lumina:close-overlays', closeReader, { signal });
     document.addEventListener('astro:before-swap', () => ac.abort(), { once: true });
 
     if (activeSource) {

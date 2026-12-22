@@ -947,6 +947,54 @@ h1, h2, h3, .m3e-display {
     border: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 50%, transparent);
   }
 
+  /* Article & RSS Mobile Floating Reading Toolbar + TOC Popover */
+  .reader-floating-toolbar {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transform: translate3d(-50%, 16px, 0) scale(0.95);
+    will-change: opacity, transform;
+    transition:
+      opacity 200ms var(--md-sys-motion-emphasized),
+      transform 240ms var(--md-sys-motion-emphasized),
+      visibility 0ms linear 240ms;
+  }
+  .reader-floating-toolbar[data-visible="true"] {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transform: translate3d(-50%, 0, 0) scale(1);
+    transition:
+      opacity 240ms var(--md-sys-motion-emphasized),
+      transform 300ms var(--md-sys-motion-emphasized),
+      visibility 0ms linear 0ms;
+  }
+  .reader-toc-popover {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transform: translate3d(-50%, 8px, 0) scale(0.96);
+    transition:
+      opacity 180ms var(--md-sys-motion-emphasized),
+      transform 220ms var(--md-sys-motion-emphasized),
+      visibility 0ms linear 220ms;
+  }
+  .reader-toc-popover[data-open="true"] {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transform: translate3d(-50%, 0, 0) scale(1);
+    transition:
+      opacity 200ms var(--md-sys-motion-emphasized),
+      transform 260ms var(--md-sys-motion-emphasized),
+      visibility 0ms linear 0ms;
+  }
+  @media (max-width: 1023px) {
+    html[data-reader-bar="true"] .m3e-snackbar {
+      bottom: 4.5rem;
+    }
+  }
+
   /* Ensure every ripple trigger is a proper containing block and clips cleanly on rounded corners */
   .md3-ripple {
     position: relative;
