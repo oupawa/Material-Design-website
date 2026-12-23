@@ -278,6 +278,23 @@ h1, h2, h3, .m3e-display {
   background-color: color-mix(in srgb, var(--md-sys-color-primary) 55%, transparent);
 }
 
+/* Unlayered so it always overrides global ::-webkit-scrollbar under CSS Cascade Layers */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.cirrus-lyrics-scroller {
+  overscroll-behavior: auto;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 5%, #000 95%, transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 5%, #000 95%, transparent 100%);
+}
+
 /* ============================================================================
    Authentic M3 Expressive Component Primitives (wrapped in @layer components)
    All shape-morphing elements use EXACT true half-height pixel radii and
@@ -330,14 +347,6 @@ h1, h2, h3, .m3e-display {
     .md3-card-outlined {
       border-radius: 22px;
     }
-  }
-
-  .no-scrollbar {
-    -ms-overflow-style: none;
-    scrollbar-width: none;
-  }
-  .no-scrollbar::-webkit-scrollbar {
-    display: none;
   }
 
   /* ==========================================================================

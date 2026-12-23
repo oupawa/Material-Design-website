@@ -94,7 +94,7 @@ const initialLabel =
           id="music-lyric-box"
           role="button"
           tabindex="0"
-          class="flex h-[4.25rem] cursor-pointer flex-col items-center justify-center overflow-x-hidden overflow-y-auto rounded-2xl bg-surface-container/82 px-3.5 py-2 text-center backdrop-blur-md transition-colors hover:bg-surface-container"
+          class="no-scrollbar flex h-[4.25rem] cursor-pointer flex-col items-center justify-center overflow-x-hidden overflow-y-auto rounded-2xl bg-surface-container/82 px-3.5 py-2 text-center backdrop-blur-md transition-colors hover:bg-surface-container"
         >
           <div id="music-lyric-stage" class="music-lyric-stage relative flex min-h-full w-full flex-col items-center justify-center">
             <div id="music-lyric-current" class="w-full">
@@ -563,7 +563,7 @@ const initialLabel =
           <!-- Interactive Multi-Line Lyrics Container -->
           <div
             id="fs-lyrics-scroller"
-            class="min-h-0 flex-1 space-y-1.5 overflow-y-auto overscroll-contain pr-2"
+            class="no-scrollbar cirrus-lyrics-scroller min-h-0 flex-1 space-y-1.5 overflow-y-auto pr-0.5"
           >
             <div class="py-16 text-center text-sm text-on-surface-variant">暂无同步歌词</div>
           </div>
@@ -571,7 +571,7 @@ const initialLabel =
           <!-- Reorderable Queue Container -->
           <div
             id="fs-queue-scroller"
-            class="hidden min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain pr-1"
+            class="hidden min-h-0 flex-1 space-y-1 overflow-y-auto pr-1"
           />
         </section>
       </div>
