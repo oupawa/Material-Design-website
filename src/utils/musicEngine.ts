@@ -203,6 +203,11 @@ export class SonettoMusicEngine {
   private listeners = new Set<MusicListener>();
   private timeListeners = new Set<MusicTimeListener>();
   private lastMediaPosSyncMs = 0;
+  private clockRafId = 0;
+  private smoothTime = 0;
+  private lastClockTs = 0;
+  private lastAudioTime = -1;
+  private lastAudioTimeChangeTs = 0;
   private lyricReqSeq = 0;
   private paletteReqSeq = 0;
   private playlistReqSeq = 0;
@@ -264,7 +269,16 @@ export class SonettoMusicEngine {
     this.bindThemeSyncListeners();
     this.startStatsTicker();
     window.addEventListener('pagehide', () => {
+      this.stopPlaybackClock();
       if (this.room.active) this.leaveRoom(true);
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        this.stopPlaybackClock();
+      } else if (this.isPlaying && !this.audio.paused) {
+        this.smoothTime = this.audio.currentTime || 0;
+        this.startPlaybackClock();
+      }
     });
 
     // Auto-load initial playlist
@@ -369,7 +383,7 @@ export class SonettoMusicEngine {
       isLoadingPlaylist: this.isLoadingPlaylist,
       isMuted: this.isMuted,
       volume: this.volume,
-      currentTime: this.audio.currentTime || 0,
+      currentTime: this.clockRafId ? this.smoothTime : this.audio.currentTime || 0,
       duration: dur,
       statusHint: this.statusHint,
       lyrics: this.lyrics,
@@ -402,15 +416,75 @@ export class SonettoMusicEngine {
     };
   }
 
-  private emitTime(): void {
+  private emitTime(curOverride?: number): void {
     const t = this.getCurrentTrack();
-    const cur = this.audio.currentTime || 0;
+    const cur = curOverride !== undefined ? curOverride : this.audio.currentTime || 0;
     const dur = Number.isFinite(this.audio.duration) && this.audio.duration > 0 ? this.audio.duration : t?.duration || 0;
     this.timeListeners.forEach((fn) => {
       try {
         fn(cur, dur, this.activeLyricIdx, this.isPlaying);
       } catch {}
     });
+  }
+
+  private startPlaybackClock(): void {
+    if (this.clockRafId || typeof requestAnimationFrame === 'undefined' || document.hidden) return;
+    if (this.audio.paused || this.audio.ended) return;
+    this.smoothTime = this.audio.currentTime || 0;
+    this.lastClockTs = 0;
+    this.lastAudioTime = this.smoothTime;
+    this.lastAudioTimeChangeTs = performance.now();
+
+    const tick = (ts: number) => {
+      this.clockRafId = 0;
+      if (this.audio.paused || this.audio.ended || document.hidden) {
+        this.lastClockTs = 0;
+        return;
+      }
+
+      const dt = this.lastClockTs ? Math.min(0.05, Math.max(0.001, (ts - this.lastClockTs) / 1000)) : 1 / 60;
+      this.lastClockTs = ts;
+
+      const audioTime = this.audio.currentTime || 0;
+      const rate = Number.isFinite(this.audio.playbackRate) && this.audio.playbackRate > 0 ? this.audio.playbackRate : 1;
+
+      if (audioTime !== this.lastAudioTime) {
+        this.lastAudioTime = audioTime;
+        this.lastAudioTimeChangeTs = ts;
+      }
+
+      const audioStalled = audioTime === 0 || ts - this.lastAudioTimeChangeTs > 80;
+      if (audioStalled) {
+        // Audio pipeline hasn't drained a fresh sample yet (warmup or micro-buffer): lock to audioTime so lyrics never run ahead.
+        this.smoothTime = audioTime;
+      } else if (Math.abs(audioTime - this.smoothTime) > 0.14 || audioTime < this.smoothTime - 0.04) {
+        this.smoothTime = audioTime;
+      } else {
+        const predicted = this.smoothTime + dt * rate;
+        const blended = predicted + (audioTime - predicted) * Math.min(1, dt * 10);
+        this.smoothTime = Math.max(this.smoothTime, blended);
+      }
+
+      const nextLyricIdx = findActiveLyricIndex(this.lyrics, this.smoothTime);
+      const lineChanged = nextLyricIdx !== this.activeLyricIdx;
+      if (lineChanged) {
+        this.activeLyricIdx = nextLyricIdx;
+        this.emit();
+      }
+      this.emitTime(this.smoothTime);
+
+      this.clockRafId = requestAnimationFrame(tick);
+    };
+
+    this.clockRafId = requestAnimationFrame(tick);
+  }
+
+  private stopPlaybackClock(): void {
+    if (this.clockRafId) {
+      cancelAnimationFrame(this.clockRafId);
+      this.clockRafId = 0;
+    }
+    this.lastClockTs = 0;
   }
 
   private emit(): void {
@@ -431,33 +505,51 @@ export class SonettoMusicEngine {
 
   private bindAudioEvents(): void {
     this.audio.addEventListener('timeupdate', () => {
-      const cur = this.audio.currentTime || 0;
-      const nextLyricIdx = findActiveLyricIndex(this.lyrics, cur);
-      const lineChanged = nextLyricIdx !== this.activeLyricIdx;
-      if (lineChanged) {
-        this.activeLyricIdx = nextLyricIdx;
-      }
       const now = performance.now();
       if (now - this.lastMediaPosSyncMs > 10_000) {
         this.lastMediaPosSyncMs = now;
         this.syncMediaPosition();
       }
-      this.emitTime();
+      // When the 60/120fps rAF clock is active, it owns smooth lyric/word sync;
+      // timeupdate only acts as fallback when paused or background tab is hidden.
+      if (this.clockRafId) return;
+      const cur = this.audio.currentTime || 0;
+      this.smoothTime = cur;
+      const nextLyricIdx = findActiveLyricIndex(this.lyrics, cur);
+      const lineChanged = nextLyricIdx !== this.activeLyricIdx;
+      if (lineChanged) {
+        this.activeLyricIdx = nextLyricIdx;
+      }
+      this.emitTime(cur);
       if (lineChanged) {
         this.emit();
       }
     });
 
+    this.audio.addEventListener('playing', () => {
+      this.smoothTime = this.audio.currentTime || 0;
+      this.startPlaybackClock();
+    });
+
+    this.audio.addEventListener('waiting', () => {
+      this.stopPlaybackClock();
+    });
+
     this.audio.addEventListener('play', () => {
       this.lastStatTickMs = Date.now();
+      this.smoothTime = this.audio.currentTime || 0;
       if (!this.isPlaying) {
         this.isPlaying = true;
         this.syncMediaSessionPlaybackState();
         this.emit();
       }
+      if (this.audio.readyState >= 2) {
+        this.startPlaybackClock();
+      }
     });
 
     this.audio.addEventListener('pause', () => {
+      this.stopPlaybackClock();
       this.flushListeningTick();
       if (this.isPlaying && !this.audio.ended) {
         this.isPlaying = false;
@@ -473,9 +565,11 @@ export class SonettoMusicEngine {
     });
 
     this.audio.addEventListener('ended', () => {
+      this.stopPlaybackClock();
       this.flushListeningTick();
       if (this.prefs.playbackMode === 'repeat_one') {
         this.audio.currentTime = 0;
+        this.smoothTime = 0;
         void this.playCurrentTrack(true);
       } else {
         this.selectTrack(this.getNextIndex(1), true);
@@ -1073,9 +1167,12 @@ export class SonettoMusicEngine {
     const clamped = Math.max(0, dur > 0 ? Math.min(dur, seconds) : seconds);
     if (Number.isFinite(this.audio.duration) && this.audio.duration > 0) {
       this.audio.currentTime = clamped;
+      this.smoothTime = clamped;
       this.activeLyricIdx = findActiveLyricIndex(this.lyrics, clamped);
+      this.lastMediaPosSyncMs = performance.now();
       this.syncMediaPosition();
       this.emit();
+      this.emitTime(clamped);
       this.broadcastRoomStateIfActive();
     }
   }

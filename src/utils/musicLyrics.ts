@@ -235,7 +235,9 @@ export function parseRichLyrics(bundle: RawLyricBundle): RichLyricLine[] {
 
 export function findActiveLyricIndex(lines: RichLyricLine[], currentTime: number): number {
   if (lines.length === 0) return -1;
-  const target = currentTime + 0.18;
+  // Tight 60ms perceptual audio-visual lead (driven at 60/120fps rAF, not 250ms timeupdate)
+  const target = currentTime + 0.06;
+  if (target < lines[0].time) return -1;
   let lo = 0;
   let hi = lines.length - 1;
   let ans = 0;

@@ -589,6 +589,7 @@ const initialLabel =
   } from '../utils/musicEngine';
   import { applyScopedTokens } from '../utils/musicTheme';
   import { getSizedCoverUrl } from '../utils/musicCover';
+  import { mountLyricStage } from '../utils/lyricScroller';
   import { bindStraightVolumeDrag, mountWavyProgress } from '../utils/wavyProgress';
 
   function formatSec(sec: number): string {
@@ -699,19 +700,31 @@ const initialLabel =
     let filterQuery = '';
     let fsRightTab: 'lyrics' | 'queue' = 'lyrics';
     let lastLyricKey = '';
-    let lastLyricsSignature = '';
     let lastPlaylistSignature = '';
     let lastQueueSignature = '';
-    let lastActiveFsLine = -1;
     let lastPaletteKey = '';
-    let userManualScrollUntil = 0;
-    let cachedFsLyricRows: HTMLElement[] = [];
-    let cachedFsWordSpans: Array<{ el: HTMLElement; start: number; dur: number; lastPct: number }> = [];
-    let fsHasWordTiming = false;
-    let fsPendingScrollRaf = 0;
     let lastMiniCurSec = -1;
     let lastMiniDurSec = -1;
     const fsLyricsViewport = document.getElementById('fs-lyrics-viewport');
+
+    const fsLyricStage = fsLyricsScroller
+      ? mountLyricStage({
+          scrollerEl: fsLyricsScroller,
+          prefersReducedMotion,
+          rowTextClass: 'block text-base font-extrabold leading-snug sm:text-lg',
+          transTextClass: 'mt-1 block text-xs font-medium text-primary sm:text-sm',
+          topSpacerClass: 'h-14',
+          bottomSpacerClass: 'h-24',
+          emptySubtitleFallback: '静心聆听旋律',
+          trackOuterWindowScroll: false,
+          onLineClick: (tSec) => {
+            engine.seekTo(tSec);
+            if (!engine.getSnapshot().isPlaying) {
+              void engine.playCurrentTrack();
+            }
+          },
+        })
+      : null;
 
     // Pure-GPU Wavy Progress controllers (mini card + fullscreen stage)
     const miniWavy = trackBar
@@ -1051,110 +1064,20 @@ const initialLabel =
     };
 
     const renderFsLyrics = (snap: MusicSnapshot) => {
-      if (!fsLyricsScroller) return;
-      const sig = `${snap.currentTrack?.id || ''}|${snap.lyrics.length}|${snap.prefs.showTranslation ? 1 : 0}|${snap.prefs.showRomaji ? 1 : 0}`;
-      if (sig === lastLyricsSignature) return;
-      lastLyricsSignature = sig;
-      lastActiveFsLine = -1;
-
-      if (snap.lyrics.length === 0) {
-        cachedFsLyricRows = [];
-        cachedFsWordSpans = [];
-        fsHasWordTiming = false;
-        fsLyricsScroller.innerHTML = `<div class="flex h-full flex-col items-center justify-center gap-2 py-16 text-center text-sm text-on-surface-variant">
-          <p class="font-bold text-on-surface">${escapeHtml(snap.currentTrack?.title || '纯音乐 / 暂无歌词')}</p>
-          <p class="text-xs opacity-80">${escapeHtml(snap.currentTrack?.artist || '静心聆听旋律')}</p>
-        </div>`;
-        return;
-      }
-
-      fsHasWordTiming = snap.hasWordTiming;
-      fsLyricsScroller.innerHTML =
-        `<div class="h-14" aria-hidden="true"></div>` +
-        snap.lyrics
-          .map((line, i) => {
-            const primaryHtml =
-              line.words && line.words.length > 0
-                ? line.words
-                    .map(
-                      (w, wi) =>
-                        `<span class="cirrus-lyric-word" data-w-start="${w.start.toFixed(3)}" data-w-dur="${w.duration.toFixed(3)}" data-w-idx="${wi}">${escapeHtml(w.text)}</span>`
-                    )
-                    .join('')
-                : escapeHtml(line.primary);
-            const romaHtml =
-              snap.prefs.showRomaji && line.romaji
-                ? `<span class="mb-0.5 block font-mono text-[11px] font-medium text-on-surface-variant opacity-80">${escapeHtml(line.romaji)}</span>`
-                : '';
-            const transHtml =
-              snap.prefs.showTranslation && line.translation
-                ? `<span class="mt-1 block text-xs font-medium text-primary sm:text-sm">${escapeHtml(line.translation)}</span>`
-                : '';
-            return `<button type="button" data-lyric-idx="${i}" data-lyric-time="${line.time.toFixed(3)}" class="cirrus-lyric-row">
-              ${romaHtml}
-              <span class="block text-base font-extrabold leading-snug sm:text-lg">${primaryHtml}</span>
-              ${transHtml}
-            </button>`;
-          })
-          .join('') +
-        `<div class="h-24" aria-hidden="true"></div>`;
-
-      cachedFsLyricRows = Array.from(fsLyricsScroller.querySelectorAll<HTMLElement>('.cirrus-lyric-row'));
-      cachedFsWordSpans = [];
-    };
-
-    const syncFsWordSweep = (cur: number) => {
-      if (!fsHasWordTiming || cachedFsWordSpans.length === 0) return;
-      if (Date.now() < userManualScrollUntil) return;
-      for (let i = 0; i < cachedFsWordSpans.length; i++) {
-        const w = cachedFsWordSpans[i];
-        const raw = ((cur - w.start) / w.dur) * 100;
-        const pct = raw <= 0 ? 0 : raw >= 100 ? 100 : Math.round(raw);
-        if (pct !== w.lastPct) {
-          w.lastPct = pct;
-          w.el.style.setProperty('--wp', `${pct}%`);
-        }
-      }
+      fsLyricStage?.renderLines({
+        trackId: snap.currentTrack?.id || '',
+        trackTitle: snap.currentTrack?.title || '纯音乐 / 暂无歌词',
+        trackArtist: snap.currentTrack?.artist || '',
+        lyrics: snap.lyrics,
+        hasWordTiming: snap.hasWordTiming,
+        showTranslation: snap.prefs.showTranslation,
+        showRomaji: snap.prefs.showRomaji,
+      });
     };
 
     const syncFsLyricActive = (snap: MusicSnapshot) => {
-      if (!fsLyricsScroller || !snap.isFullscreenOpen || fsRightTab !== 'lyrics' || cachedFsLyricRows.length === 0) return;
-      const idx = snap.activeLyricIdx;
-      if (idx !== lastActiveFsLine) {
-        const prevIdx = lastActiveFsLine;
-        lastActiveFsLine = idx;
-        if (prevIdx >= 0 && cachedFsLyricRows[prevIdx]) {
-          cachedFsLyricRows[prevIdx].classList.remove('is-active');
-        }
-        const activeRow = idx >= 0 ? cachedFsLyricRows[idx] : undefined;
-        if (activeRow) {
-          activeRow.classList.add('is-active');
-          cachedFsWordSpans = fsHasWordTiming
-            ? Array.from(activeRow.querySelectorAll<HTMLElement>('.cirrus-lyric-word')).map((el) => ({
-                el,
-                start: Number(el.dataset.wStart || 0),
-                dur: Math.max(0.05, Number(el.dataset.wDur || 0.2)),
-                lastPct: -1,
-              }))
-            : [];
-          if (Date.now() > userManualScrollUntil) {
-            if (fsPendingScrollRaf) cancelAnimationFrame(fsPendingScrollRaf);
-            fsPendingScrollRaf = requestAnimationFrame(() => {
-              fsPendingScrollRaf = 0;
-              if (!fsLyricsScroller || Date.now() <= userManualScrollUntil) return;
-              const targetTop = Math.max(0, activeRow.offsetTop - fsLyricsScroller.clientHeight * 0.36);
-              if (Math.abs(fsLyricsScroller.scrollTop - targetTop) < 3) return;
-              fsLyricsScroller.scrollTo({
-                top: targetTop,
-                behavior: prefersReducedMotion.matches ? 'auto' : 'smooth',
-              });
-            });
-          }
-        } else {
-          cachedFsWordSpans = [];
-        }
-      }
-      syncFsWordSweep(snap.currentTime);
+      const visible = snap.isFullscreenOpen && fsRightTab === 'lyrics';
+      fsLyricStage?.syncActiveLine(snap.activeLyricIdx, snap.currentTime, visible);
     };
 
     const renderFsQueue = (snap: MusicSnapshot) => {
@@ -1348,6 +1271,8 @@ const initialLabel =
         if (fsRightTab === 'queue') {
           renderFsQueue(snap);
         }
+      } else {
+        fsLyricStage?.syncActiveLine(snap.activeLyricIdx, snap.currentTime, false);
       }
     };
 
@@ -1425,29 +1350,9 @@ const initialLabel =
     fsTabQueue?.addEventListener('click', () => {
       fsRightTab = 'queue';
       syncFsRightTabUI();
-      renderFsQueue(engine.getSnapshot());
-    });
-
-    const pauseFsAutoScroll = () => {
-      userManualScrollUntil = Date.now() + 3500;
-      if (fsPendingScrollRaf) {
-        cancelAnimationFrame(fsPendingScrollRaf);
-        fsPendingScrollRaf = 0;
-      }
-    };
-    fsLyricsScroller?.addEventListener('wheel', pauseFsAutoScroll, { passive: true });
-    fsLyricsScroller?.addEventListener('touchstart', pauseFsAutoScroll, { passive: true });
-    fsLyricsScroller?.addEventListener('touchmove', pauseFsAutoScroll, { passive: true });
-    fsLyricsScroller?.addEventListener('pointerdown', pauseFsAutoScroll, { passive: true });
-    fsLyricsScroller?.addEventListener('click', (e) => {
-      const row = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-lyric-time]');
-      if (!row) return;
-      const tSec = Number(row.dataset.lyricTime || 0);
-      userManualScrollUntil = 0;
-      engine.seekTo(tSec);
-      if (!engine.getSnapshot().isPlaying) {
-        void engine.playCurrentTrack();
-      }
+      const s = engine.getSnapshot();
+      fsLyricStage?.syncActiveLine(s.activeLyricIdx, s.currentTime, false);
+      renderFsQueue(s);
     });
 
     fsQueueScroller?.addEventListener('click', (e) => {
@@ -1542,7 +1447,7 @@ const initialLabel =
         if (isOpen) miniWavy?.syncProgress(ratio, dur, playing);
         if (fsOverlay?.dataset.open === 'true') {
           fsWavy?.syncProgress(ratio, dur, playing);
-          if (fsRightTab === 'lyrics') syncFsWordSweep(cur);
+          fsLyricStage?.syncTime(cur, fsRightTab === 'lyrics');
         }
       }
     });

@@ -2017,9 +2017,9 @@ html[data-immersive="true"] .layout-shell {
   contain: layout style;
   transform-origin: left center;
   transition:
-    opacity 240ms var(--md-sys-motion-emphasized),
-    transform 260ms var(--md-sys-motion-emphasized),
-    background-color 180ms var(--md-sys-motion-emphasized);
+    opacity 280ms var(--md-sys-motion-emphasized),
+    transform 320ms var(--md-sys-motion-emphasized),
+    background-color 220ms var(--md-sys-motion-emphasized);
 }
 .cirrus-lyric-row:hover {
   opacity: 0.86;
@@ -2027,20 +2027,31 @@ html[data-immersive="true"] .layout-shell {
 }
 .cirrus-lyric-row.is-active {
   opacity: 1;
-  transform: scale(1.015);
+  transform: translate3d(4px, 0, 0);
   background-color: color-mix(in srgb, var(--md-sys-color-primary-container) 48%, transparent);
 }
 .cirrus-lyric-word {
   display: inline;
+  color: inherit;
+}
+/* Static feathered gradient on active YRC line only; JS smoothly glides --wpos (background-position-x) at 60/120fps */
+.cirrus-lyric-row.is-active .cirrus-lyric-word {
   background-image: linear-gradient(
     90deg,
     var(--md-sys-color-primary) 0%,
-    var(--md-sys-color-primary) var(--wp, 0%),
-    color-mix(in srgb, var(--md-sys-color-on-surface) 56%, transparent) var(--wp, 0%),
-    color-mix(in srgb, var(--md-sys-color-on-surface) 56%, transparent) 100%
+    var(--md-sys-color-primary) 42%,
+    color-mix(in srgb, var(--md-sys-color-on-surface) 44%, transparent) 58%,
+    color-mix(in srgb, var(--md-sys-color-on-surface) 44%, transparent) 100%
   );
+  background-size: 240% 100%;
+  background-position-x: var(--wpos, 100%);
+  background-position-y: 0;
+  background-repeat: no-repeat;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
   -webkit-background-clip: text;
   background-clip: text;
+  -webkit-text-fill-color: transparent;
   color: transparent;
 }
 
