@@ -7,6 +7,7 @@ import {
   hexFromArgb,
 } from '@materialx/material-color-utilities';
 import { generateM3TokensFromHex } from './m3Theme';
+import { extractCoverUrlForCorsSample } from './musicCover';
 
 export interface CoverPalette {
   seedHex: string;
@@ -115,11 +116,12 @@ export async function extractCoverPalette(coverUrl: string, fallbackKey: string)
   if (existing) return existing;
 
   const task = (async (): Promise<CoverPalette> => {
+    const sampleUrl = extractCoverUrlForCorsSample(key);
     const candidates: string[] = [];
-    if (key.startsWith('/') || key.startsWith('data:image/')) {
-      candidates.push(key);
-    } else if (/^https?:\/\//i.test(key)) {
-      const httpsUrl = key.replace(/^http:\/\//i, 'https://');
+    if (sampleUrl.startsWith('/') || sampleUrl.startsWith('data:image/')) {
+      candidates.push(sampleUrl);
+    } else if (/^https?:\/\//i.test(sampleUrl)) {
+      const httpsUrl = sampleUrl.replace(/^http:\/\//i, 'https://');
       // Probe Worker /api/image-cors once so local static preview avoids noisy cross-origin console errors
       if (corsProxyStatus === 'unknown') {
         try {

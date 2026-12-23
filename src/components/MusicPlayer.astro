@@ -40,13 +40,14 @@ const initialLabel =
       <!-- Top Now Playing Header -->
       <div class="relative z-10 flex shrink-0 items-center gap-3 px-4 pb-2.5 pt-4">
         <div class="relative h-14 w-14 shrink-0 overflow-hidden rounded-2xl bg-primary-container shadow-sm">
-          <img
-            id="music-cover"
-            src="/images/cover-m3.jpg"
-            alt="专辑封面"
-            referrerpolicy="no-referrer"
-            class="h-full w-full object-cover"
-          />
+            <img
+              id="music-cover"
+              src="/images/cover-m3.jpg"
+              alt="专辑封面"
+              decoding="async"
+              referrerpolicy="no-referrer"
+              class="h-full w-full object-cover"
+            />
         </div>
         <div class="min-w-0 flex-1">
           <div id="music-title" class="truncate text-sm font-extrabold text-on-surface">
@@ -410,6 +411,8 @@ const initialLabel =
               id="fs-cover"
               src="/images/cover-m3.jpg"
               alt="专辑封面"
+              decoding="async"
+              fetchpriority="high"
               referrerpolicy="no-referrer"
               class="fs-cover-img h-full w-full object-cover transition-transform duration-500"
             />
@@ -587,6 +590,7 @@ const initialLabel =
     type MusicSnapshot,
   } from '../utils/musicEngine';
   import { applyScopedTokens } from '../utils/musicTheme';
+  import { getSizedCoverUrl } from '../utils/musicCover';
   import { bindStraightVolumeDrag, mountWavyProgress } from '../utils/wavyProgress';
 
   function formatSec(sec: number): string {
@@ -1121,7 +1125,7 @@ const initialLabel =
             }">
               <button type="button" data-fs-play-idx="${idx}" class="flex min-w-0 flex-1 items-center gap-3 text-left cursor-pointer">
                 <span class="m3e-tabular w-6 shrink-0 font-mono text-[11px] opacity-70">${String(idx + 1).padStart(2, '0')}</span>
-                <img src="${escapeHtml(t.cover)}" alt="" referrerpolicy="no-referrer" class="h-9 w-9 shrink-0 rounded-xl object-cover" />
+                <img src="${escapeHtml(getSizedCoverUrl(t.cover, 160))}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="h-9 w-9 shrink-0 rounded-xl object-cover" />
                 <span class="min-w-0 flex-1">
                   <span class="block truncate text-xs font-bold">${escapeHtml(t.title)}</span>
                   <span class="block truncate text-[11px] opacity-75">${escapeHtml(t.artist)}</span>
@@ -1175,14 +1179,16 @@ const initialLabel =
       const t = snap.currentTrack;
 
       if (t) {
-        if (coverEl && coverEl.dataset.src !== t.cover) {
-          coverEl.dataset.src = t.cover;
-          coverEl.src = t.cover;
+        const miniCover = getSizedCoverUrl(t.cover, 240);
+        const hdCover = getSizedCoverUrl(t.cover, 800);
+        if (coverEl && coverEl.dataset.src !== miniCover) {
+          coverEl.dataset.src = miniCover;
+          coverEl.src = miniCover;
           coverEl.alt = t.title;
         }
-        if (fsCoverEl && fsCoverEl.dataset.src !== t.cover) {
-          fsCoverEl.dataset.src = t.cover;
-          fsCoverEl.src = t.cover;
+        if (fsCoverEl && fsCoverEl.dataset.src !== hdCover) {
+          fsCoverEl.dataset.src = hdCover;
+          fsCoverEl.src = hdCover;
           fsCoverEl.alt = t.title;
         }
         if (titleEl) titleEl.textContent = t.title;

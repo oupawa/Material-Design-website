@@ -2579,6 +2579,7 @@ const ALLOWED_MUSIC_SERVERS = new Set(['netease', 'tencent', 'kugou', 'baidu', '
 const ALLOWED_MUSIC_TYPES = new Set(['playlist', 'song', 'album', 'artist']);
 const MUSIC_PLAYLIST_TTL_SEC = 1800; // 30m
 const MUSIC_LYRIC_TTL_SEC = 86400; // 24h
+const MUSIC_COVER_TTL_SEC = 604800; // 7d
 const COLISTEN_ROOM_TTL_SEC = 14400; // 4h
 const COLISTEN_KEY_PREFIX = 'colisten_room_v1:';
 
@@ -2592,6 +2593,131 @@ interface WorkerMusicTrack {
   cover: string;
   src: string;
   lrc: string;
+}
+
+function upgradeMusicCoverUrl(rawUrl: string, size = 800): string {
+  const safeSize = Math.max(80, Math.min(1200, Math.round(size)));
+  const cleaned = toHttpsUrl(rawUrl);
+  if (!cleaned) return '';
+  try {
+    const u = new URL(cleaned);
+    const host = u.hostname.toLowerCase();
+    if (host.endsWith('music.126.net')) {
+      u.protocol = 'https:';
+      u.searchParams.set('param', `${safeSize}y${safeSize}`);
+      return u.toString();
+    }
+    if (host.endsWith('gtimg.cn') || host.endsWith('y.qq.com')) {
+      const qqSize = safeSize >= 700 ? 800 : safeSize >= 420 ? 500 : safeSize >= 220 ? 300 : 150;
+      u.pathname = u.pathname.replace(/T002R\d+x\d+/i, `T002R${qqSize}x${qqSize}`);
+      return u.toString();
+    }
+    if (host.endsWith('kugou.com')) {
+      const kgSize = safeSize >= 400 ? 480 : 240;
+      u.pathname = u.pathname.replace(/\/stdmusic\/\d+\//i, `/stdmusic/${kgSize}/`);
+      return u.toString();
+    }
+  } catch {
+    // Keep original URL on parse failure
+  }
+  return cleaned;
+}
+
+function isDirectCoverCdnUrl(rawUrl: string): boolean {
+  try {
+    const u = new URL(rawUrl);
+    const host = u.hostname.toLowerCase();
+    if (
+      host.endsWith('music.126.net') ||
+      host.endsWith('gtimg.cn') ||
+      host.endsWith('y.qq.com') ||
+      host.endsWith('kugou.com') ||
+      host.endsWith('kuwo.cn')
+    ) {
+      return true;
+    }
+    return /\.(jpg|jpeg|png|webp|avif)$/i.test(u.pathname);
+  } catch {
+    return false;
+  }
+}
+
+async function enrichNeteaseTracksMetadata(tracks: WorkerMusicTrack[]): Promise<void> {
+  const numericIds = Array.from(
+    new Set(tracks.map((t) => t.songId).filter((id) => /^\d{4,16}$/.test(id)))
+  );
+  if (numericIds.length === 0) return;
+
+  const metaMap = new Map<string, { picUrl: string; album: string; duration: number }>();
+  const chunkSize = 250;
+  const maxChunks = 4;
+
+  for (let c = 0; c < Math.min(maxChunks, Math.ceil(numericIds.length / chunkSize)); c++) {
+    const chunk = numericIds.slice(c * chunkSize, (c + 1) * chunkSize);
+    try {
+      const body = new URLSearchParams({
+        c: JSON.stringify(chunk.map((id) => ({ id: Number(id) }))),
+      });
+      const res = await fetch('https://music.163.com/api/v3/song/detail', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          Referer: 'https://music.163.com/',
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36',
+          Accept: 'application/json',
+        },
+        body: body.toString(),
+        signal: AbortSignal.timeout(5500),
+      });
+      if (!res.ok) continue;
+      const json = (await res.json()) as {
+        songs?: Array<{
+          id?: number | string;
+          dt?: number;
+          al?: { name?: string; picUrl?: string };
+        }>;
+      };
+      for (const song of json.songs || []) {
+        const sid = String(song?.id || '').trim();
+        const picUrl = toHttpsUrl(song?.al?.picUrl || '');
+        if (!sid) continue;
+        metaMap.set(sid, {
+          picUrl,
+          album: typeof song?.al?.name === 'string' ? song.al.name.trim() : '',
+          duration: typeof song?.dt === 'number' && song.dt > 0 ? Math.round(song.dt / 1000) : 0,
+        });
+      }
+    } catch {
+      // Fail open; remaining covers will upgrade on-demand via /api/music/cover
+    }
+  }
+
+  for (const track of tracks) {
+    const meta = track.songId ? metaMap.get(track.songId) : undefined;
+    if (meta?.picUrl) {
+      track.cover = upgradeMusicCoverUrl(meta.picUrl, 800);
+    }
+    if (meta?.album && (!track.album || track.album === '网易云歌单')) {
+      track.album = meta.album;
+    }
+    if (meta?.duration && !track.duration) {
+      track.duration = meta.duration;
+    }
+  }
+}
+
+function finalizeTrackCoverUrl(rawCover: string): string {
+  const cleaned = toHttpsUrl(rawCover);
+  if (!cleaned) return '/images/cover-m3.jpg';
+  if (cleaned.startsWith('/')) return cleaned;
+  if (isDirectCoverCdnUrl(cleaned)) {
+    return upgradeMusicCoverUrl(cleaned, 800);
+  }
+  if (isSafePublicHttpsUrl(cleaned)) {
+    return `/api/music/cover?url=${encodeURIComponent(cleaned)}&size=800`;
+  }
+  return cleaned;
 }
 
 function extractSongIdFromMeting(item: Record<string, unknown>, fallbackIdx: number): string {
@@ -2618,9 +2744,9 @@ async function handleMusicPlaylistRoute(request: Request, env: Env, url: URL): P
   }
 
   const kv = getSiteKv(env);
-  const kvKey = `music_playlist_v1:${server}:${type}:${id}`;
+  const kvKey = `music_playlist_v2:${server}:${type}:${id}`;
   const edgeCache = getEdgeCache();
-  const cacheUrl = new Request(`https://music-cache.sonetto.internal/v1/playlist/${server}/${type}/${id}`);
+  const cacheUrl = new Request(`https://music-cache.sonetto.internal/v2/playlist/${server}/${type}/${id}`);
 
   if (!forceRefresh && edgeCache && request.method === 'GET') {
     try {
@@ -2675,6 +2801,14 @@ async function handleMusicPlaylistRoute(request: Request, env: Env, url: URL): P
 
       if (tracks.length === 0) continue;
 
+      // Upgrade NetEase covers to direct 800x800 CDN URLs (+ real album names & durations) in 1 batch call
+      if (server === 'netease') {
+        await enrichNeteaseTracksMetadata(tracks);
+      }
+      for (const track of tracks) {
+        track.cover = finalizeTrackCoverUrl(track.cover);
+      }
+
       const payload = {
         ok: true,
         server,
@@ -2710,6 +2844,113 @@ async function handleMusicPlaylistRoute(request: Request, env: Env, url: URL): P
   }
 
   return jsonResponse({ ok: false, server, type, id, tracks: [], error: '歌单上游镜像暂时不可用' }, 502, 'no-store');
+}
+
+async function handleMusicCoverRoute(request: Request, env: Env, url: URL): Promise<Response> {
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    return jsonResponse({ error: 'Method Not Allowed' }, 405);
+  }
+  const rawTarget = toHttpsUrl(url.searchParams.get('url') || '');
+  if (!rawTarget || !isSafePublicHttpsUrl(rawTarget)) {
+    return jsonResponse({ error: 'Invalid cover URL' }, 400);
+  }
+  const reqSize = Number(url.searchParams.get('size') || '800');
+  const size = Number.isFinite(reqSize) ? Math.max(80, Math.min(1200, Math.round(reqSize))) : 800;
+
+  if (isDirectCoverCdnUrl(rawTarget)) {
+    return new Response(null, {
+      status: 302,
+      headers: {
+        Location: upgradeMusicCoverUrl(rawTarget, size),
+        'Cache-Control': `public, max-age=${MUSIC_COVER_TTL_SEC}, s-maxage=${MUSIC_COVER_TTL_SEC}`,
+      },
+    });
+  }
+
+  const kv = getSiteKv(env);
+  const edgeCache = getEdgeCache();
+  const hash = md5Hex(rawTarget);
+  const kvKey = `music_cover_v1:${hash}`;
+  const cacheUrl = new Request(`https://music-cache.sonetto.internal/v1/cover/${hash}`);
+
+  let resolvedBase = '';
+  if (edgeCache && request.method === 'GET') {
+    try {
+      const hit = await edgeCache.match(cacheUrl);
+      if (hit) resolvedBase = (await hit.text()).trim();
+    } catch {}
+  }
+  if (!resolvedBase && kv) {
+    try {
+      const cached = await kv.get(kvKey);
+      if (cached) resolvedBase = cached.trim();
+    } catch {}
+  }
+
+  if (!resolvedBase) {
+    let current = rawTarget;
+    for (let hop = 0; hop < 3; hop++) {
+      if (!isSafePublicHttpsUrl(current)) break;
+      try {
+        const res = await fetch(current, {
+          method: 'GET',
+          redirect: 'manual',
+          headers: {
+            'User-Agent':
+              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36',
+            Accept: 'image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8',
+          },
+          signal: AbortSignal.timeout(5000),
+        });
+        const loc = res.headers.get('location');
+        if (res.status >= 300 && res.status < 400 && loc) {
+          const next = toHttpsUrl(new URL(loc, current).toString());
+          if (!isSafePublicHttpsUrl(next)) break;
+          current = next;
+          if (isDirectCoverCdnUrl(current)) {
+            resolvedBase = current;
+            break;
+          }
+          continue;
+        }
+        break;
+      } catch {
+        break;
+      }
+    }
+
+    if (resolvedBase) {
+      if (kv) {
+        try {
+          await kv.put(kvKey, resolvedBase, { expirationTtl: MUSIC_COVER_TTL_SEC });
+        } catch {}
+      }
+      if (edgeCache) {
+        try {
+          await edgeCache.put(
+            cacheUrl,
+            new Response(resolvedBase, {
+              headers: {
+                'Content-Type': 'text/plain; charset=utf-8',
+                'Cache-Control': `public, max-age=${MUSIC_COVER_TTL_SEC}`,
+              },
+            })
+          );
+        } catch {}
+      }
+    }
+  }
+
+  const finalTarget = resolvedBase ? upgradeMusicCoverUrl(resolvedBase, size) : rawTarget;
+  return new Response(null, {
+    status: 302,
+    headers: {
+      Location: finalTarget,
+      'Cache-Control': resolvedBase
+        ? `public, max-age=${MUSIC_COVER_TTL_SEC}, s-maxage=${MUSIC_COVER_TTL_SEC}`
+        : 'no-store',
+    },
+  });
 }
 
 async function handleMusicLyricRoute(request: Request, env: Env, url: URL): Promise<Response> {
@@ -3270,9 +3511,12 @@ export default {
       return handleRssFeedRoute(request, env, url);
     }
 
-    // 4c. Music Edge Proxy (Playlist, Rich YRC Lyrics) & Co-listening Sync Room
+    // 4c. Music Edge Proxy (Playlist, HD Cover Resolver, Rich YRC Lyrics) & Co-listening Sync Room
     if (url.pathname === '/api/music/playlist' || url.pathname === '/api/music/playlist/') {
       return handleMusicPlaylistRoute(request, env, url);
+    }
+    if (url.pathname === '/api/music/cover' || url.pathname === '/api/music/cover/') {
+      return handleMusicCoverRoute(request, env, url);
     }
     if (url.pathname === '/api/music/lyric' || url.pathname === '/api/music/lyric/') {
       return handleMusicLyricRoute(request, env, url);

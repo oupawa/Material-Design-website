@@ -1,4 +1,5 @@
 import type { MusicPlaylistSource, MusicServer, MusicTrack } from '../config/musicConfig';
+import { getSizedCoverUrl } from './musicCover';
 import {
   findActiveLyricIndex,
   parseRichLyrics,
@@ -426,14 +427,21 @@ export class SonettoMusicEngine {
     const t = this.getCurrentTrack();
     if (!t) return;
     try {
-      const artworkSrc = t.cover.startsWith('/') ? new URL(t.cover, window.location.origin).toString() : t.cover;
+      const rawArtwork = getSizedCoverUrl(t.cover, 800);
+      const artworkSrc = rawArtwork.startsWith('/')
+        ? new URL(rawArtwork, window.location.origin).toString()
+        : rawArtwork;
+      const smallArtwork = getSizedCoverUrl(t.cover, 256);
+      const smallArtworkSrc = smallArtwork.startsWith('/')
+        ? new URL(smallArtwork, window.location.origin).toString()
+        : smallArtwork;
       navigator.mediaSession.metadata = new MediaMetadata({
         title: t.title,
         artist: t.artist,
         album: t.album || 'Sonetto_Library',
         artwork: [
-          { src: artworkSrc, sizes: '256x256', type: 'image/jpeg' },
-          { src: artworkSrc, sizes: '512x512', type: 'image/jpeg' },
+          { src: smallArtworkSrc, sizes: '256x256', type: 'image/jpeg' },
+          { src: artworkSrc, sizes: '800x800', type: 'image/jpeg' },
         ],
       });
     } catch {}
@@ -637,7 +645,7 @@ export class SonettoMusicEngine {
           return data.tracks.map((t, i) => ({
             ...t,
             id: t.id || `${pl.server}-${i}`,
-            cover: toHttps(t.cover) || '/images/cover-m3.jpg',
+            cover: getSizedCoverUrl(toHttps(t.cover), 800),
             src: toHttps(t.src),
             lrc: toHttps(t.lrc),
           }));
@@ -668,7 +676,7 @@ export class SonettoMusicEngine {
               artist: String(item.artist || item.author || 'Unknown Artist').trim(),
               album: String(item.album || pl.name || '网易云歌单').trim(),
               duration: 0,
-              cover: toHttps(item.pic || item.cover) || '/images/cover-m3.jpg',
+              cover: getSizedCoverUrl(toHttps(item.pic || item.cover), 800),
               src: toHttps(item.url),
               lrc: toHttps(item.lrc),
             };

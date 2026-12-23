@@ -98,6 +98,8 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
               id="mh-cover"
               src="/images/cover-m3.jpg"
               alt="当前曲目封面"
+              decoding="async"
+              fetchpriority="high"
               referrerpolicy="no-referrer"
               class="h-full w-full object-cover transition-transform duration-500"
             />
@@ -618,6 +620,7 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
   import { getOrCreateMusicEngine, type MusicSnapshot } from '../utils/musicEngine';
   import { formatDurationZh } from '../utils/musicStats';
   import { applyScopedTokens } from '../utils/musicTheme';
+  import { getSizedCoverUrl } from '../utils/musicCover';
   import { bindStraightVolumeDrag, mountWavyProgress } from '../utils/wavyProgress';
 
   function formatSec(sec: number): string {
@@ -930,7 +933,7 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
             <div class="m3e-seg-item flex min-h-[60px] items-center gap-2 py-2 pl-3.5 pr-3 sm:pr-4 ${isCur ? 'is-selected' : ''}">
               <button type="button" data-mh-play-idx="${idx}" class="flex min-w-0 flex-1 items-center gap-3 text-left cursor-pointer">
                 <span class="m3e-tabular w-6 shrink-0 font-mono text-[11px] opacity-70">${String(idx + 1).padStart(2, '0')}</span>
-                <img src="${escapeHtml(t.cover)}" alt="" referrerpolicy="no-referrer" class="h-9 w-9 shrink-0 rounded-xl object-cover" />
+                <img src="${escapeHtml(getSizedCoverUrl(t.cover, 160))}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="h-9 w-9 shrink-0 rounded-xl object-cover" />
                 <span class="min-w-0 flex-1">
                   <span class="block truncate text-xs font-bold sm:text-sm">${escapeHtml(t.title)}</span>
                   <span class="block truncate text-[11px] opacity-75">${escapeHtml(t.artist)}</span>
@@ -1025,7 +1028,7 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
                 (t, i) => `
               <div class="m3e-seg-item flex min-h-[60px] items-center gap-3 py-2.5 pl-4 pr-5">
                 <span class="m3e-tabular w-5 shrink-0 font-mono text-xs font-extrabold text-primary">${i + 1}</span>
-                <img src="${escapeHtml(t.cover)}" alt="" referrerpolicy="no-referrer" class="h-9 w-9 shrink-0 rounded-xl object-cover" />
+                <img src="${escapeHtml(getSizedCoverUrl(t.cover, 160))}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="h-9 w-9 shrink-0 rounded-xl object-cover" />
                 <span class="min-w-0 flex-1">
                   <span class="block truncate text-xs font-bold text-on-surface">${escapeHtml(t.title)}</span>
                   <span class="block truncate text-[11px] text-on-surface-variant">${escapeHtml(t.artist)}</span>
@@ -1091,9 +1094,10 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
       // Track Info & Cover
       const t = snap.currentTrack;
       if (t) {
-        if (coverEl && coverEl.dataset.src !== t.cover) {
-          coverEl.dataset.src = t.cover;
-          coverEl.src = t.cover;
+        const hdCover = getSizedCoverUrl(t.cover, 800);
+        if (coverEl && coverEl.dataset.src !== hdCover) {
+          coverEl.dataset.src = hdCover;
+          coverEl.src = hdCover;
           coverEl.alt = t.title;
         }
         if (titleEl) titleEl.textContent = t.title;
