@@ -225,7 +225,7 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
         </div>
 
         <!-- Right Pane: Full Interactive Lyrics -->
-        <div class="min-w-0 flex h-[360px] flex-col overflow-hidden rounded-[24px] bg-surface-container/72 p-4 ring-1 ring-outline-variant/40 backdrop-blur-xl sm:h-[440px] sm:p-5 lg:col-span-7 lg:h-[470px]">
+        <div class="min-w-0 flex h-[360px] flex-col overflow-hidden rounded-[24px] bg-surface-container/88 p-4 ring-1 ring-outline-variant/40 sm:h-[440px] sm:p-5 lg:col-span-7 lg:h-[470px]">
           <div class="mb-3 flex shrink-0 flex-wrap items-center justify-between gap-2">
             <div class="flex items-center gap-2 text-xs font-extrabold text-on-surface">
               <Icon name="lyrics" size={16} class="text-primary" />
@@ -237,8 +237,10 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
             </div>
           </div>
 
-          <div id="mh-lyrics-scroller" class="no-scrollbar cirrus-lyrics-scroller min-h-0 flex-1 space-y-1 overflow-y-auto pr-0.5">
-            <div class="py-16 text-center text-sm text-on-surface-variant">暂无歌词</div>
+          <div class="cirrus-lyrics-viewport flex min-h-0 flex-1 flex-col">
+            <div id="mh-lyrics-scroller" class="no-scrollbar cirrus-lyrics-scroller min-h-0 flex-1 space-y-1 overflow-y-auto pr-0.5">
+              <div class="py-16 text-center text-sm text-on-surface-variant">暂无歌词</div>
+            </div>
           </div>
         </div>
       </div>
@@ -752,7 +754,15 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
     let lastPlaylistsSig = '';
     let lastQueueSig = '';
     let lastRoomMembersSig = '';
+    let lastStatsSig = '';
+    let lastCurSec = -1;
+    let lastDurSec = -1;
     let userManualScrollUntil = 0;
+    let windowScrollQuietUntil = 0;
+    let cachedLyricRows: HTMLElement[] = [];
+    let cachedWordSpans: Array<{ el: HTMLElement; start: number; dur: number; lastPct: number }> = [];
+    let pendingScrollRaf = 0;
+    let currentHasWordTiming = false;
 
     const formatJoinTime = (ts: number): string => {
       if (!Number.isFinite(ts) || ts <= 0) return '';
@@ -865,6 +875,9 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
       lastActiveLine = -1;
 
       if (snap.lyrics.length === 0) {
+        cachedLyricRows = [];
+        cachedWordSpans = [];
+        currentHasWordTiming = false;
         lyricsScroller.innerHTML = `<div class="flex h-full flex-col items-center justify-center gap-1.5 py-16 text-center text-sm text-on-surface-variant">
           <p class="font-bold text-on-surface">${escapeHtml(snap.currentTrack?.title || '暂无歌词')}</p>
           <p class="text-xs opacity-80">${escapeHtml(snap.currentTrack?.artist || '')}</p>
@@ -872,10 +885,11 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
         return;
       }
 
+      currentHasWordTiming = snap.hasWordTiming;
       lyricsScroller.innerHTML =
         `<div class="h-10" aria-hidden="true"></div>` +
         snap.lyrics
-          .map((line, i) => {
+          .map((line) => {
             const primaryHtml =
               line.words && line.words.length > 0
                 ? line.words
@@ -901,34 +915,69 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
           })
           .join('') +
         `<div class="h-20" aria-hidden="true"></div>`;
+
+      cachedLyricRows = Array.from(lyricsScroller.querySelectorAll<HTMLElement>('.cirrus-lyric-row'));
+      cachedWordSpans = [];
+    };
+
+    const syncWordSweep = (cur: number) => {
+      if (!currentHasWordTiming || cachedWordSpans.length === 0) return;
+      const now = Date.now();
+      if (now < windowScrollQuietUntil || now < userManualScrollUntil) return;
+      for (let i = 0; i < cachedWordSpans.length; i++) {
+        const w = cachedWordSpans[i];
+        const raw = ((cur - w.start) / w.dur) * 100;
+        const pct = raw <= 0 ? 0 : raw >= 100 ? 100 : Math.round(raw);
+        if (pct !== w.lastPct) {
+          w.lastPct = pct;
+          w.el.style.setProperty('--wp', `${pct}%`);
+        }
+      }
     };
 
     const syncLyricHighlight = (snap: MusicSnapshot) => {
-      if (!lyricsScroller) return;
+      if (!lyricsScroller || cachedLyricRows.length === 0) return;
       const idx = snap.activeLyricIdx;
-      const rows = lyricsScroller.querySelectorAll<HTMLElement>('.cirrus-lyric-row');
       if (idx !== lastActiveLine) {
+        const prevIdx = lastActiveLine;
         lastActiveLine = idx;
-        rows.forEach((row, i) => row.classList.toggle('is-active', i === idx));
-        const activeRow = rows[idx];
-        if (activeRow && Date.now() > userManualScrollUntil) {
-          const targetTop = activeRow.offsetTop - lyricsScroller.clientHeight * 0.36;
-          lyricsScroller.scrollTo({
-            top: Math.max(0, targetTop),
-            behavior: prefersReducedMotion.matches ? 'auto' : 'smooth',
-          });
+        if (prevIdx >= 0 && cachedLyricRows[prevIdx]) {
+          cachedLyricRows[prevIdx].classList.remove('is-active');
+        }
+        const activeRow = idx >= 0 ? cachedLyricRows[idx] : undefined;
+        if (activeRow) {
+          activeRow.classList.add('is-active');
+          cachedWordSpans = currentHasWordTiming
+            ? Array.from(activeRow.querySelectorAll<HTMLElement>('.cirrus-lyric-word')).map((el) => ({
+                el,
+                start: Number(el.dataset.wStart || 0),
+                dur: Math.max(0.05, Number(el.dataset.wDur || 0.2)),
+                lastPct: -1,
+              }))
+            : [];
+
+          const now = Date.now();
+          if (now > userManualScrollUntil && now > windowScrollQuietUntil) {
+            if (pendingScrollRaf) cancelAnimationFrame(pendingScrollRaf);
+            pendingScrollRaf = requestAnimationFrame(() => {
+              pendingScrollRaf = 0;
+              const tNow = Date.now();
+              if (!lyricsScroller || tNow <= userManualScrollUntil || tNow <= windowScrollQuietUntil) return;
+              const rect = lyricsScroller.getBoundingClientRect();
+              if (rect.bottom <= 0 || rect.top >= window.innerHeight) return;
+              const targetTop = Math.max(0, activeRow.offsetTop - lyricsScroller.clientHeight * 0.36);
+              if (Math.abs(lyricsScroller.scrollTop - targetTop) < 3) return;
+              lyricsScroller.scrollTo({
+                top: targetTop,
+                behavior: prefersReducedMotion.matches ? 'auto' : 'smooth',
+              });
+            });
+          }
+        } else {
+          cachedWordSpans = [];
         }
       }
-      const activeRow = rows[idx];
-      if (activeRow && snap.hasWordTiming) {
-        const cur = snap.currentTime;
-        activeRow.querySelectorAll<HTMLElement>('.cirrus-lyric-word').forEach((span) => {
-          const start = Number(span.dataset.wStart || 0);
-          const dur = Number(span.dataset.wDur || 0.2);
-          const pct = Math.max(0, Math.min(100, ((cur - start) / dur) * 100));
-          span.style.setProperty('--wp', `${pct.toFixed(1)}%`);
-        });
-      }
+      syncWordSweep(snap.currentTime);
     };
 
     const renderPlaylists = (snap: MusicSnapshot) => {
@@ -970,7 +1019,7 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
 
     const renderQueue = (snap: MusicSnapshot) => {
       if (!queueListEl) return;
-      const sig = `${snap.activePlaylistId}|${snap.currentIdx}|${queueFilter}|${snap.tracks.map((t) => t.id).join(',')}`;
+      const sig = `${snap.activePlaylistId}|${snap.currentIdx}|${queueFilter}|${snap.tracksVersion}`;
       if (sig === lastQueueSig) return;
       lastQueueSig = sig;
 
@@ -1024,8 +1073,11 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
         .join('');
     };
 
-    const renderStats = () => {
+    const renderStats = (force = false) => {
       const s = engine!.getStats();
+      const sig = `${s.totalSeconds}|${s.totalPlays}|${s.todaySeconds}|${s.topTracks.length}`;
+      if (!force && sig === lastStatsSig) return;
+      lastStatsSig = sig;
       if (statTotalTime) statTotalTime.textContent = formatDurationZh(s.totalSeconds);
       if (statMonthTime) statMonthTime.textContent = `近 30 天：${formatDurationZh(s.monthSeconds)}`;
       if (statStreakDays) statStreakDays.textContent = `${s.streakDays} 天`;
@@ -1175,8 +1227,16 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
 
       // Progress & Wavy Bar
       const ratio = snap.duration > 0 ? Math.max(0, Math.min(1, snap.currentTime / snap.duration)) : 0;
-      if (curEl) curEl.textContent = formatSec(snap.currentTime);
-      if (durEl) durEl.textContent = snap.duration > 0 ? formatSec(snap.duration) : '--:--';
+      const curSec = Math.floor(snap.currentTime || 0);
+      const durSec = Math.floor(snap.duration || 0);
+      if (curEl && curSec !== lastCurSec) {
+        lastCurSec = curSec;
+        curEl.textContent = formatSec(snap.currentTime);
+      }
+      if (durEl && durSec !== lastDurSec) {
+        lastDurSec = durSec;
+        durEl.textContent = snap.duration > 0 ? formatSec(snap.duration) : '--:--';
+      }
       wavyCtrl?.setPlaying(snap.isPlaying);
       wavyCtrl?.syncProgress(ratio, snap.duration, snap.isPlaying);
 
@@ -1267,8 +1327,27 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
       { signal }
     );
 
-    lyricsScroller?.addEventListener('wheel', () => (userManualScrollUntil = Date.now() + 3500), { passive: true, signal });
-    lyricsScroller?.addEventListener('touchstart', () => (userManualScrollUntil = Date.now() + 3500), { passive: true, signal });
+    const pauseAutoScrollInner = () => {
+      userManualScrollUntil = Date.now() + 3500;
+      if (pendingScrollRaf) {
+        cancelAnimationFrame(pendingScrollRaf);
+        pendingScrollRaf = 0;
+      }
+    };
+    const pauseAutoScrollOuter = () => {
+      windowScrollQuietUntil = Date.now() + 900;
+      if (pendingScrollRaf) {
+        cancelAnimationFrame(pendingScrollRaf);
+        pendingScrollRaf = 0;
+      }
+    };
+    lyricsScroller?.addEventListener('wheel', pauseAutoScrollInner, { passive: true, signal });
+    lyricsScroller?.addEventListener('touchstart', pauseAutoScrollInner, { passive: true, signal });
+    lyricsScroller?.addEventListener('touchmove', pauseAutoScrollInner, { passive: true, signal });
+    lyricsScroller?.addEventListener('pointerdown', pauseAutoScrollInner, { passive: true, signal });
+    window.addEventListener('wheel', pauseAutoScrollOuter, { passive: true, signal });
+    window.addEventListener('touchmove', pauseAutoScrollOuter, { passive: true, signal });
+    window.addEventListener('scroll', pauseAutoScrollOuter, { passive: true, signal });
     lyricsScroller?.addEventListener(
       'click',
       (e) => {
@@ -1362,7 +1441,7 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
       'click',
       () => {
         engine!.resetStats();
-        renderStats();
+        renderStats(true);
       },
       { signal }
     );
@@ -1424,6 +1503,22 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
     prefShortcuts?.addEventListener('change', () => engine!.updatePrefs({ shortcutsEnabled: prefShortcuts.checked }), { signal });
 
     const unsub = engine.subscribe(renderSnapshot);
+    const unsubTime = engine.subscribeTime((cur, dur, _idx, playing) => {
+      const curSec = Math.floor(cur || 0);
+      const durSec = Math.floor(dur || 0);
+      if (curEl && curSec !== lastCurSec) {
+        lastCurSec = curSec;
+        curEl.textContent = formatSec(cur);
+      }
+      if (durEl && durSec !== lastDurSec) {
+        lastDurSec = durSec;
+        durEl.textContent = dur > 0 ? formatSec(dur) : '--:--';
+      }
+      if (dur > 0) {
+        wavyCtrl?.syncProgress(cur / dur, dur, playing);
+      }
+      syncWordSweep(cur);
+    });
 
     // Auto-join ?room=XXXXXX from invite link
     const roomParam = new URLSearchParams(window.location.search).get('room');
@@ -1438,6 +1533,8 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
       'astro:before-swap',
       () => {
         unsub();
+        unsubTime();
+        if (pendingScrollRaf) cancelAnimationFrame(pendingScrollRaf);
         wavyCtrl?.destroy();
         ac.abort();
       },

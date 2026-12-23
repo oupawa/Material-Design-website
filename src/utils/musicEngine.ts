@@ -71,6 +71,7 @@ export interface CoListenState {
 
 export interface MusicSnapshot {
   tracks: MusicTrack[];
+  tracksVersion: number;
   playlists: MusicPlaylistSource[];
   activePlaylistId: string;
   currentIdx: number;
@@ -94,6 +95,7 @@ export interface MusicSnapshot {
 }
 
 type MusicListener = (snap: MusicSnapshot) => void;
+type MusicTimeListener = (currentTime: number, duration: number, activeLyricIdx: number, isPlaying: boolean) => void;
 
 const VOL_KEY = 'sonetto_music_volume_v1';
 const PREFS_KEY = 'sonetto_music_prefs_v2';
@@ -179,6 +181,7 @@ export class SonettoMusicEngine {
   private builtInPlaylists: MusicPlaylistSource[] = [];
   private customPlaylists: MusicPlaylistSource[] = [];
   private tracks: MusicTrack[] = [];
+  private tracksVersion = 1;
   private currentIdx = 0;
   private isPlaying = false;
   private isLoadingPlaylist = false;
@@ -187,6 +190,9 @@ export class SonettoMusicEngine {
   private lastNonZeroVolume = 0.65;
   private statusHint = '';
   private lyrics: RichLyricLine[] = [];
+  private hasTranslation = false;
+  private hasRomaji = false;
+  private hasWordTiming = false;
   private activeLyricIdx = -1;
   private palette: CoverPalette = buildFallbackCoverPalette('sonetto');
   private isFullscreenOpen = false;
@@ -195,6 +201,8 @@ export class SonettoMusicEngine {
   private skipTimer: number | null = null;
   private fadeRafId = 0;
   private listeners = new Set<MusicListener>();
+  private timeListeners = new Set<MusicTimeListener>();
+  private lastMediaPosSyncMs = 0;
   private lyricReqSeq = 0;
   private paletteReqSeq = 0;
   private playlistReqSeq = 0;
@@ -352,6 +360,7 @@ export class SonettoMusicEngine {
     const dur = Number.isFinite(this.audio.duration) && this.audio.duration > 0 ? this.audio.duration : t?.duration || 0;
     return {
       tracks: this.tracks,
+      tracksVersion: this.tracksVersion,
       playlists: this.getAllPlaylists(),
       activePlaylistId: this.prefs.activePlaylistId,
       currentIdx: this.currentIdx,
@@ -365,9 +374,9 @@ export class SonettoMusicEngine {
       statusHint: this.statusHint,
       lyrics: this.lyrics,
       activeLyricIdx: this.activeLyricIdx,
-      hasTranslation: this.lyrics.some((l) => Boolean(l.translation)),
-      hasRomaji: this.lyrics.some((l) => Boolean(l.romaji)),
-      hasWordTiming: this.lyrics.some((l) => Boolean(l.words && l.words.length > 0)),
+      hasTranslation: this.hasTranslation,
+      hasRomaji: this.hasRomaji,
+      hasWordTiming: this.hasWordTiming,
       palette: this.palette,
       prefs: { ...this.prefs },
       isFullscreenOpen: this.isFullscreenOpen,
@@ -381,6 +390,27 @@ export class SonettoMusicEngine {
     return () => {
       this.listeners.delete(listener);
     };
+  }
+
+  subscribeTime(listener: MusicTimeListener): () => void {
+    this.timeListeners.add(listener);
+    const t = this.getCurrentTrack();
+    const dur = Number.isFinite(this.audio.duration) && this.audio.duration > 0 ? this.audio.duration : t?.duration || 0;
+    listener(this.audio.currentTime || 0, dur, this.activeLyricIdx, this.isPlaying);
+    return () => {
+      this.timeListeners.delete(listener);
+    };
+  }
+
+  private emitTime(): void {
+    const t = this.getCurrentTrack();
+    const cur = this.audio.currentTime || 0;
+    const dur = Number.isFinite(this.audio.duration) && this.audio.duration > 0 ? this.audio.duration : t?.duration || 0;
+    this.timeListeners.forEach((fn) => {
+      try {
+        fn(cur, dur, this.activeLyricIdx, this.isPlaying);
+      } catch {}
+    });
   }
 
   private emit(): void {
@@ -403,11 +433,19 @@ export class SonettoMusicEngine {
     this.audio.addEventListener('timeupdate', () => {
       const cur = this.audio.currentTime || 0;
       const nextLyricIdx = findActiveLyricIndex(this.lyrics, cur);
-      if (nextLyricIdx !== this.activeLyricIdx) {
+      const lineChanged = nextLyricIdx !== this.activeLyricIdx;
+      if (lineChanged) {
         this.activeLyricIdx = nextLyricIdx;
       }
-      this.syncMediaPosition();
-      this.emit();
+      const now = performance.now();
+      if (now - this.lastMediaPosSyncMs > 10_000) {
+        this.lastMediaPosSyncMs = now;
+        this.syncMediaPosition();
+      }
+      this.emitTime();
+      if (lineChanged) {
+        this.emit();
+      }
     });
 
     this.audio.addEventListener('play', () => {
@@ -652,6 +690,7 @@ export class SonettoMusicEngine {
     this.isLoadingPlaylist = false;
     if (remoteTracks && remoteTracks.length > 0) {
       this.tracks = remoteTracks;
+      this.tracksVersion += 1;
       this.currentIdx = 0;
       this.loadedTrackSrc = '';
       this.statusHint = `已同步 ${remoteTracks.length} 首曲目`;
@@ -674,6 +713,7 @@ export class SonettoMusicEngine {
     this.statusHint = '歌单接口暂不可用，已使用备用列表';
     if (this.tracks.length === 0) {
       this.tracks = [...(this.cfg.fallbackTracks || [])];
+      this.tracksVersion += 1;
     }
     if (this.tracks[0]) {
       void this.refreshCoverPalette(this.tracks[0]);
@@ -789,6 +829,9 @@ export class SonettoMusicEngine {
   private async loadLyricsForTrack(track: MusicTrack): Promise<void> {
     const seq = ++this.lyricReqSeq;
     this.lyrics = [];
+    this.hasTranslation = false;
+    this.hasRomaji = false;
+    this.hasWordTiming = false;
     this.activeLyricIdx = -1;
     this.emit();
 
@@ -836,6 +879,9 @@ export class SonettoMusicEngine {
     if (seq !== this.lyricReqSeq) return;
     if (bundle) {
       this.lyrics = parseRichLyrics(bundle);
+      this.hasTranslation = this.lyrics.some((l) => Boolean(l.translation));
+      this.hasRomaji = this.lyrics.some((l) => Boolean(l.romaji));
+      this.hasWordTiming = this.lyrics.some((l) => Boolean(l.words && l.words.length > 0));
       this.activeLyricIdx = findActiveLyricIndex(this.lyrics, this.audio.currentTime || 0);
       this.emit();
     }
@@ -996,6 +1042,7 @@ export class SonettoMusicEngine {
     }
     const insertAt = Math.min(this.tracks.length, this.currentIdx + 1);
     this.tracks.splice(insertAt, 0, item);
+    this.tracksVersion += 1;
     this.showToast(`已将「${item.title}」设为下一首播放`);
     this.emit();
   }
@@ -1013,6 +1060,7 @@ export class SonettoMusicEngine {
     const activeId = this.tracks[this.currentIdx]?.id;
     const [moved] = this.tracks.splice(fromIdx, 1);
     this.tracks.splice(toIdx, 0, moved);
+    this.tracksVersion += 1;
     if (activeId) {
       const nextCur = this.tracks.findIndex((t) => t.id === activeId);
       if (nextCur >= 0) this.currentIdx = nextCur;
@@ -1738,6 +1786,7 @@ export class SonettoMusicEngine {
           lrc: toHttps(remote.trackLrc),
         };
         this.tracks.unshift(injected);
+        this.tracksVersion += 1;
         targetIdx = 0;
       }
 

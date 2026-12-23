@@ -533,7 +533,7 @@ const initialLabel =
         </section>
 
         <!-- Right Pane: Full Scrolling Lyrics / Queue Tabs -->
-        <section class="flex min-h-[340px] flex-col overflow-hidden rounded-[28px] bg-surface-container/68 p-4 ring-1 ring-outline-variant/40 backdrop-blur-xl lg:col-span-7 lg:h-[min(74vh,640px)] lg:p-6">
+        <section class="flex min-h-[340px] flex-col overflow-hidden rounded-[28px] bg-surface-container/88 p-4 ring-1 ring-outline-variant/40 lg:col-span-7 lg:h-[min(74vh,640px)] lg:p-6">
           <div class="mb-3 flex shrink-0 flex-wrap items-center justify-between gap-2">
             <div class="cirrus-seg-switch">
               <button
@@ -561,11 +561,13 @@ const initialLabel =
           </div>
 
           <!-- Interactive Multi-Line Lyrics Container -->
-          <div
-            id="fs-lyrics-scroller"
-            class="no-scrollbar cirrus-lyrics-scroller min-h-0 flex-1 space-y-1.5 overflow-y-auto pr-0.5"
-          >
-            <div class="py-16 text-center text-sm text-on-surface-variant">暂无同步歌词</div>
+          <div id="fs-lyrics-viewport" class="cirrus-lyrics-viewport flex min-h-0 flex-1 flex-col">
+            <div
+              id="fs-lyrics-scroller"
+              class="no-scrollbar cirrus-lyrics-scroller min-h-0 flex-1 space-y-1.5 overflow-y-auto pr-0.5"
+            >
+              <div class="py-16 text-center text-sm text-on-surface-variant">暂无同步歌词</div>
+            </div>
           </div>
 
           <!-- Reorderable Queue Container -->
@@ -703,6 +705,13 @@ const initialLabel =
     let lastActiveFsLine = -1;
     let lastPaletteKey = '';
     let userManualScrollUntil = 0;
+    let cachedFsLyricRows: HTMLElement[] = [];
+    let cachedFsWordSpans: Array<{ el: HTMLElement; start: number; dur: number; lastPct: number }> = [];
+    let fsHasWordTiming = false;
+    let fsPendingScrollRaf = 0;
+    let lastMiniCurSec = -1;
+    let lastMiniDurSec = -1;
+    const fsLyricsViewport = document.getElementById('fs-lyrics-viewport');
 
     // Pure-GPU Wavy Progress controllers (mini card + fullscreen stage)
     const miniWavy = trackBar
@@ -968,7 +977,7 @@ const initialLabel =
 
     const syncFsRightTabUI = () => {
       const isLyrics = fsRightTab === 'lyrics';
-      fsLyricsScroller?.classList.toggle('hidden', !isLyrics);
+      fsLyricsViewport?.classList.toggle('hidden', !isLyrics);
       fsQueueScroller?.classList.toggle('hidden', isLyrics);
       fsLyricToggles?.classList.toggle('hidden', !isLyrics);
       if (fsTabLyrics) fsTabLyrics.dataset.active = isLyrics ? 'true' : 'false';
@@ -1049,6 +1058,9 @@ const initialLabel =
       lastActiveFsLine = -1;
 
       if (snap.lyrics.length === 0) {
+        cachedFsLyricRows = [];
+        cachedFsWordSpans = [];
+        fsHasWordTiming = false;
         fsLyricsScroller.innerHTML = `<div class="flex h-full flex-col items-center justify-center gap-2 py-16 text-center text-sm text-on-surface-variant">
           <p class="font-bold text-on-surface">${escapeHtml(snap.currentTrack?.title || '纯音乐 / 暂无歌词')}</p>
           <p class="text-xs opacity-80">${escapeHtml(snap.currentTrack?.artist || '静心聆听旋律')}</p>
@@ -1056,6 +1068,7 @@ const initialLabel =
         return;
       }
 
+      fsHasWordTiming = snap.hasWordTiming;
       fsLyricsScroller.innerHTML =
         `<div class="h-14" aria-hidden="true"></div>` +
         snap.lyrics
@@ -1085,42 +1098,68 @@ const initialLabel =
           })
           .join('') +
         `<div class="h-24" aria-hidden="true"></div>`;
+
+      cachedFsLyricRows = Array.from(fsLyricsScroller.querySelectorAll<HTMLElement>('.cirrus-lyric-row'));
+      cachedFsWordSpans = [];
+    };
+
+    const syncFsWordSweep = (cur: number) => {
+      if (!fsHasWordTiming || cachedFsWordSpans.length === 0) return;
+      if (Date.now() < userManualScrollUntil) return;
+      for (let i = 0; i < cachedFsWordSpans.length; i++) {
+        const w = cachedFsWordSpans[i];
+        const raw = ((cur - w.start) / w.dur) * 100;
+        const pct = raw <= 0 ? 0 : raw >= 100 ? 100 : Math.round(raw);
+        if (pct !== w.lastPct) {
+          w.lastPct = pct;
+          w.el.style.setProperty('--wp', `${pct}%`);
+        }
+      }
     };
 
     const syncFsLyricActive = (snap: MusicSnapshot) => {
-      if (!fsLyricsScroller || !snap.isFullscreenOpen || fsRightTab !== 'lyrics') return;
+      if (!fsLyricsScroller || !snap.isFullscreenOpen || fsRightTab !== 'lyrics' || cachedFsLyricRows.length === 0) return;
       const idx = snap.activeLyricIdx;
-      const rows = fsLyricsScroller.querySelectorAll<HTMLElement>('.cirrus-lyric-row');
       if (idx !== lastActiveFsLine) {
+        const prevIdx = lastActiveFsLine;
         lastActiveFsLine = idx;
-        rows.forEach((row, i) => {
-          row.classList.toggle('is-active', i === idx);
-        });
-        const activeRow = rows[idx];
-        if (activeRow && Date.now() > userManualScrollUntil) {
-          const targetTop = activeRow.offsetTop - fsLyricsScroller.clientHeight * 0.36;
-          fsLyricsScroller.scrollTo({
-            top: Math.max(0, targetTop),
-            behavior: prefersReducedMotion.matches ? 'auto' : 'smooth',
-          });
+        if (prevIdx >= 0 && cachedFsLyricRows[prevIdx]) {
+          cachedFsLyricRows[prevIdx].classList.remove('is-active');
+        }
+        const activeRow = idx >= 0 ? cachedFsLyricRows[idx] : undefined;
+        if (activeRow) {
+          activeRow.classList.add('is-active');
+          cachedFsWordSpans = fsHasWordTiming
+            ? Array.from(activeRow.querySelectorAll<HTMLElement>('.cirrus-lyric-word')).map((el) => ({
+                el,
+                start: Number(el.dataset.wStart || 0),
+                dur: Math.max(0.05, Number(el.dataset.wDur || 0.2)),
+                lastPct: -1,
+              }))
+            : [];
+          if (Date.now() > userManualScrollUntil) {
+            if (fsPendingScrollRaf) cancelAnimationFrame(fsPendingScrollRaf);
+            fsPendingScrollRaf = requestAnimationFrame(() => {
+              fsPendingScrollRaf = 0;
+              if (!fsLyricsScroller || Date.now() <= userManualScrollUntil) return;
+              const targetTop = Math.max(0, activeRow.offsetTop - fsLyricsScroller.clientHeight * 0.36);
+              if (Math.abs(fsLyricsScroller.scrollTop - targetTop) < 3) return;
+              fsLyricsScroller.scrollTo({
+                top: targetTop,
+                behavior: prefersReducedMotion.matches ? 'auto' : 'smooth',
+              });
+            });
+          }
+        } else {
+          cachedFsWordSpans = [];
         }
       }
-      // Update YRC word-by-word highlight sweep on the active line
-      const activeRow = rows[idx];
-      if (activeRow && snap.hasWordTiming) {
-        const cur = snap.currentTime;
-        activeRow.querySelectorAll<HTMLElement>('.cirrus-lyric-word').forEach((span) => {
-          const start = Number(span.dataset.wStart || 0);
-          const dur = Number(span.dataset.wDur || 0.2);
-          const pct = Math.max(0, Math.min(100, ((cur - start) / dur) * 100));
-          span.style.setProperty('--wp', `${pct.toFixed(1)}%`);
-        });
-      }
+      syncFsWordSweep(snap.currentTime);
     };
 
     const renderFsQueue = (snap: MusicSnapshot) => {
       if (!fsQueueScroller) return;
-      const sig = `${snap.activePlaylistId}|${snap.currentIdx}|${snap.tracks.map((t) => t.id).join(',')}`;
+      const sig = `${snap.activePlaylistId}|${snap.currentIdx}|${snap.tracksVersion}`;
       if (sig === lastQueueSignature) return;
       lastQueueSignature = sig;
 
@@ -1296,7 +1335,7 @@ const initialLabel =
       }
 
       // Playlist rows & tabs (only rebuild DOM when list/index/filter actually changes)
-      const plSig = `${snap.activePlaylistId}|${snap.currentIdx}|${filterQuery}|${snap.playlists.length}|${snap.tracks.map((x) => x.id).join(',')}`;
+      const plSig = `${snap.activePlaylistId}|${snap.currentIdx}|${filterQuery}|${snap.playlists.length}|${snap.tracksVersion}`;
       if (plSig !== lastPlaylistSignature) {
         lastPlaylistSignature = plSig;
         renderMiniPlaylists(snap);
@@ -1389,20 +1428,17 @@ const initialLabel =
       renderFsQueue(engine.getSnapshot());
     });
 
-    fsLyricsScroller?.addEventListener(
-      'wheel',
-      () => {
-        userManualScrollUntil = Date.now() + 3500;
-      },
-      { passive: true }
-    );
-    fsLyricsScroller?.addEventListener(
-      'touchstart',
-      () => {
-        userManualScrollUntil = Date.now() + 3500;
-      },
-      { passive: true }
-    );
+    const pauseFsAutoScroll = () => {
+      userManualScrollUntil = Date.now() + 3500;
+      if (fsPendingScrollRaf) {
+        cancelAnimationFrame(fsPendingScrollRaf);
+        fsPendingScrollRaf = 0;
+      }
+    };
+    fsLyricsScroller?.addEventListener('wheel', pauseFsAutoScroll, { passive: true });
+    fsLyricsScroller?.addEventListener('touchstart', pauseFsAutoScroll, { passive: true });
+    fsLyricsScroller?.addEventListener('touchmove', pauseFsAutoScroll, { passive: true });
+    fsLyricsScroller?.addEventListener('pointerdown', pauseFsAutoScroll, { passive: true });
     fsLyricsScroller?.addEventListener('click', (e) => {
       const row = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-lyric-time]');
       if (!row) return;
@@ -1486,6 +1522,30 @@ const initialLabel =
     syncFsRightTabUI();
     syncCardOpenState();
     engine.subscribe(renderSnapshot);
+    engine.subscribeTime((cur, dur, _idx, playing) => {
+      const curSec = Math.floor(cur || 0);
+      const durSec = Math.floor(dur || 0);
+      if (curSec !== lastMiniCurSec) {
+        lastMiniCurSec = curSec;
+        const formatted = formatSec(cur);
+        if (curEl) curEl.textContent = formatted;
+        if (fsCurEl) fsCurEl.textContent = formatted;
+      }
+      if (durSec !== lastMiniDurSec) {
+        lastMiniDurSec = durSec;
+        const formatted = dur > 0 ? formatSec(dur) : '--:--';
+        if (durEl) durEl.textContent = formatted;
+        if (fsDurEl) fsDurEl.textContent = formatted;
+      }
+      if (dur > 0) {
+        const ratio = cur / dur;
+        if (isOpen) miniWavy?.syncProgress(ratio, dur, playing);
+        if (fsOverlay?.dataset.open === 'true') {
+          fsWavy?.syncProgress(ratio, dur, playing);
+          if (fsRightTab === 'lyrics') syncFsWordSweep(cur);
+        }
+      }
+    });
   }
 
   document.addEventListener('astro:page-load', () => {
