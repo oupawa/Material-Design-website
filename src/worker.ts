@@ -1284,6 +1284,7 @@ const ADMIN_COLLECTION_META = {
   anime: { filePath: 'src/data/anime.json', sitePath: '/anime', label: '追番与观影' },
   projects: { filePath: 'src/data/projects.json', sitePath: '/projects', label: '开源项目' },
   friends: { filePath: 'src/data/friends.json', sitePath: '/friends', label: '社交友链' },
+  playlists: { filePath: 'src/data/playlists.json', sitePath: '/music', label: '音乐歌单' },
 } as const;
 
 type AdminCollectionName = keyof typeof ADMIN_COLLECTION_META;
@@ -1315,7 +1316,7 @@ function isSafeHttpOnlyUrl(raw: string): boolean {
 }
 
 function parseCollectionName(raw: unknown): AdminCollectionName | null {
-  if (raw === 'gallery' || raw === 'anime' || raw === 'projects' || raw === 'friends') {
+  if (raw === 'gallery' || raw === 'anime' || raw === 'projects' || raw === 'friends' || raw === 'playlists') {
     return raw;
   }
   return null;
@@ -1427,6 +1428,36 @@ function sanitizeCollectionItem(
     const stats = str('stats');
     if (stats) item.stats = stats;
     return { item, label: projName };
+  }
+
+  if (name === 'playlists') {
+    const plName = str('name');
+    const rawMetingId = str('metingId');
+    const extractedId =
+      rawMetingId.match(/[?&]id=([a-zA-Z0-9_-]{3,40})/)?.[1] ||
+      rawMetingId.match(/playlist\/(\d{3,20})/)?.[1] ||
+      rawMetingId.replace(/[^\w-]/g, '');
+    if (!plName) return { error: '请填写歌单名称' };
+    if (!extractedId || extractedId.length < 3 || extractedId.length > 40) {
+      return { error: '请填写有效的歌单 ID 或网易云歌单链接' };
+    }
+    const serverRaw = str('server').toLowerCase();
+    const server =
+      serverRaw === 'tencent' || serverRaw === 'kugou' || serverRaw === 'baidu' || serverRaw === 'kuwo'
+        ? serverRaw
+        : 'netease';
+    const typeRaw = str('type').toLowerCase();
+    const type = typeRaw === 'song' || typeRaw === 'album' || typeRaw === 'artist' ? typeRaw : 'playlist';
+    const item: Record<string, unknown> = {
+      id: existingId || sanitizeSlug(str('id') || plName, `playlist-${stamp}`),
+      name: plName,
+      description: str('description'),
+      server,
+      type,
+      metingId: extractedId,
+      tag: str('tag') || '精选',
+    };
+    return { item, label: plName };
   }
 
   // friends
@@ -2536,6 +2567,432 @@ async function handleRssFeedRoute(request: Request, env: Env, url: URL): Promise
 }
 
 /* ============================================================================
+   Music Edge Proxy (Meting Playlist + NetEase Rich YRC/Translation Lyrics)
+   & Lightweight KV Co-listening Sync Room ("一起听")
+   ============================================================================ */
+const MUSIC_METING_MIRRORS = [
+  'https://api.injahow.cn/meting/?server=:server&type=:type&id=:id',
+  'https://api.qijieya.cn/meting/?server=:server&type=:type&id=:id',
+  'https://api.i-meto.com/meting/api?server=:server&type=:type&id=:id',
+];
+const ALLOWED_MUSIC_SERVERS = new Set(['netease', 'tencent', 'kugou', 'baidu', 'kuwo']);
+const ALLOWED_MUSIC_TYPES = new Set(['playlist', 'song', 'album', 'artist']);
+const MUSIC_PLAYLIST_TTL_SEC = 1800; // 30m
+const MUSIC_LYRIC_TTL_SEC = 86400; // 24h
+const COLISTEN_ROOM_TTL_SEC = 14400; // 4h
+const COLISTEN_KEY_PREFIX = 'colisten_room_v1:';
+
+interface WorkerMusicTrack {
+  id: string;
+  songId: string;
+  title: string;
+  artist: string;
+  album: string;
+  duration: number;
+  cover: string;
+  src: string;
+  lrc: string;
+}
+
+function extractSongIdFromMeting(item: Record<string, unknown>, fallbackIdx: number): string {
+  const candidates = [String(item.id || ''), String(item.url || ''), String(item.lrc || '')];
+  for (const cand of candidates) {
+    const qMatch = cand.match(/[?&]id=(\d{4,16})/i);
+    if (qMatch?.[1]) return qMatch[1];
+    if (/^\d{4,16}$/.test(cand.trim())) return cand.trim();
+  }
+  return `track-${fallbackIdx}`;
+}
+
+async function handleMusicPlaylistRoute(request: Request, env: Env, url: URL): Promise<Response> {
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    return jsonResponse({ error: 'Method Not Allowed' }, 405);
+  }
+  const server = (url.searchParams.get('server') || 'netease').trim().toLowerCase();
+  const type = (url.searchParams.get('type') || 'playlist').trim().toLowerCase();
+  const id = (url.searchParams.get('id') || '').trim();
+  const forceRefresh = url.searchParams.get('refresh') === '1';
+
+  if (!ALLOWED_MUSIC_SERVERS.has(server) || !ALLOWED_MUSIC_TYPES.has(type) || !/^[a-zA-Z0-9_-]{3,40}$/.test(id)) {
+    return jsonResponse({ ok: false, error: '无效的音乐歌单参数' }, 400);
+  }
+
+  const kv = getSiteKv(env);
+  const kvKey = `music_playlist_v1:${server}:${type}:${id}`;
+  const edgeCache = getEdgeCache();
+  const cacheUrl = new Request(`https://music-cache.sonetto.internal/v1/playlist/${server}/${type}/${id}`);
+
+  if (!forceRefresh && edgeCache && request.method === 'GET') {
+    try {
+      const hit = await edgeCache.match(cacheUrl);
+      if (hit) return hit;
+    } catch {}
+  }
+  if (!forceRefresh && kv) {
+    try {
+      const raw = await kv.get(kvKey);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        return jsonResponse(parsed, 200, 'public, max-age=300, s-maxage=900');
+      }
+    } catch {}
+  }
+
+  for (const tpl of MUSIC_METING_MIRRORS) {
+    const endpoint = tpl
+      .replace(':server', encodeURIComponent(server))
+      .replace(':type', encodeURIComponent(type))
+      .replace(':id', encodeURIComponent(id));
+    try {
+      const res = await fetch(endpoint, {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36',
+          Accept: 'application/json',
+        },
+        signal: AbortSignal.timeout(8500),
+      });
+      if (!res.ok) continue;
+      const data = await res.json();
+      if (!Array.isArray(data) || data.length === 0) continue;
+
+      const tracks: WorkerMusicTrack[] = data
+        .map((rawItem: unknown, idx: number) => {
+          const item = (rawItem && typeof rawItem === 'object' ? rawItem : {}) as Record<string, unknown>;
+          const songId = extractSongIdFromMeting(item, idx);
+          return {
+            id: `${server}-${songId}-${idx}`,
+            songId: /^\d+$/.test(songId) ? songId : '',
+            title: String(item.name || item.title || `Track ${idx + 1}`).trim(),
+            artist: String(item.artist || item.author || 'Unknown Artist').trim(),
+            album: String(item.album || (server === 'netease' ? '网易云歌单' : server.toUpperCase())).trim(),
+            duration: 0,
+            cover: toHttpsUrl(item.pic || item.cover) || '/images/cover-m3.jpg',
+            src: toHttpsUrl(item.url),
+            lrc: toHttpsUrl(item.lrc),
+          };
+        })
+        .filter((t) => Boolean(t.src));
+
+      if (tracks.length === 0) continue;
+
+      const payload = {
+        ok: true,
+        server,
+        type,
+        id,
+        total: tracks.length,
+        syncedAt: new Date().toISOString(),
+        tracks,
+      };
+      const serialized = JSON.stringify(payload);
+      if (kv) {
+        try {
+          await kv.put(kvKey, serialized, { expirationTtl: MUSIC_PLAYLIST_TTL_SEC });
+        } catch {}
+      }
+      if (edgeCache) {
+        try {
+          await edgeCache.put(
+            cacheUrl,
+            new Response(serialized, {
+              headers: {
+                'Content-Type': 'application/json; charset=utf-8',
+                'Cache-Control': `public, max-age=${MUSIC_PLAYLIST_TTL_SEC}`,
+              },
+            })
+          );
+        } catch {}
+      }
+      return jsonResponse(payload, 200, 'public, max-age=300, s-maxage=900');
+    } catch {
+      // Try next mirror
+    }
+  }
+
+  return jsonResponse({ ok: false, server, type, id, tracks: [], error: '歌单上游镜像暂时不可用' }, 502, 'no-store');
+}
+
+async function handleMusicLyricRoute(request: Request, env: Env, url: URL): Promise<Response> {
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    return jsonResponse({ error: 'Method Not Allowed' }, 405);
+  }
+  const songId = (url.searchParams.get('songId') || '').trim();
+  const fallbackLrc = toHttpsUrl(url.searchParams.get('lrc') || '');
+  const hasNumericId = /^\d{4,16}$/.test(songId);
+  if (!hasNumericId && (!fallbackLrc || !isSafePublicHttpsUrl(fallbackLrc))) {
+    return jsonResponse({ ok: false, error: '缺少有效歌曲 ID 或歌词地址' }, 400);
+  }
+
+  const kv = getSiteKv(env);
+  const edgeCache = getEdgeCache();
+  const cacheIdentity = hasNumericId ? `netease:${songId}` : `url:${md5Hex(fallbackLrc)}`;
+  const kvKey = `music_lyric_v1:${cacheIdentity}`;
+  const cacheUrl = new Request(`https://music-cache.sonetto.internal/v1/lyric/${encodeURIComponent(cacheIdentity)}`);
+
+  if (edgeCache && request.method === 'GET') {
+    try {
+      const hit = await edgeCache.match(cacheUrl);
+      if (hit) return hit;
+    } catch {}
+  }
+  if (kv) {
+    try {
+      const cached = await kv.get(kvKey);
+      if (cached) {
+        return jsonResponse(JSON.parse(cached), 200, 'public, max-age=3600, s-maxage=86400');
+      }
+    } catch {}
+  }
+
+  let lrc = '';
+  let tlyric = '';
+  let romalrc = '';
+  let yrc = '';
+  let source = 'none';
+
+  // 1. Query NetEase official public lyric endpoint for rich YRC + translation + romaji
+  if (hasNumericId) {
+    try {
+      const neRes = await fetch(
+        `https://music.163.com/api/song/lyric?id=${encodeURIComponent(songId)}&lv=1&kv=1&tv=-1&rv=-1&yv=1`,
+        {
+          headers: {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36',
+            Referer: 'https://music.163.com/',
+            Accept: 'application/json',
+          },
+          signal: AbortSignal.timeout(6500),
+        }
+      );
+      if (neRes.ok) {
+        const neJson = (await neRes.json()) as {
+          lrc?: { lyric?: string };
+          tlyric?: { lyric?: string };
+          romalrc?: { lyric?: string };
+          yrc?: { lyric?: string };
+        };
+        lrc = typeof neJson.lrc?.lyric === 'string' ? neJson.lrc.lyric : '';
+        tlyric = typeof neJson.tlyric?.lyric === 'string' ? neJson.tlyric.lyric : '';
+        romalrc = typeof neJson.romalrc?.lyric === 'string' ? neJson.romalrc.lyric : '';
+        yrc = typeof neJson.yrc?.lyric === 'string' ? neJson.yrc.lyric : '';
+        if (lrc || yrc) source = 'netease';
+      }
+    } catch {
+      // Fall through to Meting fallback LRC URL
+    }
+  }
+
+  // 2. Fallback to Meting LRC URL if NetEase rich API yielded empty lyrics
+  if (!lrc && !yrc && fallbackLrc && isSafePublicHttpsUrl(fallbackLrc)) {
+    try {
+      const mRes = await fetch(fallbackLrc, {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36',
+        },
+        signal: AbortSignal.timeout(6000),
+      });
+      if (mRes.ok) {
+        lrc = await mRes.text();
+        if (lrc.trim()) source = 'meting';
+      }
+    } catch {}
+  }
+
+  const payload = { ok: Boolean(lrc || yrc), source, songId, lrc, tlyric, romalrc, yrc };
+  if (payload.ok) {
+    const serialized = JSON.stringify(payload);
+    if (kv) {
+      try {
+        await kv.put(kvKey, serialized, { expirationTtl: MUSIC_LYRIC_TTL_SEC });
+      } catch {}
+    }
+    if (edgeCache) {
+      try {
+        await edgeCache.put(
+          cacheUrl,
+          new Response(serialized, {
+            headers: {
+              'Content-Type': 'application/json; charset=utf-8',
+              'Cache-Control': `public, max-age=${MUSIC_LYRIC_TTL_SEC}`,
+            },
+          })
+        );
+      } catch {}
+    }
+  }
+
+  return jsonResponse(payload, 200, payload.ok ? 'public, max-age=3600, s-maxage=86400' : 'no-store');
+}
+
+interface CoListenRoomState {
+  code: string;
+  playlistId: string;
+  server: string;
+  metingId: string;
+  trackId: string;
+  trackTitle: string;
+  trackArtist: string;
+  trackCover: string;
+  trackSrc: string;
+  trackLrc: string;
+  trackSongId: string;
+  isPlaying: boolean;
+  positionSec: number;
+  updatedAt: number;
+  updatedBy: string;
+  seq: number;
+  members: Record<string, number>;
+}
+
+function generateRoomCode(): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const bytes = new Uint8Array(6);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => chars[b % chars.length]).join('');
+}
+
+function isValidRoomCode(code: string): boolean {
+  return /^[A-Z0-9]{4,10}$/.test(code);
+}
+
+function pruneActiveMembers(members: Record<string, number>, now: number): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const [peerId, seenAt] of Object.entries(members)) {
+    if (now - seenAt < 45_000) out[peerId] = seenAt;
+  }
+  return out;
+}
+
+async function handleMusicRoomRoute(request: Request, env: Env, url: URL): Promise<Response> {
+  const kv = getSiteKv(env);
+  if (!kv) {
+    return jsonResponse({ ok: false, persisted: false, error: 'SITE_KV 未配置，请使用本地模式' }, 503, 'no-store');
+  }
+
+  if (request.method === 'GET' || request.method === 'HEAD') {
+    const code = (url.searchParams.get('code') || '').trim().toUpperCase();
+    const peerId = (url.searchParams.get('peerId') || '').trim().slice(0, 40);
+    if (!isValidRoomCode(code)) {
+      return jsonResponse({ ok: false, error: '房间号格式无效' }, 400, 'no-store');
+    }
+    const raw = await kv.get(`${COLISTEN_KEY_PREFIX}${code}`);
+    if (!raw) {
+      return jsonResponse({ ok: false, error: '房间不存在或已过期' }, 404, 'no-store');
+    }
+    try {
+      const room = JSON.parse(raw) as CoListenRoomState;
+      const now = Date.now();
+      room.members = pruneActiveMembers(room.members || {}, now);
+      if (peerId && !room.members[peerId] && Object.keys(room.members).length < 4) {
+        room.members[peerId] = now;
+        await kv.put(`${COLISTEN_KEY_PREFIX}${code}`, JSON.stringify(room), { expirationTtl: COLISTEN_ROOM_TTL_SEC });
+      }
+      return jsonResponse(
+        {
+          ok: true,
+          persisted: true,
+          serverNow: now,
+          listenerCount: Math.max(1, Object.keys(room.members).length),
+          room,
+        },
+        200,
+        'no-store'
+      );
+    } catch {
+      return jsonResponse({ ok: false, error: '房间状态解析失败' }, 500, 'no-store');
+    }
+  }
+
+  if (request.method === 'POST') {
+    const origin = request.headers.get('Origin');
+    if (origin && origin !== url.origin) {
+      return jsonResponse({ ok: false, error: 'Cross-origin request rejected' }, 403, 'no-store');
+    }
+    let body: Record<string, unknown>;
+    try {
+      body = (await request.json()) as Record<string, unknown>;
+    } catch {
+      return jsonResponse({ ok: false, error: 'Invalid JSON body' }, 400, 'no-store');
+    }
+
+    const action = typeof body.action === 'string' ? body.action.trim() : 'sync';
+    const peerId = (typeof body.peerId === 'string' ? body.peerId.trim() : '').slice(0, 40) || 'peer';
+    const now = Date.now();
+
+    const extractState = (src: Record<string, unknown>, prev?: CoListenRoomState): CoListenRoomState => {
+      const str = (k: string, fb = '') => (typeof src[k] === 'string' ? (src[k] as string).trim() : fb);
+      const pos = Number(src.positionSec);
+      const members = pruneActiveMembers(prev?.members || {}, now);
+      members[peerId] = now;
+      return {
+        code: prev?.code || generateRoomCode(),
+        playlistId: str('playlistId', prev?.playlistId || 'sonetto-default').slice(0, 64),
+        server: str('server', prev?.server || 'netease').slice(0, 24),
+        metingId: str('metingId', prev?.metingId || '8049684015').slice(0, 40),
+        trackId: str('trackId', prev?.trackId || '').slice(0, 80),
+        trackTitle: str('trackTitle', prev?.trackTitle || '').slice(0, 140),
+        trackArtist: str('trackArtist', prev?.trackArtist || '').slice(0, 120),
+        trackCover: toHttpsUrl(str('trackCover', prev?.trackCover || '')).slice(0, 400),
+        trackSrc: toHttpsUrl(str('trackSrc', prev?.trackSrc || '')).slice(0, 600),
+        trackLrc: toHttpsUrl(str('trackLrc', prev?.trackLrc || '')).slice(0, 600),
+        trackSongId: str('trackSongId', prev?.trackSongId || '').slice(0, 24),
+        isPlaying: typeof src.isPlaying === 'boolean' ? src.isPlaying : Boolean(prev?.isPlaying),
+        positionSec: Number.isFinite(pos) && pos >= 0 ? Math.round(pos * 100) / 100 : prev?.positionSec || 0,
+        updatedAt: now,
+        updatedBy: peerId,
+        seq: (prev?.seq || 0) + 1,
+        members,
+      };
+    };
+
+    if (action === 'create') {
+      const room = extractState(body);
+      await kv.put(`${COLISTEN_KEY_PREFIX}${room.code}`, JSON.stringify(room), { expirationTtl: COLISTEN_ROOM_TTL_SEC });
+      return jsonResponse({ ok: true, persisted: true, serverNow: now, listenerCount: 1, room }, 200, 'no-store');
+    }
+
+    const code = (typeof body.code === 'string' ? body.code.trim().toUpperCase() : '');
+    if (!isValidRoomCode(code)) {
+      return jsonResponse({ ok: false, error: '无效的房间号' }, 400, 'no-store');
+    }
+    const existingRaw = await kv.get(`${COLISTEN_KEY_PREFIX}${code}`);
+    if (!existingRaw) {
+      return jsonResponse({ ok: false, error: '房间不存在或已过期' }, 404, 'no-store');
+    }
+    const existing = JSON.parse(existingRaw) as CoListenRoomState;
+
+    if (action === 'leave') {
+      const members = pruneActiveMembers(existing.members || {}, now);
+      delete members[peerId];
+      existing.members = members;
+      await kv.put(`${COLISTEN_KEY_PREFIX}${code}`, JSON.stringify(existing), { expirationTtl: COLISTEN_ROOM_TTL_SEC });
+      return jsonResponse({ ok: true, persisted: true, listenerCount: Object.keys(members).length }, 200, 'no-store');
+    }
+
+    if (action === 'heartbeat') {
+      existing.members = pruneActiveMembers(existing.members || {}, now);
+      existing.members[peerId] = now;
+      await kv.put(`${COLISTEN_KEY_PREFIX}${code}`, JSON.stringify(existing), { expirationTtl: COLISTEN_ROOM_TTL_SEC });
+      return jsonResponse(
+        { ok: true, persisted: true, serverNow: now, listenerCount: Math.max(1, Object.keys(existing.members).length), room: existing },
+        200,
+        'no-store'
+      );
+    }
+
+    const updated = extractState(body, existing);
+    await kv.put(`${COLISTEN_KEY_PREFIX}${code}`, JSON.stringify(updated), { expirationTtl: COLISTEN_ROOM_TTL_SEC });
+    return jsonResponse(
+      { ok: true, persisted: true, serverNow: now, listenerCount: Math.max(1, Object.keys(updated.members).length), room: updated },
+      200,
+      'no-store'
+    );
+  }
+
+  return jsonResponse({ error: 'Method Not Allowed' }, 405);
+}
+
+/* ============================================================================
    Cloudflare Turnstile Full-Site First-Visit Gate (HMAC HttpOnly Cookie)
    ============================================================================ */
 export function isTurnstileEnabled(env: Env): boolean {
@@ -2811,6 +3268,17 @@ export default {
     // 4b. Subscribed External RSS Feed Reader API (daily.juya.uk etc.)
     if (url.pathname === '/api/rss-feed' || url.pathname === '/api/rss-feed/') {
       return handleRssFeedRoute(request, env, url);
+    }
+
+    // 4c. Music Edge Proxy (Playlist, Rich YRC Lyrics) & Co-listening Sync Room
+    if (url.pathname === '/api/music/playlist' || url.pathname === '/api/music/playlist/') {
+      return handleMusicPlaylistRoute(request, env, url);
+    }
+    if (url.pathname === '/api/music/lyric' || url.pathname === '/api/music/lyric/') {
+      return handleMusicLyricRoute(request, env, url);
+    }
+    if (url.pathname === '/api/music/room' || url.pathname === '/api/music/room/') {
+      return handleMusicRoomRoute(request, env, url);
     }
 
     // 5. Live Sponsors Endpoint

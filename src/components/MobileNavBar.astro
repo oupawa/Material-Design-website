@@ -17,7 +17,8 @@ const navItems = [
 
 const isMoreActive =
   !navItems.some((item) => isRouteActive(item.href)) &&
-  (currentPath.startsWith('/anime') ||
+  (currentPath.startsWith('/music') ||
+    currentPath.startsWith('/anime') ||
     currentPath.startsWith('/projects') ||
     currentPath.startsWith('/friends') ||
     currentPath.startsWith('/about') ||

@@ -44,6 +44,13 @@ export const navBarConfig: {
       icon: 'apps',
       children: [
         {
+          key: 'nav.music',
+          label: 'Netease Music(雾',
+          description: '沉浸流光歌词、多歌单、听歌统计与一起听',
+          href: '/music',
+          icon: 'music_note',
+        },
+        {
           key: 'nav.gallery',
           label: '图片展览室',
           description: '摄影作品与视觉灵感收集',

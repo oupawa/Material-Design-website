@@ -1,0 +1,1437 @@
+import type { MusicPlaylistSource, MusicServer, MusicTrack } from '../config/musicConfig';
+import {
+  findActiveLyricIndex,
+  parseRichLyrics,
+  type RawLyricBundle,
+  type RichLyricLine,
+} from './musicLyrics';
+import {
+  buildAmbientTones,
+  buildCoverM3Tokens,
+  buildFallbackCoverPalette,
+  extractCoverPalette,
+  type CoverPalette,
+} from './musicTheme';
+import {
+  clearListeningStats,
+  getListeningStatsSummary,
+  recordListeningSeconds,
+  recordTrackPlay,
+  type ListeningStatsSummary,
+} from './musicStats';
+
+export type PlaybackMode = 'repeat' | 'shuffle' | 'repeat_one';
+export type PlayerVisualStyle = 'ambient' | 'monet';
+
+export interface MusicInitConfig {
+  mode: 'meting' | 'local';
+  defaultVolume: number;
+  meting: {
+    server: MusicServer;
+    type: 'playlist' | 'song' | 'album' | 'artist';
+    id: string;
+    apis: string[];
+  };
+  playlists: MusicPlaylistSource[];
+  fallbackTracks: MusicTrack[];
+}
+
+export interface MusicUserPrefs {
+  playbackMode: PlaybackMode;
+  visualStyle: PlayerVisualStyle;
+  syncSiteTheme: boolean;
+  showTranslation: boolean;
+  showRomaji: boolean;
+  crossfade: boolean;
+  shortcutsEnabled: boolean;
+  activePlaylistId: string;
+}
+
+export interface CoListenState {
+  active: boolean;
+  code: string;
+  transport: 'cloud' | 'local';
+  listenerCount: number;
+  lastSyncedAt: number;
+  statusMessage: string;
+}
+
+export interface MusicSnapshot {
+  tracks: MusicTrack[];
+  playlists: MusicPlaylistSource[];
+  activePlaylistId: string;
+  currentIdx: number;
+  currentTrack: MusicTrack | null;
+  isPlaying: boolean;
+  isLoadingPlaylist: boolean;
+  isMuted: boolean;
+  volume: number;
+  currentTime: number;
+  duration: number;
+  statusHint: string;
+  lyrics: RichLyricLine[];
+  activeLyricIdx: number;
+  hasTranslation: boolean;
+  hasRomaji: boolean;
+  hasWordTiming: boolean;
+  palette: CoverPalette;
+  prefs: MusicUserPrefs;
+  isFullscreenOpen: boolean;
+  room: CoListenState;
+}
+
+type MusicListener = (snap: MusicSnapshot) => void;
+
+const VOL_KEY = 'sonetto_music_volume_v1';
+const PREFS_KEY = 'sonetto_music_prefs_v2';
+const CUSTOM_PLAYLISTS_KEY = 'sonetto_custom_playlists_v1';
+const LOCAL_ROOM_STORAGE_PREFIX = 'sonetto_local_room_v1:';
+const PEER_ID_KEY = 'sonetto_music_peer_id_v1';
+
+function toHttps(url?: string): string {
+  if (!url) return '';
+  return url.replace(/^http:\/\//i, 'https://');
+}
+
+function extractSongId(raw: any): string {
+  const candidates = [String(raw?.songId || ''), String(raw?.id || ''), String(raw?.url || ''), String(raw?.lrc || '')];
+  for (const c of candidates) {
+    const q = c.match(/[?&]id=(\d{4,16})/i);
+    if (q?.[1]) return q[1];
+    if (/^\d{4,16}$/.test(c.trim())) return c.trim();
+  }
+  return '';
+}
+
+function getOrCreatePeerId(): string {
+  try {
+    const existing = sessionStorage.getItem(PEER_ID_KEY);
+    if (existing) return existing;
+    const next = `p-${Math.random().toString(36).slice(2, 10)}`;
+    sessionStorage.setItem(PEER_ID_KEY, next);
+    return next;
+  } catch {
+    return `p-${Math.random().toString(36).slice(2, 10)}`;
+  }
+}
+
+export function extractPlaylistIdFromInput(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  const queryMatch = trimmed.match(/[?&]id=([a-zA-Z0-9_-]{3,40})/);
+  if (queryMatch?.[1]) return queryMatch[1];
+  const pathMatch = trimmed.match(/playlist\/(\d{3,20})/);
+  if (pathMatch?.[1]) return pathMatch[1];
+  const clean = trimmed.replace(/[^\w-]/g, '');
+  return clean.length >= 3 && clean.length <= 40 ? clean : '';
+}
+
+export class SonettoMusicEngine {
+  readonly audio: HTMLAudioElement;
+  private cfg: MusicInitConfig;
+  private builtInPlaylists: MusicPlaylistSource[] = [];
+  private customPlaylists: MusicPlaylistSource[] = [];
+  private tracks: MusicTrack[] = [];
+  private currentIdx = 0;
+  private isPlaying = false;
+  private isLoadingPlaylist = false;
+  private isMuted = false;
+  private volume = 0.65;
+  private lastNonZeroVolume = 0.65;
+  private statusHint = '';
+  private lyrics: RichLyricLine[] = [];
+  private activeLyricIdx = -1;
+  private palette: CoverPalette = buildFallbackCoverPalette('sonetto');
+  private isFullscreenOpen = false;
+  private loadedTrackSrc = '';
+  private consecutiveErrors = 0;
+  private skipTimer: number | null = null;
+  private fadeRafId = 0;
+  private listeners = new Set<MusicListener>();
+  private lyricReqSeq = 0;
+  private paletteReqSeq = 0;
+  private playlistReqSeq = 0;
+  private lastStatTickMs = 0;
+  private statTimerId: number | null = null;
+  private playedTrackMarks = new Set<string>();
+  private savedSiteSeedHex: string | null = null;
+
+  // Co-listening room state
+  private peerId = getOrCreatePeerId();
+  private room: CoListenState = {
+    active: false,
+    code: '',
+    transport: 'cloud',
+    listenerCount: 1,
+    lastSyncedAt: 0,
+    statusMessage: '',
+  };
+  private roomSeq = 0;
+  private roomPollTimer: number | null = null;
+  private roomChannel: BroadcastChannel | null = null;
+  private applyingRemoteRoom = false;
+
+  private prefs: MusicUserPrefs = {
+    playbackMode: 'repeat',
+    visualStyle: 'ambient',
+    syncSiteTheme: false,
+    showTranslation: true,
+    showRomaji: false,
+    crossfade: true,
+    shortcutsEnabled: true,
+    activePlaylistId: 'sonetto-default',
+  };
+
+  constructor(cfg: MusicInitConfig) {
+    this.cfg = cfg;
+    this.builtInPlaylists = Array.isArray(cfg.playlists) ? cfg.playlists : [];
+    this.customPlaylists = this.readCustomPlaylists();
+    this.tracks = Array.isArray(cfg.fallbackTracks) ? [...cfg.fallbackTracks] : [];
+    this.loadPrefs();
+
+    this.audio = new Audio();
+    this.audio.preload = 'none';
+    this.volume = this.readSavedVolume(cfg.defaultVolume ?? 0.65);
+    this.lastNonZeroVolume = this.volume > 0 ? this.volume : 0.65;
+    this.isMuted = this.volume === 0;
+    this.audio.volume = this.volume;
+    this.audio.muted = this.isMuted;
+
+    this.bindAudioEvents();
+    this.bindMediaSession();
+    this.bindGlobalShortcuts();
+    this.bindThemeSyncListeners();
+    this.startStatsTicker();
+
+    // Auto-load initial playlist
+    const allPl = this.getAllPlaylists();
+    const initialPl =
+      allPl.find((p) => p.id === this.prefs.activePlaylistId) || allPl[0] || null;
+    if (cfg.mode === 'meting' && initialPl) {
+      this.prefs.activePlaylistId = initialPl.id;
+      void this.loadPlaylist(initialPl.id, false, false);
+    } else if (this.tracks[0]) {
+      void this.refreshCoverPalette(this.tracks[0]);
+    }
+  }
+
+  private readSavedVolume(fallback: number): number {
+    try {
+      const stored = localStorage.getItem(VOL_KEY);
+      if (stored !== null) {
+        const num = Number(stored);
+        if (Number.isFinite(num) && num >= 0 && num <= 1) return num;
+      }
+    } catch {}
+    return fallback;
+  }
+
+  private loadPrefs(): void {
+    try {
+      const raw = localStorage.getItem(PREFS_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as Partial<MusicUserPrefs>;
+      if (parsed.playbackMode === 'repeat' || parsed.playbackMode === 'shuffle' || parsed.playbackMode === 'repeat_one') {
+        this.prefs.playbackMode = parsed.playbackMode;
+      }
+      if (parsed.visualStyle === 'ambient' || parsed.visualStyle === 'monet') {
+        this.prefs.visualStyle = parsed.visualStyle;
+      }
+      if (typeof parsed.syncSiteTheme === 'boolean') this.prefs.syncSiteTheme = parsed.syncSiteTheme;
+      if (typeof parsed.showTranslation === 'boolean') this.prefs.showTranslation = parsed.showTranslation;
+      if (typeof parsed.showRomaji === 'boolean') this.prefs.showRomaji = parsed.showRomaji;
+      if (typeof parsed.crossfade === 'boolean') this.prefs.crossfade = parsed.crossfade;
+      if (typeof parsed.shortcutsEnabled === 'boolean') this.prefs.shortcutsEnabled = parsed.shortcutsEnabled;
+      if (typeof parsed.activePlaylistId === 'string' && parsed.activePlaylistId.trim()) {
+        this.prefs.activePlaylistId = parsed.activePlaylistId.trim();
+      }
+    } catch {}
+  }
+
+  private savePrefs(): void {
+    try {
+      localStorage.setItem(PREFS_KEY, JSON.stringify(this.prefs));
+    } catch {}
+  }
+
+  private readCustomPlaylists(): MusicPlaylistSource[] {
+    try {
+      const raw = localStorage.getItem(CUSTOM_PLAYLISTS_KEY);
+      if (!raw) return [];
+      const arr = JSON.parse(raw);
+      if (!Array.isArray(arr)) return [];
+      return arr
+        .filter((it) => it && typeof it.id === 'string' && typeof it.metingId === 'string')
+        .map((it) => ({
+          id: String(it.id),
+          name: String(it.name || `自定义歌单 ${it.metingId}`),
+          description: String(it.description || '本地添加的网易云歌单'),
+          server: (['netease', 'tencent', 'kugou', 'baidu', 'kuwo'].includes(it.server) ? it.server : 'netease') as MusicServer,
+          type: 'playlist' as const,
+          metingId: String(it.metingId),
+          tag: String(it.tag || '自定义'),
+          custom: true,
+        }));
+    } catch {
+      return [];
+    }
+  }
+
+  private saveCustomPlaylists(): void {
+    try {
+      localStorage.setItem(CUSTOM_PLAYLISTS_KEY, JSON.stringify(this.customPlaylists));
+    } catch {}
+  }
+
+  getAllPlaylists(): MusicPlaylistSource[] {
+    return [...this.builtInPlaylists, ...this.customPlaylists];
+  }
+
+  getCurrentTrack(): MusicTrack | null {
+    return this.tracks[this.currentIdx] ?? null;
+  }
+
+  getSnapshot(): MusicSnapshot {
+    const t = this.getCurrentTrack();
+    const dur = Number.isFinite(this.audio.duration) && this.audio.duration > 0 ? this.audio.duration : t?.duration || 0;
+    return {
+      tracks: this.tracks,
+      playlists: this.getAllPlaylists(),
+      activePlaylistId: this.prefs.activePlaylistId,
+      currentIdx: this.currentIdx,
+      currentTrack: t,
+      isPlaying: this.isPlaying,
+      isLoadingPlaylist: this.isLoadingPlaylist,
+      isMuted: this.isMuted,
+      volume: this.volume,
+      currentTime: this.audio.currentTime || 0,
+      duration: dur,
+      statusHint: this.statusHint,
+      lyrics: this.lyrics,
+      activeLyricIdx: this.activeLyricIdx,
+      hasTranslation: this.lyrics.some((l) => Boolean(l.translation)),
+      hasRomaji: this.lyrics.some((l) => Boolean(l.romaji)),
+      hasWordTiming: this.lyrics.some((l) => Boolean(l.words && l.words.length > 0)),
+      palette: this.palette,
+      prefs: { ...this.prefs },
+      isFullscreenOpen: this.isFullscreenOpen,
+      room: { ...this.room },
+    };
+  }
+
+  subscribe(listener: MusicListener): () => void {
+    this.listeners.add(listener);
+    listener(this.getSnapshot());
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  private emit(): void {
+    const snap = this.getSnapshot();
+    this.listeners.forEach((fn) => {
+      try {
+        fn(snap);
+      } catch (err) {
+        console.warn('[MusicEngine] subscriber error:', err);
+      }
+    });
+    window.dispatchEvent(new CustomEvent('sonetto:music-state', { detail: snap }));
+  }
+
+  private showToast(msg: string): void {
+    (window as unknown as Record<string, { showSnackbar?: (m: string) => void }>).__LUMINA__?.showSnackbar?.(msg);
+  }
+
+  private bindAudioEvents(): void {
+    this.audio.addEventListener('timeupdate', () => {
+      const cur = this.audio.currentTime || 0;
+      const nextLyricIdx = findActiveLyricIndex(this.lyrics, cur);
+      if (nextLyricIdx !== this.activeLyricIdx) {
+        this.activeLyricIdx = nextLyricIdx;
+      }
+      this.syncMediaPosition();
+      this.emit();
+    });
+
+    this.audio.addEventListener('play', () => {
+      this.lastStatTickMs = Date.now();
+      if (!this.isPlaying) {
+        this.isPlaying = true;
+        this.syncMediaSessionPlaybackState();
+        this.emit();
+      }
+    });
+
+    this.audio.addEventListener('pause', () => {
+      this.flushListeningTick();
+      if (this.isPlaying && !this.audio.ended) {
+        this.isPlaying = false;
+        this.syncMediaSessionPlaybackState();
+        this.emit();
+      }
+    });
+
+    this.audio.addEventListener('loadedmetadata', () => {
+      if (this.statusHint === '加载音频中...') this.statusHint = '';
+      this.syncMediaPosition();
+      this.emit();
+    });
+
+    this.audio.addEventListener('ended', () => {
+      this.flushListeningTick();
+      if (this.prefs.playbackMode === 'repeat_one') {
+        this.audio.currentTime = 0;
+        void this.playCurrentTrack(true);
+      } else {
+        this.selectTrack(this.getNextIndex(1), true);
+      }
+    });
+
+    this.audio.addEventListener('error', () => {
+      if (this.isPlaying) this.handleTrackError();
+    });
+  }
+
+  private bindMediaSession(): void {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    const ms = navigator.mediaSession;
+    const safeHandler = (action: MediaSessionAction, handler: MediaSessionActionHandler) => {
+      try {
+        ms.setActionHandler(action, handler);
+      } catch {}
+    };
+    safeHandler('play', () => void this.playCurrentTrack());
+    safeHandler('pause', () => this.pause());
+    safeHandler('previoustrack', () => this.prev());
+    safeHandler('nexttrack', () => this.next());
+    safeHandler('seekbackward', (details) => {
+      const offset = details.seekOffset || 10;
+      this.seekTo(Math.max(0, (this.audio.currentTime || 0) - offset));
+    });
+    safeHandler('seekforward', (details) => {
+      const offset = details.seekOffset || 10;
+      const dur = Number.isFinite(this.audio.duration) ? this.audio.duration : 0;
+      this.seekTo(dur > 0 ? Math.min(dur, (this.audio.currentTime || 0) + offset) : (this.audio.currentTime || 0) + offset);
+    });
+    safeHandler('seekto', (details) => {
+      if (typeof details.seekTime === 'number' && Number.isFinite(details.seekTime)) {
+        this.seekTo(details.seekTime);
+      }
+    });
+  }
+
+  private syncMediaSessionMetadata(): void {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator) || typeof MediaMetadata === 'undefined') return;
+    const t = this.getCurrentTrack();
+    if (!t) return;
+    try {
+      const artworkSrc = t.cover.startsWith('/') ? new URL(t.cover, window.location.origin).toString() : t.cover;
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: t.title,
+        artist: t.artist,
+        album: t.album || 'Sonetto_Library',
+        artwork: [
+          { src: artworkSrc, sizes: '256x256', type: 'image/jpeg' },
+          { src: artworkSrc, sizes: '512x512', type: 'image/jpeg' },
+        ],
+      });
+    } catch {}
+  }
+
+  private syncMediaSessionPlaybackState(): void {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    try {
+      navigator.mediaSession.playbackState = this.isPlaying ? 'playing' : 'paused';
+    } catch {}
+  }
+
+  private syncMediaPosition(): void {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    if (typeof navigator.mediaSession.setPositionState !== 'function') return;
+    const dur = this.audio.duration;
+    const pos = this.audio.currentTime;
+    if (!Number.isFinite(dur) || dur <= 0 || !Number.isFinite(pos) || pos < 0 || pos > dur) return;
+    try {
+      navigator.mediaSession.setPositionState({
+        duration: dur,
+        playbackRate: this.audio.playbackRate || 1,
+        position: pos,
+      });
+    } catch {}
+  }
+
+  private bindGlobalShortcuts(): void {
+    window.addEventListener('keydown', (e) => {
+      if (!this.prefs.shortcutsEnabled) return;
+      const activeEl = document.activeElement as HTMLElement | null;
+      const tag = activeEl?.tagName;
+      const inInput = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || Boolean(activeEl?.isContentEditable);
+      if (inInput) return;
+
+      // Space toggles play/pause only inside fullscreen player overlay (never hijacks article scroll!)
+      if (this.isFullscreenOpen && e.code === 'Space' && !e.altKey && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        this.togglePlay();
+        return;
+      }
+
+      if (!e.altKey || e.ctrlKey || e.metaKey) return;
+      const key = e.key.toLowerCase();
+      if (key === 'p') {
+        e.preventDefault();
+        this.togglePlay();
+      } else if (e.code === 'BracketLeft') {
+        e.preventDefault();
+        this.prev();
+      } else if (e.code === 'BracketRight') {
+        e.preventDefault();
+        this.next();
+      } else if (key === 'm') {
+        e.preventDefault();
+        this.toggleMute();
+      } else if (key === 'l') {
+        e.preventDefault();
+        this.setFullscreenOpen(!this.isFullscreenOpen);
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        this.setVolume(Math.min(1, this.volume + 0.05), true);
+      } else if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        this.setVolume(Math.max(0, this.volume - 0.05), true);
+      }
+    });
+  }
+
+  private bindThemeSyncListeners(): void {
+    window.addEventListener('lumina:prefs-changed', () => {
+      this.emit();
+    });
+    if (typeof MutationObserver !== 'undefined') {
+      const mo = new MutationObserver(() => {
+        this.emit();
+      });
+      mo.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+    }
+  }
+
+  private startStatsTicker(): void {
+    if (this.statTimerId !== null) window.clearInterval(this.statTimerId);
+    this.statTimerId = window.setInterval(() => {
+      this.flushListeningTick();
+    }, 5000);
+  }
+
+  private flushListeningTick(): void {
+    const t = this.getCurrentTrack();
+    if (!this.isPlaying || !t || this.audio.paused) {
+      this.lastStatTickMs = 0;
+      return;
+    }
+    const now = Date.now();
+    if (this.lastStatTickMs > 0) {
+      const delta = (now - this.lastStatTickMs) / 1000;
+      if (delta >= 1 && delta <= 25) {
+        recordListeningSeconds(
+          { id: t.id, title: t.title, artist: t.artist, cover: t.cover },
+          delta
+        );
+      }
+    }
+    this.lastStatTickMs = now;
+  }
+
+  private cancelFade(): void {
+    if (this.fadeRafId) {
+      cancelAnimationFrame(this.fadeRafId);
+      this.fadeRafId = 0;
+    }
+  }
+
+  private fadeAudioVolume(from: number, to: number, durationMs: number, onDone?: () => void): void {
+    this.cancelFade();
+    if (!this.prefs.crossfade || durationMs <= 0) {
+      this.audio.volume = Math.max(0, Math.min(1, to));
+      onDone?.();
+      return;
+    }
+    const start = performance.now();
+    const step = (ts: number) => {
+      const t = Math.min(1, (ts - start) / durationMs);
+      const eased = 1 - Math.pow(1 - t, 3);
+      this.audio.volume = Math.max(0, Math.min(1, from + (to - from) * eased));
+      if (t < 1) {
+        this.fadeRafId = requestAnimationFrame(step);
+      } else {
+        this.fadeRafId = 0;
+        onDone?.();
+      }
+    };
+    this.audio.volume = Math.max(0, Math.min(1, from));
+    this.fadeRafId = requestAnimationFrame(step);
+  }
+
+  async loadPlaylist(playlistId: string, forceRefresh = false, autoPlay = false): Promise<void> {
+    const all = this.getAllPlaylists();
+    const pl = all.find((p) => p.id === playlistId) || all[0];
+    if (!pl) return;
+
+    const seq = ++this.playlistReqSeq;
+    this.prefs.activePlaylistId = pl.id;
+    this.savePrefs();
+    this.isLoadingPlaylist = true;
+    this.statusHint = `正在同步「${pl.name}」...`;
+    this.emit();
+
+    const remoteTracks = await this.fetchPlaylistTracks(pl, forceRefresh);
+    if (seq !== this.playlistReqSeq) return;
+
+    this.isLoadingPlaylist = false;
+    if (remoteTracks && remoteTracks.length > 0) {
+      this.tracks = remoteTracks;
+      this.currentIdx = 0;
+      this.loadedTrackSrc = '';
+      this.statusHint = `已同步 ${remoteTracks.length} 首曲目`;
+      this.syncMediaSessionMetadata();
+      void this.refreshCoverPalette(remoteTracks[0]);
+      void this.loadLyricsForTrack(remoteTracks[0]);
+      this.emit();
+      window.setTimeout(() => {
+        if (this.statusHint.startsWith('已同步 ')) {
+          this.statusHint = '';
+          this.emit();
+        }
+      }, 2400);
+      if (autoPlay) {
+        void this.playCurrentTrack();
+      }
+      return;
+    }
+
+    this.statusHint = '歌单接口暂不可用，已使用备用列表';
+    if (this.tracks.length === 0) {
+      this.tracks = [...(this.cfg.fallbackTracks || [])];
+    }
+    if (this.tracks[0]) {
+      void this.refreshCoverPalette(this.tracks[0]);
+    }
+    this.emit();
+  }
+
+  private async fetchPlaylistTracks(pl: MusicPlaylistSource, forceRefresh: boolean): Promise<MusicTrack[] | null> {
+    // 1. Try Cloudflare Worker edge-cached proxy first
+    try {
+      const qs = new URLSearchParams({
+        server: pl.server,
+        type: pl.type,
+        id: pl.metingId,
+      });
+      if (forceRefresh) qs.set('refresh', '1');
+      const res = await fetch(`/api/music/playlist?${qs.toString()}`, {
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(9000),
+      });
+      if (res.ok && (res.headers.get('content-type') || '').includes('application/json')) {
+        const data = (await res.json()) as { ok?: boolean; tracks?: MusicTrack[] };
+        if (data.ok && Array.isArray(data.tracks) && data.tracks.length > 0) {
+          return data.tracks.map((t, i) => ({
+            ...t,
+            id: t.id || `${pl.server}-${i}`,
+            cover: toHttps(t.cover) || '/images/cover-m3.jpg',
+            src: toHttps(t.src),
+            lrc: toHttps(t.lrc),
+          }));
+        }
+      }
+    } catch {
+      // Static local preview fallback
+    }
+
+    // 2. Fallback directly to configured Meting mirrors
+    for (const tpl of this.cfg.meting.apis || []) {
+      const endpoint = tpl
+        .replace(':server', encodeURIComponent(pl.server))
+        .replace(':type', encodeURIComponent(pl.type))
+        .replace(':id', encodeURIComponent(pl.metingId));
+      try {
+        const res = await fetch(endpoint, { signal: AbortSignal.timeout(9000) });
+        if (!res.ok) continue;
+        const data = await res.json();
+        if (!Array.isArray(data) || data.length === 0) continue;
+        const mapped: MusicTrack[] = data
+          .map((item: any, idx: number) => {
+            const songId = extractSongId(item);
+            return {
+              id: `${pl.server}-${songId || idx}-${idx}`,
+              songId,
+              title: String(item.name || item.title || `Track ${idx + 1}`).trim(),
+              artist: String(item.artist || item.author || 'Unknown Artist').trim(),
+              album: String(item.album || pl.name || '网易云歌单').trim(),
+              duration: 0,
+              cover: toHttps(item.pic || item.cover) || '/images/cover-m3.jpg',
+              src: toHttps(item.url),
+              lrc: toHttps(item.lrc),
+            };
+          })
+          .filter((t) => Boolean(t.src));
+        if (mapped.length > 0) return mapped;
+      } catch {
+        // Try next mirror
+      }
+    }
+    return null;
+  }
+
+  addCustomPlaylist(name: string, rawInput: string, server: MusicServer = 'netease'): MusicPlaylistSource {
+    const metingId = extractPlaylistIdFromInput(rawInput);
+    if (!metingId) {
+      throw new Error('请输入有效的网易云歌单 ID 或完整链接');
+    }
+    const cleanName = name.trim() || `自定义歌单 #${metingId}`;
+    const existing = this.customPlaylists.find((p) => p.metingId === metingId && p.server === server);
+    if (existing) {
+      existing.name = cleanName;
+      this.saveCustomPlaylists();
+      void this.loadPlaylist(existing.id, true, false);
+      return existing;
+    }
+    const created: MusicPlaylistSource = {
+      id: `custom-${server}-${metingId}`,
+      name: cleanName,
+      description: '访客本地添加的歌单',
+      server,
+      type: 'playlist',
+      metingId,
+      tag: '自定义',
+      custom: true,
+    };
+    this.customPlaylists = [created, ...this.customPlaylists].slice(0, 12);
+    this.saveCustomPlaylists();
+    this.emit();
+    void this.loadPlaylist(created.id, false, true);
+    return created;
+  }
+
+  removeCustomPlaylist(id: string): void {
+    this.customPlaylists = this.customPlaylists.filter((p) => p.id !== id);
+    this.saveCustomPlaylists();
+    if (this.prefs.activePlaylistId === id) {
+      const next = this.getAllPlaylists()[0];
+      if (next) void this.loadPlaylist(next.id, false, false);
+    } else {
+      this.emit();
+    }
+  }
+
+  private async loadLyricsForTrack(track: MusicTrack): Promise<void> {
+    const seq = ++this.lyricReqSeq;
+    this.lyrics = [];
+    this.activeLyricIdx = -1;
+    this.emit();
+
+    let bundle: RawLyricBundle | null = null;
+    const songId = track.songId || extractSongId(track);
+
+    // 1. Try Cloudflare Worker rich NetEase lyric endpoint (YRC + tlyric + romalrc)
+    if (songId || track.lrc) {
+      try {
+        const qs = new URLSearchParams();
+        if (songId) qs.set('songId', songId);
+        if (track.lrc) qs.set('lrc', track.lrc);
+        const res = await fetch(`/api/music/lyric?${qs.toString()}`, {
+          headers: { Accept: 'application/json' },
+          signal: AbortSignal.timeout(6500),
+        });
+        if (res.ok && (res.headers.get('content-type') || '').includes('application/json')) {
+          const data = (await res.json()) as {
+            ok?: boolean;
+            lrc?: string;
+            tlyric?: string;
+            romalrc?: string;
+            yrc?: string;
+          };
+          if (data.ok && (data.yrc || data.lrc)) {
+            bundle = { lrc: data.lrc, tlyric: data.tlyric, romalrc: data.romalrc, yrc: data.yrc };
+          }
+        }
+      } catch {
+        // Fallback to direct Meting LRC fetch
+      }
+    }
+
+    // 2. Direct Meting LRC fallback (for local static preview)
+    if (!bundle && track.lrc) {
+      try {
+        const res = await fetch(track.lrc, { signal: AbortSignal.timeout(5500) });
+        if (res.ok) {
+          const text = await res.text();
+          if (text.trim()) bundle = { lrc: text };
+        }
+      } catch {}
+    }
+
+    if (seq !== this.lyricReqSeq) return;
+    if (bundle) {
+      this.lyrics = parseRichLyrics(bundle);
+      this.activeLyricIdx = findActiveLyricIndex(this.lyrics, this.audio.currentTime || 0);
+      this.emit();
+    }
+  }
+
+  private async refreshCoverPalette(track: MusicTrack): Promise<void> {
+    const seq = ++this.paletteReqSeq;
+    const nextPalette = await extractCoverPalette(track.cover, `${track.title}-${track.artist}`);
+    if (seq !== this.paletteReqSeq) return;
+    this.palette = nextPalette;
+    this.applySiteThemeSyncIfEnabled();
+    this.emit();
+  }
+
+  private applySiteThemeSyncIfEnabled(): void {
+    const api = (window as unknown as Record<string, any>).__LUMINA__;
+    if (!api?.previewPrefs || !api?.loadPrefs) return;
+    if (this.prefs.syncSiteTheme) {
+      if (!this.savedSiteSeedHex) {
+        this.savedSiteSeedHex = api.loadPrefs().seedHex || null;
+      }
+      api.previewPrefs({ seedHex: this.palette.seedHex });
+    } else if (this.savedSiteSeedHex) {
+      const restore = this.savedSiteSeedHex;
+      this.savedSiteSeedHex = null;
+      api.previewPrefs({ seedHex: restore });
+    }
+  }
+
+  getScopedTokens(isDark: boolean): Record<string, string> {
+    return buildCoverM3Tokens(this.palette.seedHex, isDark);
+  }
+
+  getAmbientColors(isDark: boolean): { c1: string; c2: string; c3: string; base: string } {
+    return buildAmbientTones(this.palette, isDark);
+  }
+
+  getNextIndex(step = 1): number {
+    if (this.tracks.length <= 1) return 0;
+    if (this.prefs.playbackMode === 'shuffle') {
+      let next = Math.floor(Math.random() * this.tracks.length);
+      if (next === this.currentIdx) next = (next + 1) % this.tracks.length;
+      return next;
+    }
+    return (this.currentIdx + step + this.tracks.length) % this.tracks.length;
+  }
+
+  async playCurrentTrack(skipFade = false): Promise<void> {
+    const t = this.getCurrentTrack();
+    if (!t || !t.src) {
+      this.statusHint = '当前曲目无音频链接';
+      this.emit();
+      return;
+    }
+    this.statusHint = '加载音频中...';
+    const switchedTrack = this.loadedTrackSrc !== t.src;
+    if (switchedTrack) {
+      this.loadedTrackSrc = t.src;
+      this.audio.src = t.src;
+      this.syncMediaSessionMetadata();
+      void this.loadLyricsForTrack(t);
+      void this.refreshCoverPalette(t);
+    }
+    this.emit();
+
+    const targetVol = this.isMuted ? 0 : this.volume;
+    try {
+      if (!skipFade && this.prefs.crossfade && targetVol > 0.02) {
+        this.audio.volume = 0.01;
+      } else {
+        this.audio.volume = targetVol;
+      }
+      await this.audio.play();
+      this.isPlaying = true;
+      this.consecutiveErrors = 0;
+      this.statusHint = '';
+      this.lastStatTickMs = Date.now();
+      if (!this.playedTrackMarks.has(t.id)) {
+        this.playedTrackMarks.add(t.id);
+        recordTrackPlay({ id: t.id, title: t.title, artist: t.artist, cover: t.cover });
+      }
+      if (!skipFade && this.prefs.crossfade && targetVol > 0.02) {
+        this.fadeAudioVolume(0.01, targetVol, 210);
+      }
+      this.syncMediaSessionPlaybackState();
+      this.emit();
+      this.broadcastRoomStateIfActive();
+    } catch {
+      this.handleTrackError();
+    }
+  }
+
+  pause(): void {
+    if (this.skipTimer !== null) {
+      window.clearTimeout(this.skipTimer);
+      this.skipTimer = null;
+    }
+    this.consecutiveErrors = 0;
+    this.flushListeningTick();
+    const doPause = () => {
+      this.audio.pause();
+      this.audio.volume = this.isMuted ? 0 : this.volume;
+      this.isPlaying = false;
+      this.statusHint = '';
+      this.syncMediaSessionPlaybackState();
+      this.emit();
+      this.broadcastRoomStateIfActive();
+    };
+    if (this.prefs.crossfade && !this.audio.paused && !this.isMuted && this.audio.volume > 0.03) {
+      this.fadeAudioVolume(this.audio.volume, 0.01, 150, doPause);
+    } else {
+      doPause();
+    }
+  }
+
+  togglePlay(): void {
+    if (this.isPlaying) {
+      this.pause();
+    } else {
+      void this.playCurrentTrack();
+    }
+  }
+
+  prev(): void {
+    this.selectTrack(this.getNextIndex(-1), true);
+  }
+
+  next(): void {
+    this.selectTrack(this.getNextIndex(1), true);
+  }
+
+  selectTrack(idx: number, autoPlay = true): void {
+    if (this.tracks.length === 0) return;
+    this.flushListeningTick();
+    this.currentIdx = ((idx % this.tracks.length) + this.tracks.length) % this.tracks.length;
+    this.consecutiveErrors = 0;
+    this.loadedTrackSrc = '';
+    const t = this.getCurrentTrack();
+    if (t) {
+      this.playedTrackMarks.delete(t.id);
+      this.syncMediaSessionMetadata();
+      void this.refreshCoverPalette(t);
+    }
+    this.emit();
+    if (autoPlay) {
+      void this.playCurrentTrack();
+    } else {
+      if (t) void this.loadLyricsForTrack(t);
+      this.broadcastRoomStateIfActive();
+    }
+  }
+
+  playNext(targetIdx: number): void {
+    if (targetIdx < 0 || targetIdx >= this.tracks.length || targetIdx === this.currentIdx) return;
+    const [item] = this.tracks.splice(targetIdx, 1);
+    if (targetIdx < this.currentIdx) {
+      this.currentIdx -= 1;
+    }
+    const insertAt = Math.min(this.tracks.length, this.currentIdx + 1);
+    this.tracks.splice(insertAt, 0, item);
+    this.showToast(`已将「${item.title}」设为下一首播放`);
+    this.emit();
+  }
+
+  moveTrack(fromIdx: number, toIdx: number): void {
+    if (
+      fromIdx < 0 ||
+      fromIdx >= this.tracks.length ||
+      toIdx < 0 ||
+      toIdx >= this.tracks.length ||
+      fromIdx === toIdx
+    ) {
+      return;
+    }
+    const activeId = this.tracks[this.currentIdx]?.id;
+    const [moved] = this.tracks.splice(fromIdx, 1);
+    this.tracks.splice(toIdx, 0, moved);
+    if (activeId) {
+      const nextCur = this.tracks.findIndex((t) => t.id === activeId);
+      if (nextCur >= 0) this.currentIdx = nextCur;
+    }
+    this.emit();
+  }
+
+  seekTo(seconds: number): void {
+    const dur = Number.isFinite(this.audio.duration) ? this.audio.duration : 0;
+    const clamped = Math.max(0, dur > 0 ? Math.min(dur, seconds) : seconds);
+    if (Number.isFinite(this.audio.duration) && this.audio.duration > 0) {
+      this.audio.currentTime = clamped;
+      this.activeLyricIdx = findActiveLyricIndex(this.lyrics, clamped);
+      this.syncMediaPosition();
+      this.emit();
+      this.broadcastRoomStateIfActive();
+    }
+  }
+
+  setVolume(vol: number, persistVol = true): void {
+    this.cancelFade();
+    const clamped = Math.max(0, Math.min(1, vol));
+    this.volume = clamped;
+    this.audio.volume = clamped;
+    if (clamped > 0.005) {
+      this.lastNonZeroVolume = clamped;
+      this.isMuted = false;
+      this.audio.muted = false;
+    } else {
+      this.isMuted = true;
+      this.audio.muted = true;
+    }
+    if (persistVol) {
+      try {
+        localStorage.setItem(VOL_KEY, String(clamped));
+      } catch {}
+    }
+    this.emit();
+  }
+
+  toggleMute(): void {
+    if (this.isMuted || this.volume <= 0.005) {
+      this.isMuted = false;
+      this.audio.muted = false;
+      this.setVolume(this.lastNonZeroVolume > 0.05 ? this.lastNonZeroVolume : 0.65, true);
+    } else {
+      this.lastNonZeroVolume = this.volume;
+      this.isMuted = true;
+      this.audio.muted = true;
+      this.emit();
+    }
+  }
+
+  cyclePlaybackMode(): PlaybackMode {
+    const order: PlaybackMode[] = ['repeat', 'shuffle', 'repeat_one'];
+    const next = order[(order.indexOf(this.prefs.playbackMode) + 1) % order.length];
+    this.prefs.playbackMode = next;
+    this.savePrefs();
+    const labelMap: Record<PlaybackMode, string> = {
+      repeat: '顺序循环',
+      shuffle: '随机播放',
+      repeat_one: '单曲循环',
+    };
+    this.showToast(`播放模式：${labelMap[next]}`);
+    this.emit();
+    return next;
+  }
+
+  updatePrefs(partial: Partial<MusicUserPrefs>): void {
+    const prevSync = this.prefs.syncSiteTheme;
+    this.prefs = { ...this.prefs, ...partial };
+    this.savePrefs();
+    if (partial.syncSiteTheme !== undefined && partial.syncSiteTheme !== prevSync) {
+      this.applySiteThemeSyncIfEnabled();
+    }
+    this.emit();
+  }
+
+  setFullscreenOpen(open: boolean): void {
+    const changed = this.isFullscreenOpen !== open;
+    this.isFullscreenOpen = open;
+    const api = (window as unknown as Record<string, any>).__LUMINA__;
+    if (open) {
+      api?.lockPageScroll?.('music-fullscreen');
+    } else {
+      api?.unlockPageScroll?.('music-fullscreen', 220);
+    }
+    document.documentElement.dataset.musicFullscreen = open ? 'true' : 'false';
+    if (changed) {
+      this.emit();
+    } else {
+      this.emit();
+    }
+  }
+
+  getStats(): ListeningStatsSummary {
+    return getListeningStatsSummary();
+  }
+
+  resetStats(): void {
+    clearListeningStats();
+    this.showToast('已清空本地听歌统计记录');
+    this.emit();
+  }
+
+  private handleTrackError(): void {
+    this.consecutiveErrors++;
+    if (this.consecutiveErrors >= Math.min(6, Math.max(1, this.tracks.length))) {
+      this.isPlaying = false;
+      this.statusHint = '多首曲目受限或网络异常，请手动切换';
+      this.syncMediaSessionPlaybackState();
+      this.emit();
+      return;
+    }
+    this.statusHint = '跳过 VIP/不可用曲目...';
+    this.currentIdx = this.getNextIndex(1);
+    this.loadedTrackSrc = '';
+    this.emit();
+    if (this.skipTimer !== null) window.clearTimeout(this.skipTimer);
+    this.skipTimer = window.setTimeout(() => {
+      this.skipTimer = null;
+      if (this.consecutiveErrors > 0) {
+        void this.playCurrentTrack();
+      }
+    }, 450);
+  }
+
+  /* ==========================================================================
+     Lightweight Co-listening Sync Room ("一起听")
+     Uses Cloudflare KV `/api/music/room` in production, and seamlessly falls
+     back to BroadcastChannel + localStorage for local multi-tab testing!
+     ========================================================================== */
+  private buildRoomPayload(action: string, code?: string) {
+    const t = this.getCurrentTrack();
+    const pl = this.getAllPlaylists().find((p) => p.id === this.prefs.activePlaylistId);
+    return {
+      action,
+      code,
+      peerId: this.peerId,
+      playlistId: pl?.id || this.prefs.activePlaylistId,
+      server: pl?.server || 'netease',
+      metingId: pl?.metingId || this.cfg.meting.id,
+      trackId: t?.id || '',
+      trackTitle: t?.title || '',
+      trackArtist: t?.artist || '',
+      trackCover: t?.cover || '',
+      trackSrc: t?.src || '',
+      trackLrc: t?.lrc || '',
+      trackSongId: t?.songId || '',
+      isPlaying: this.isPlaying,
+      positionSec: Number.isFinite(this.audio.currentTime) ? this.audio.currentTime : 0,
+      updatedAt: Date.now(),
+      updatedBy: this.peerId,
+    };
+  }
+
+  async createRoom(): Promise<string> {
+    this.leaveRoom(true);
+    // Try Cloudflare Worker KV first
+    try {
+      const res = await fetch('/api/music/room', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(this.buildRoomPayload('create')),
+        signal: AbortSignal.timeout(5000),
+      });
+      if (res.ok && (res.headers.get('content-type') || '').includes('application/json')) {
+        const data = (await res.json()) as { ok?: boolean; room?: { code: string; seq: number }; listenerCount?: number };
+        if (data.ok && data.room?.code) {
+          this.room = {
+            active: true,
+            code: data.room.code,
+            transport: 'cloud',
+            listenerCount: data.listenerCount || 1,
+            lastSyncedAt: Date.now(),
+            statusMessage: '已创建云端一起听房间，分享链接给好友即可同步',
+          };
+          this.roomSeq = data.room.seq || 1;
+          this.startCloudRoomPolling();
+          this.showToast(`已创建一起听房间：${data.room.code}`);
+          this.emit();
+          return data.room.code;
+        }
+      }
+    } catch {
+      // Fall back to local BroadcastChannel room
+    }
+
+    // Local preview fallback (works seamlessly across tabs on 127.0.0.1!)
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    const localCode = Array.from({ length: 6 }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
+    this.room = {
+      active: true,
+      code: localCode,
+      transport: 'local',
+      listenerCount: 1,
+      lastSyncedAt: Date.now(),
+      statusMessage: '本地跨标签同步模式（部署 Cloudflare 后自动升级跨设备云端同步）',
+    };
+    this.roomSeq = 1;
+    this.setupLocalRoomChannel(localCode);
+    this.publishLocalRoomState();
+    this.showToast(`已创建本地同步房间：${localCode}`);
+    this.emit();
+    return localCode;
+  }
+
+  async joinRoom(rawCodeOrUrl: string): Promise<boolean> {
+    const trimmed = rawCodeOrUrl.trim();
+    const urlMatch = trimmed.match(/[?&]room=([A-Za-z0-9]{4,10})/i);
+    const code = (urlMatch?.[1] || trimmed.replace(/[^A-Za-z0-9]/g, '')).toUpperCase();
+    if (!/^[A-Z0-9]{4,10}$/.test(code)) {
+      this.showToast('请输入有效的房间号或邀请链接');
+      return false;
+    }
+
+    this.leaveRoom(true);
+
+    // 1. Try cloud KV room
+    try {
+      const res = await fetch(
+        `/api/music/room?code=${encodeURIComponent(code)}&peerId=${encodeURIComponent(this.peerId)}`,
+        { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(5000) }
+      );
+      if (res.ok && (res.headers.get('content-type') || '').includes('application/json')) {
+        const data = (await res.json()) as { ok?: boolean; room?: any; serverNow?: number; listenerCount?: number };
+        if (data.ok && data.room) {
+          this.room = {
+            active: true,
+            code,
+            transport: 'cloud',
+            listenerCount: data.listenerCount || 2,
+            lastSyncedAt: Date.now(),
+            statusMessage: '已接入云端一起听房间，实时同步切歌与进度',
+          };
+          this.roomSeq = 0;
+          await this.applyIncomingRoomState(data.room, data.serverNow || Date.now(), true);
+          this.startCloudRoomPolling();
+          this.showToast(`已加入一起听房间：${code}`);
+          this.emit();
+          return true;
+        }
+      }
+    } catch {
+      // Fall through to local room check
+    }
+
+    // 2. Fallback to local BroadcastChannel room
+    let localRaw: string | null = null;
+    try {
+      localRaw = localStorage.getItem(`${LOCAL_ROOM_STORAGE_PREFIX}${code}`);
+    } catch {}
+
+    this.room = {
+      active: true,
+      code,
+      transport: 'local',
+      listenerCount: localRaw ? 2 : 1,
+      lastSyncedAt: Date.now(),
+      statusMessage: localRaw
+        ? '已加入本地跨标签同步房间，切歌与进度实时互通'
+        : '已加入本地同步频道，等待另一标签页同步',
+    };
+    this.roomSeq = 0;
+    this.setupLocalRoomChannel(code);
+    if (localRaw) {
+      try {
+        const parsed = JSON.parse(localRaw);
+        await this.applyIncomingRoomState(parsed, Date.now(), true);
+      } catch {}
+    }
+    this.showToast(`已加入同步房间：${code}`);
+    this.emit();
+    return true;
+  }
+
+  leaveRoom(silent = false): void {
+    const prev = { ...this.room };
+    if (this.roomPollTimer !== null) {
+      window.clearInterval(this.roomPollTimer);
+      this.roomPollTimer = null;
+    }
+    if (this.roomChannel) {
+      try {
+        this.roomChannel.close();
+      } catch {}
+      this.roomChannel = null;
+    }
+    this.room = {
+      active: false,
+      code: '',
+      transport: 'cloud',
+      listenerCount: 1,
+      lastSyncedAt: 0,
+      statusMessage: '',
+    };
+    if (prev.active && prev.transport === 'cloud' && prev.code) {
+      void fetch('/api/music/room', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'leave', code: prev.code, peerId: this.peerId }),
+      }).catch(() => {});
+    }
+    if (!silent && prev.active) {
+      this.showToast('已退出一起听房间');
+      this.emit();
+    }
+  }
+
+  async resyncRoom(): Promise<void> {
+    if (!this.room.active || !this.room.code) return;
+    if (this.room.transport === 'cloud') {
+      await this.pollCloudRoomOnce(true);
+    } else {
+      try {
+        const raw = localStorage.getItem(`${LOCAL_ROOM_STORAGE_PREFIX}${this.room.code}`);
+        if (raw) {
+          await this.applyIncomingRoomState(JSON.parse(raw), Date.now(), true);
+        }
+      } catch {}
+    }
+    this.showToast('已重新校准房间播放进度');
+  }
+
+  private startCloudRoomPolling(): void {
+    if (this.roomPollTimer !== null) window.clearInterval(this.roomPollTimer);
+    this.roomPollTimer = window.setInterval(() => {
+      void this.pollCloudRoomOnce(false);
+    }, 2600);
+  }
+
+  private async pollCloudRoomOnce(forceSync: boolean): Promise<void> {
+    if (!this.room.active || this.room.transport !== 'cloud' || !this.room.code) return;
+    try {
+      const res = await fetch(
+        `/api/music/room?code=${encodeURIComponent(this.room.code)}&peerId=${encodeURIComponent(this.peerId)}`,
+        { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(4500) }
+      );
+      if (!res.ok) return;
+      const data = (await res.json()) as { ok?: boolean; room?: any; serverNow?: number; listenerCount?: number };
+      if (!data.ok || !data.room) return;
+      this.room.listenerCount = data.listenerCount || 1;
+      this.room.lastSyncedAt = Date.now();
+      await this.applyIncomingRoomState(data.room, data.serverNow || Date.now(), forceSync);
+      this.emit();
+    } catch {}
+  }
+
+  private setupLocalRoomChannel(code: string): void {
+    if (typeof BroadcastChannel === 'undefined') return;
+    this.roomChannel = new BroadcastChannel(`sonetto_colisten_${code}`);
+    this.roomChannel.onmessage = (ev) => {
+      const msg = ev.data;
+      if (!msg || msg.updatedBy === this.peerId) return;
+      this.room.listenerCount = 2;
+      this.room.lastSyncedAt = Date.now();
+      void this.applyIncomingRoomState(msg, Date.now(), false);
+    };
+  }
+
+  private publishLocalRoomState(): void {
+    if (!this.room.active || this.room.transport !== 'local' || !this.room.code) return;
+    this.roomSeq += 1;
+    const payload = { ...this.buildRoomPayload('sync', this.room.code), seq: this.roomSeq };
+    try {
+      localStorage.setItem(`${LOCAL_ROOM_STORAGE_PREFIX}${this.room.code}`, JSON.stringify(payload));
+    } catch {}
+    try {
+      this.roomChannel?.postMessage(payload);
+    } catch {}
+  }
+
+  private broadcastRoomStateIfActive(): void {
+    if (!this.room.active || this.applyingRemoteRoom || !this.room.code) return;
+    if (this.room.transport === 'local') {
+      this.publishLocalRoomState();
+      return;
+    }
+    void fetch('/api/music/room', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(this.buildRoomPayload('sync', this.room.code)),
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: any) => {
+        if (data?.room?.seq) {
+          this.roomSeq = data.room.seq;
+          this.room.listenerCount = data.listenerCount || this.room.listenerCount;
+          this.room.lastSyncedAt = Date.now();
+          this.emit();
+        }
+      })
+      .catch(() => {});
+  }
+
+  private async applyIncomingRoomState(remote: any, nowMs: number, forceSync: boolean): Promise<void> {
+    if (!remote) return;
+    if (!forceSync && remote.updatedBy === this.peerId) return;
+    if (!forceSync && typeof remote.seq === 'number' && remote.seq <= this.roomSeq) return;
+    if (typeof remote.seq === 'number') this.roomSeq = remote.seq;
+
+    this.applyingRemoteRoom = true;
+    try {
+      const expectedPos =
+        Math.max(0, Number(remote.positionSec) || 0) +
+        (remote.isPlaying ? Math.max(0, (nowMs - (Number(remote.updatedAt) || nowMs)) / 1000) : 0);
+
+      // Find or inject remote track cleanly
+      let targetIdx = this.tracks.findIndex(
+        (t) =>
+          (remote.trackId && t.id === remote.trackId) ||
+          (remote.trackSrc && t.src === remote.trackSrc)
+      );
+      if (targetIdx === -1 && remote.trackSrc) {
+        const injected: MusicTrack = {
+          id: remote.trackId || `room-${Date.now()}`,
+          songId: remote.trackSongId || '',
+          title: remote.trackTitle || '同步曲目',
+          artist: remote.trackArtist || '一起听',
+          album: `房间 ${this.room.code}`,
+          duration: 0,
+          cover: toHttps(remote.trackCover) || '/images/cover-m3.jpg',
+          src: toHttps(remote.trackSrc),
+          lrc: toHttps(remote.trackLrc),
+        };
+        this.tracks.unshift(injected);
+        targetIdx = 0;
+      }
+
+      if (targetIdx >= 0 && targetIdx !== this.currentIdx) {
+        this.currentIdx = targetIdx;
+        this.loadedTrackSrc = '';
+      }
+
+      const curTrack = this.getCurrentTrack();
+      if (curTrack && curTrack.src && this.loadedTrackSrc !== curTrack.src) {
+        this.loadedTrackSrc = curTrack.src;
+        this.audio.src = curTrack.src;
+        this.syncMediaSessionMetadata();
+        void this.loadLyricsForTrack(curTrack);
+        void this.refreshCoverPalette(curTrack);
+      }
+
+      const drift = Math.abs((this.audio.currentTime || 0) - expectedPos);
+      if (forceSync || drift > 1.8) {
+        if (Number.isFinite(this.audio.duration) && this.audio.duration > 0) {
+          this.audio.currentTime = Math.min(this.audio.duration, expectedPos);
+        } else {
+          const seekOnce = () => {
+            if (Number.isFinite(this.audio.duration) && this.audio.duration > 0) {
+              this.audio.currentTime = Math.min(this.audio.duration, expectedPos);
+            }
+          };
+          this.audio.addEventListener('loadedmetadata', seekOnce, { once: true });
+        }
+      }
+
+      if (remote.isPlaying && this.audio.paused) {
+        try {
+          await this.audio.play();
+          this.isPlaying = true;
+          this.syncMediaSessionPlaybackState();
+        } catch {
+          this.statusHint = '点击播放以同步房间音频';
+        }
+      } else if (!remote.isPlaying && !this.audio.paused) {
+        this.audio.pause();
+        this.isPlaying = false;
+        this.syncMediaSessionPlaybackState();
+      }
+      this.emit();
+    } finally {
+      this.applyingRemoteRoom = false;
+    }
+  }
+}
+
+export function getOrCreateMusicEngine(cfg?: MusicInitConfig): SonettoMusicEngine | null {
+  if (typeof window === 'undefined') return null;
+  const win = window as unknown as { __SONETTO_MUSIC__?: SonettoMusicEngine };
+  if (win.__SONETTO_MUSIC__) return win.__SONETTO_MUSIC__;
+  if (!cfg) return null;
+  win.__SONETTO_MUSIC__ = new SonettoMusicEngine(cfg);
+  return win.__SONETTO_MUSIC__;
+}

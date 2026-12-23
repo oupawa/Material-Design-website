@@ -1785,8 +1785,301 @@ html[data-immersive="true"] .layout-shell {
 @media (prefers-reduced-motion: reduce) {
   .m3e-modal-backdrop,
   .m3e-modal-surface,
-  .m3e-lightbox-stage {
+  .m3e-lightbox-stage,
+  .cirrus-ambient-orb {
     transition-duration: 0ms !important;
+    animation: none !important;
     transform: none !important;
   }
+}
+
+/* ============================================================================
+   Shared M3 Expressive Music Sliders, Pure-GPU Wavy Progress & Cirrus Stage
+   ============================================================================ */
+.music-play-btn {
+  border-radius: 24px;
+  cursor: pointer;
+  transition:
+    border-radius 220ms var(--md-sys-motion-shape),
+    transform 180ms var(--md-sys-motion-shape),
+    background-color 200ms var(--md-sys-motion-emphasized);
+}
+.music-play-btn:active {
+  transform: scale(0.95);
+}
+.music-play-btn[data-playing="true"] {
+  border-radius: 14px;
+}
+
+/* Straight 3px M3 Expressive Volume Slider (exact match to wavy progress geometry, never wavy) */
+.music-volume-slider {
+  height: 24px;
+}
+.music-volume-slider .m3e-slider-visual {
+  height: 24px;
+}
+.music-volume-slider .m3e-slider-active,
+.music-volume-slider .m3e-slider-inactive {
+  height: 3px;
+  border-radius: 9999px;
+}
+.music-volume-slider .m3e-slider-active {
+  width: max(0px, calc(var(--cx) - 6px));
+}
+.music-volume-slider .m3e-slider-inactive {
+  width: max(0px, calc(100% - var(--cx) - 6px));
+  background-color: color-mix(in srgb, var(--md-sys-color-on-surface) 24%, transparent);
+  overflow: visible;
+}
+.music-volume-slider .m3e-slider-stop-dot {
+  right: 0;
+  width: 3.5px;
+  height: 3.5px;
+  opacity: clamp(0, calc((0.96 - var(--p)) * 30), 0.85);
+}
+.music-volume-slider .m3e-slider-handle {
+  width: 4px;
+  height: 18px;
+}
+.music-volume-slider:hover .m3e-slider-handle {
+  height: 20px;
+}
+.music-volume-slider.is-dragging .m3e-slider-handle,
+.music-volume-slider:has(.m3e-slider-input:active) .m3e-slider-handle {
+  width: 3px;
+  height: 22px;
+}
+
+/* Pure-GPU Zero-Jitter Android 16 Wavy Media Progress Bar */
+.m3e-wavy-bar {
+  --p: 0;
+  --cx: calc(2px + var(--p) * (100% - 4px));
+  contain: layout style;
+}
+.m3e-wavy-active {
+  pointer-events: none;
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 16px;
+  transform: translateY(-50%);
+  overflow: hidden;
+  clip-path: inset(0 calc(100% - max(0px, var(--cx) - 6px)) 0 0);
+  color: var(--md-sys-color-primary);
+  will-change: clip-path;
+}
+.m3e-wavy-svg {
+  position: absolute;
+  left: -24px;
+  top: 0;
+  display: block;
+  width: 648px;
+  max-width: none;
+  height: 16px;
+  will-change: transform;
+}
+.m3e-wavy-handle-track {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  transform: translate3d(calc(var(--p) * (100% - 4px)), 0, 0);
+  will-change: transform;
+}
+.m3e-wavy-handle {
+  pointer-events: none;
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 4px;
+  height: 18px;
+  border-radius: 9999px;
+  transform: translateY(-50%);
+  background-color: var(--md-sys-color-primary);
+  transition:
+    width 150ms var(--md-sys-motion-shape),
+    height 150ms var(--md-sys-motion-shape),
+    box-shadow 160ms var(--md-sys-motion-emphasized);
+}
+.m3e-wavy-bar:hover .m3e-wavy-handle {
+  height: 20px;
+}
+.m3e-wavy-bar.is-dragging .m3e-wavy-handle {
+  left: 0.5px;
+  width: 3px;
+  height: 22px;
+}
+.m3e-wavy-inactive {
+  pointer-events: none;
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 3px;
+  transform: translateY(-50%);
+  border-radius: 9999px;
+  background-color: color-mix(in srgb, var(--md-sys-color-on-surface) 24%, transparent);
+  clip-path: inset(0 0 0 calc(var(--cx) + 6px) round 9999px);
+  opacity: clamp(0, calc((1 - var(--p)) * 30), 1);
+  will-change: clip-path;
+}
+.m3e-wavy-stop-dot {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  width: 3.5px;
+  height: 3.5px;
+  border-radius: 9999px;
+  transform: translateY(-50%);
+  background-color: var(--md-sys-color-primary);
+  opacity: clamp(0, calc((0.96 - var(--p)) * 30), 0.85);
+}
+
+/* CirrusMusic-Inspired Fluid Ambient Gradient & Cover Monet Surface */
+@keyframes cirrusAmbientDriftA {
+  0%, 100% { transform: translate3d(0%, 0%, 0) scale(1); }
+  50% { transform: translate3d(10%, -8%, 0) scale(1.12); }
+}
+@keyframes cirrusAmbientDriftB {
+  0%, 100% { transform: translate3d(0%, 0%, 0) scale(1.06); }
+  50% { transform: translate3d(-12%, 10%, 0) scale(0.96); }
+}
+.cirrus-ambient-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  opacity: 0;
+  transition: opacity 420ms var(--md-sys-motion-emphasized);
+}
+[data-visual="ambient"] > .cirrus-ambient-layer {
+  opacity: 1;
+}
+.cirrus-ambient-orb {
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(72px);
+  opacity: 0.62;
+  will-change: transform;
+  transition: background-color 600ms var(--md-sys-motion-emphasized);
+}
+.cirrus-ambient-orb.orb-1 {
+  width: 58%;
+  height: 58%;
+  top: -14%;
+  left: -10%;
+  background-color: var(--cirrus-c1, var(--md-sys-color-primary-container));
+  animation: cirrusAmbientDriftA 18s ease-in-out infinite;
+}
+.cirrus-ambient-orb.orb-2 {
+  width: 54%;
+  height: 54%;
+  bottom: -16%;
+  right: -8%;
+  background-color: var(--cirrus-c2, var(--md-sys-color-tertiary-container));
+  animation: cirrusAmbientDriftB 22s ease-in-out infinite;
+}
+.cirrus-ambient-orb.orb-3 {
+  width: 44%;
+  height: 44%;
+  top: 28%;
+  left: 34%;
+  opacity: 0.42;
+  background-color: var(--cirrus-c3, var(--md-sys-color-secondary-container));
+  animation: cirrusAmbientDriftA 26s ease-in-out infinite reverse;
+}
+
+/* Interactive Scrolling Multi-Line & Word-by-Word Lyrics */
+.cirrus-lyric-row {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border-radius: 16px;
+  padding: 0.625rem 0.9rem;
+  color: var(--md-sys-color-on-surface);
+  opacity: 0.42;
+  cursor: pointer;
+  transform-origin: left center;
+  transition:
+    opacity 260ms var(--md-sys-motion-emphasized),
+    transform 280ms var(--md-sys-motion-emphasized),
+    background-color 180ms var(--md-sys-motion-emphasized);
+}
+.cirrus-lyric-row:hover {
+  opacity: 0.86;
+  background-color: color-mix(in srgb, var(--md-sys-color-on-surface) 7%, transparent);
+}
+.cirrus-lyric-row.is-active {
+  opacity: 1;
+  transform: scale(1.015);
+  background-color: color-mix(in srgb, var(--md-sys-color-primary-container) 48%, transparent);
+}
+.cirrus-lyric-word {
+  display: inline;
+  background-image: linear-gradient(
+    90deg,
+    var(--md-sys-color-primary) 0%,
+    var(--md-sys-color-primary) var(--wp, 0%),
+    color-mix(in srgb, var(--md-sys-color-on-surface) 56%, transparent) var(--wp, 0%),
+    color-mix(in srgb, var(--md-sys-color-on-surface) 56%, transparent) 100%
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* Hide mini floating lyric pill when fullscreen stage or /music page is active */
+html[data-music-fullscreen="true"] #music-mini-lyric,
+html[data-route-music="true"] #music-mini-lyric {
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
+/* Elevate persistent music root above topbar/drawers/sheets when fullscreen stage is open */
+html[data-music-fullscreen="true"] #lumina-music-root {
+  z-index: 80 !important;
+}
+
+/* Crisp High-Contrast Segmented Switch inside Cirrus / Music Hall Stages (Light & Dark safe) */
+.cirrus-seg-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.25rem;
+  border-radius: 9999px;
+  background-color: color-mix(in srgb, var(--md-sys-color-surface-container) 92%, transparent);
+  border: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 55%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+.cirrus-seg-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 1.75rem;
+  padding: 0 0.75rem;
+  border-radius: 9999px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--md-sys-color-on-surface-variant);
+  background-color: transparent;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color 180ms var(--md-sys-motion-emphasized),
+    color 180ms var(--md-sys-motion-emphasized);
+}
+.cirrus-seg-btn:hover {
+  color: var(--md-sys-color-on-surface);
+  background-color: color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent);
+}
+.cirrus-seg-btn[data-active="true"] {
+  background-color: var(--md-sys-color-primary);
+  color: var(--md-sys-color-on-primary);
+  box-shadow: var(--md-sys-elevation-1);
+}
+.cirrus-seg-btn[data-active="true"]:hover {
+  background-color: color-mix(in srgb, var(--md-sys-color-on-primary) 8%, var(--md-sys-color-primary));
+  color: var(--md-sys-color-on-primary);
 }

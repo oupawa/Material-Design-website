@@ -1,0 +1,1357 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import Icon from '../components/Icon.astro';
+import { musicConfig } from '../config';
+
+const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
+---
+
+<BaseLayout
+  title="Netease Music(雾"
+  description="Sonetto_Library 沉浸流光歌词播放页、多歌单管理、本地听歌统计看板与轻量一起听房间。"
+>
+  <div id="music-hall-root" class="mx-auto max-w-[1200px] space-y-6 px-3.5 py-5 sm:px-6 sm:py-8">
+    <!-- ======================================================================
+         1. CirrusMusic-Inspired M3 Expressive Now-Playing Stage
+         ====================================================================== -->
+    <section
+      id="mh-stage"
+      data-visual="ambient"
+      class="relative overflow-hidden rounded-[28px] bg-surface-container-high p-4 text-on-surface shadow-lg ring-1 ring-outline-variant/45 sm:p-7"
+    >
+      <!-- Ambient Fluid Gradient Backdrop -->
+      <div class="cirrus-ambient-layer" aria-hidden="true">
+        <span class="cirrus-ambient-orb orb-1" />
+        <span class="cirrus-ambient-orb orb-2" />
+        <span class="cirrus-ambient-orb orb-3" />
+      </div>
+
+      <!-- Stage Top Toolbar -->
+      <div class="relative z-10 mb-5 flex flex-wrap items-center justify-between gap-2.5">
+        <div class="flex min-w-0 items-center gap-2.5">
+          <span class="m3e-icon-badge tone-primary h-10 w-10">
+            <Icon name="music_note" size={20} />
+          </span>
+          <div class="min-w-0">
+            <h1 class="m3e-title-emphasized truncate text-lg text-on-surface sm:text-xl">Netease Music(雾</h1>
+            <p id="mh-active-pl-label" class="truncate text-xs text-on-surface-variant">
+              {musicConfig.playlists[0]?.name || 'Tranquil Repose'}
+            </p>
+          </div>
+          <span
+            id="mh-room-pill"
+            class="hidden items-center gap-1 rounded-full bg-primary-container px-2.5 py-1 text-[11px] font-bold text-on-primary-container"
+          >
+            <Icon name="headphones" size={13} />
+            <span id="mh-room-pill-text">一起听</span>
+          </span>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
+          <div class="cirrus-seg-switch">
+            <button
+              id="mh-style-ambient"
+              type="button"
+              data-active="true"
+              class="cirrus-seg-btn"
+            >
+              流光背景
+            </button>
+            <button
+              id="mh-style-monet"
+              type="button"
+              data-active="false"
+              class="cirrus-seg-btn"
+            >
+              封面莫奈
+            </button>
+          </div>
+
+          <button
+            id="mh-sync-site-btn"
+            type="button"
+            class="md3-chip h-8 px-3 text-[11px]"
+            title="将封面莫奈配色同步到整个网站"
+          >
+            <Icon name="palette" size={14} />
+            <span>联动全站色</span>
+          </button>
+
+          <button
+            id="mh-fullscreen-btn"
+            type="button"
+            class="md3-icon-btn h-9 w-9 bg-surface-container/80 backdrop-blur-md"
+            aria-label="进入全屏沉浸歌词模式"
+            title="全屏沉浸模式 (Alt+L)"
+          >
+            <Icon name="fullscreen" size={19} />
+          </button>
+        </div>
+      </div>
+
+      <!-- 2-Pane Split: Left Cover + Controls | Right Interactive Scrolling Lyrics -->
+      <div class="relative z-10 grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-center lg:gap-8">
+        <!-- Left Pane -->
+        <div class="min-w-0 flex flex-col items-center lg:col-span-5 lg:items-stretch">
+          <div class="relative mx-auto aspect-square w-full max-w-[240px] overflow-hidden rounded-[26px] bg-primary-container shadow-xl ring-1 ring-outline-variant/40 sm:max-w-[280px] lg:max-w-[310px]">
+            <img
+              id="mh-cover"
+              src="/images/cover-m3.jpg"
+              alt="当前曲目封面"
+              referrerpolicy="no-referrer"
+              class="h-full w-full object-cover transition-transform duration-500"
+            />
+          </div>
+
+          <div class="mt-4 w-full max-w-[360px] text-center lg:mx-auto lg:text-left">
+            <h2 id="mh-title" class="truncate text-xl font-extrabold tracking-tight text-on-surface">
+              加载歌单中...
+            </h2>
+            <p id="mh-artist" class="mt-0.5 truncate text-xs font-medium text-on-surface-variant sm:text-sm">
+              NetEase Cloud Music
+            </p>
+
+            <!-- Pure-GPU Wavy Progress Bar -->
+            <div class="mt-4">
+              <div
+                id="mh-progress-track"
+                data-wavy="false"
+                data-flowing="false"
+                style="--p: 0;"
+                role="slider"
+                aria-label="播放进度"
+                aria-valuemin="0"
+                aria-valuemax="100"
+                aria-valuenow="0"
+                class="m3e-wavy-bar relative flex h-6 w-full cursor-pointer items-center select-none touch-none"
+              >
+                <div class="m3e-wavy-active">
+                  <svg
+                    id="mh-progress-wave-svg"
+                    class="m3e-wavy-svg"
+                    viewBox="0 0 648 16"
+                    width="648"
+                    height="16"
+                    aria-hidden="true"
+                  >
+                    <path
+                      id="mh-progress-wave-path"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="3"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    />
+                  </svg>
+                </div>
+                <div class="m3e-wavy-handle-track">
+                  <div class="m3e-wavy-handle" />
+                </div>
+                <div class="m3e-wavy-inactive">
+                  <span class="m3e-wavy-stop-dot" />
+                </div>
+              </div>
+              <div class="m3e-tabular mt-0.5 flex items-center justify-between font-mono text-[11px] text-on-surface-variant">
+                <span id="mh-time-cur">0:00</span>
+                <span id="mh-status-hint" class="max-w-[180px] truncate font-sans text-[10px] font-semibold text-primary"></span>
+                <span id="mh-time-dur">0:00</span>
+              </div>
+            </div>
+
+            <!-- Controls Row -->
+            <div class="mt-3 flex items-center justify-between">
+              <button id="mh-mode-btn" type="button" class="md3-icon-btn h-10 w-10" aria-label="切换播放模式">
+                <span class="mode-repeat"><Icon name="repeat" size={20} /></span>
+                <span class="mode-shuffle hidden"><Icon name="shuffle" size={20} /></span>
+                <span class="mode-repeat-one hidden"><Icon name="repeat_one" size={20} /></span>
+              </button>
+
+              <div class="flex items-center gap-2.5">
+                <button id="mh-prev-btn" type="button" class="md3-icon-btn h-11 w-11" aria-label="上一首">
+                  <Icon name="skip_previous" size={25} />
+                </button>
+                <button
+                  id="mh-play-btn"
+                  type="button"
+                  data-playing="false"
+                  class="music-play-btn md3-ripple relative flex h-14 w-14 items-center justify-center overflow-hidden bg-primary text-on-primary shadow-md"
+                  aria-label="播放或暂停"
+                >
+                  <span class="icon-play"><Icon name="play_arrow" size={27} /></span>
+                  <span class="icon-pause hidden"><Icon name="pause" size={27} /></span>
+                </button>
+                <button id="mh-next-btn" type="button" class="md3-icon-btn h-11 w-11" aria-label="下一首">
+                  <Icon name="skip_next" size={25} />
+                </button>
+              </div>
+
+              <button id="mh-mute-btn" type="button" class="md3-icon-btn h-10 w-10" aria-label="静音切换">
+                <span class="vol-on"><Icon name="volume_up" size={20} /></span>
+                <span class="vol-off hidden"><Icon name="volume_off" size={20} /></span>
+              </button>
+            </div>
+
+            <!-- Straight 3px M3E Volume Slider -->
+            <div class="mt-2.5 flex items-center gap-3">
+              <span class="text-[11px] font-semibold text-on-surface-variant">音量</span>
+              <div
+                id="mh-volume-wrap"
+                style={`--p: ${musicConfig.defaultVolume};`}
+                class="m3e-slider music-volume-slider min-w-0 flex-1"
+              >
+                <input
+                  id="mh-volume-slider"
+                  type="range"
+                  min="0"
+                  max="100"
+                  value={defaultVolPct}
+                  aria-label="音量调节"
+                  class="m3e-slider-input"
+                />
+                <div class="m3e-slider-visual" aria-hidden="true">
+                  <div class="m3e-slider-active" />
+                  <div class="m3e-slider-inactive">
+                    <span class="m3e-slider-stop-dot" />
+                  </div>
+                  <div class="m3e-slider-handle" />
+                </div>
+              </div>
+              <span id="mh-volume-label" class="m3e-tabular w-9 text-right font-mono text-[11px] font-semibold text-on-surface-variant">
+                {defaultVolPct}%
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right Pane: Full Interactive Lyrics -->
+        <div class="min-w-0 flex h-[360px] flex-col overflow-hidden rounded-[24px] bg-surface-container/72 p-4 ring-1 ring-outline-variant/40 backdrop-blur-xl sm:h-[440px] sm:p-5 lg:col-span-7 lg:h-[470px]">
+          <div class="mb-3 flex shrink-0 flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2 text-xs font-extrabold text-on-surface">
+              <Icon name="lyrics" size={16} class="text-primary" />
+              <span>实时歌词</span>
+              <span id="mh-lyric-meta" class="rounded-full bg-surface-container-highest px-2 py-0.5 text-[10px] font-semibold text-on-surface-variant">
+                点击任意句跳转
+              </span>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button id="mh-toggle-trans" type="button" class="md3-chip h-7 px-2.5 text-[11px]">译文</button>
+              <button id="mh-toggle-roma" type="button" class="md3-chip h-7 px-2.5 text-[11px]">注音</button>
+            </div>
+          </div>
+
+          <div id="mh-lyrics-scroller" class="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain pr-2">
+            <div class="py-16 text-center text-sm text-on-surface-variant">等待加载同步歌词...</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================================================================
+         2. M3 Expressive 4-Tab Music Workspace
+         ====================================================================== -->
+    <div
+      id="mh-workspace-tabs"
+      class="m3e-chip-group flex flex-wrap items-center gap-1.5 rounded-[24px] bg-surface-container p-1.5"
+      role="tablist"
+      aria-label="Netease Music(雾 模块切换"
+    >
+      <button type="button" role="tab" aria-selected="true" data-mh-tab="playlists" class="mh-tab-btn active">
+        <Icon name="queue_music" size={16} />
+        <span>歌单与队列</span>
+      </button>
+      <button type="button" role="tab" aria-selected="false" data-mh-tab="stats" class="mh-tab-btn">
+        <Icon name="bar_chart" size={16} />
+        <span>听歌统计</span>
+      </button>
+      <button type="button" role="tab" aria-selected="false" data-mh-tab="colisten" class="mh-tab-btn">
+        <Icon name="headphones" size={16} />
+        <span>一起听</span>
+      </button>
+      <button type="button" role="tab" aria-selected="false" data-mh-tab="prefs" class="mh-tab-btn">
+        <Icon name="keyboard" size={16} />
+        <span>快捷键与设置</span>
+      </button>
+    </div>
+
+    <!-- PANEL 1: Playlists & Reorderable Queue -->
+    <section id="mh-panel-playlists" data-mh-panel="playlists" class="grid grid-cols-1 gap-6 lg:grid-cols-12">
+      <!-- Left: Multi-Playlist Selector + Custom Import -->
+      <div class="min-w-0 space-y-5 lg:col-span-5">
+        <div>
+          <div class="m3e-section-eyebrow">
+            <span class="inline-flex items-center gap-1.5">
+              <Icon name="playlist_play" size={16} class="text-primary" />
+              <span>精选与本地歌单</span>
+            </span>
+            <span id="mh-pl-count" class="m3e-count-pill">1</span>
+          </div>
+          <div id="mh-playlists-list" class="m3e-seg-group" />
+        </div>
+
+        <form id="mh-add-playlist-form" class="md3-card-elevated space-y-3 p-5">
+          <div class="flex items-center gap-2 text-sm font-extrabold text-on-surface">
+            <Icon name="add" size={18} class="text-primary" />
+            <span>临时导入网易云歌单</span>
+          </div>
+          <p class="text-xs leading-relaxed text-on-surface-variant">
+            粘贴网易云公开歌单链接或纯数字 ID，即可立即在本地切入聆听（保存在当前浏览器）。
+          </p>
+          <input
+            id="mh-custom-pl-name"
+            type="text"
+            placeholder="歌单别名（可选，如：深夜写代码）"
+            class="h-10 w-full rounded-2xl border border-outline-variant/80 bg-surface-container px-3.5 text-xs text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
+          />
+          <input
+            id="mh-custom-pl-id"
+            type="text"
+            required
+            placeholder="歌单 ID 或 https://music.163.com/#/playlist?id=..."
+            class="h-10 w-full rounded-2xl border border-outline-variant/80 bg-surface-container px-3.5 font-mono text-xs text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
+          />
+          <button type="submit" class="md3-btn md3-btn-filled md3-ripple h-10 w-full text-xs">
+            <Icon name="playlist_play" size={16} />
+            <span>添加并切换播放</span>
+          </button>
+        </form>
+      </div>
+
+      <!-- Right: Full Queue with Search, Play Next & Reorder -->
+      <div class="min-w-0 lg:col-span-7">
+        <div class="m3e-section-eyebrow">
+          <span class="inline-flex items-center gap-1.5">
+            <Icon name="queue_music" size={16} class="text-primary" />
+            <span>当前播放队列</span>
+          </span>
+          <span id="mh-queue-count" class="m3e-count-pill">0</span>
+        </div>
+
+        <div class="mb-3 flex items-center gap-2 rounded-full bg-surface-container px-4 py-2 ring-1 ring-outline-variant/45">
+          <Icon name="search" size={17} class="shrink-0 text-on-surface-variant" />
+          <input
+            id="mh-queue-filter"
+            type="search"
+            placeholder="筛选当前歌单曲目或歌手..."
+            class="min-w-0 flex-1 bg-transparent text-xs text-on-surface placeholder:text-on-surface-variant focus:outline-none"
+          />
+          <button id="mh-refresh-pl-btn" type="button" class="md3-icon-btn h-8 w-8" title="强制刷新歌单" aria-label="刷新当前歌单">
+            <Icon name="restart_alt" size={17} />
+          </button>
+        </div>
+
+        <div id="mh-queue-list" class="m3e-seg-group max-h-[560px] overflow-y-auto overscroll-contain pr-0.5" />
+      </div>
+    </section>
+
+    <!-- PANEL 2: Local Listening Statistics Dashboard (CirrusMusic-inspired) -->
+    <section id="mh-panel-stats" data-mh-panel="stats" class="hidden space-y-6">
+      <!-- 4 KPI Tonal Cards -->
+      <div class="grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4">
+        <div class="md3-card-elevated p-4 sm:p-5">
+          <div class="text-[11px] font-bold text-on-surface-variant">累计收听时长</div>
+          <div id="stat-total-time" class="m3e-tabular mt-1.5 text-xl font-extrabold text-primary sm:text-2xl">0 分钟</div>
+          <div id="stat-month-time" class="mt-1 text-[11px] text-on-surface-variant">近 30 天：0 分钟</div>
+        </div>
+        <div class="md3-card-elevated p-4 sm:p-5">
+          <div class="text-[11px] font-bold text-on-surface-variant">连续听歌天数</div>
+          <div id="stat-streak-days" class="m3e-tabular mt-1.5 text-xl font-extrabold text-tertiary sm:text-2xl">0 天</div>
+          <div id="stat-week-time" class="mt-1 text-[11px] text-on-surface-variant">近 7 天：0 分钟</div>
+        </div>
+        <div class="md3-card-elevated p-4 sm:p-5">
+          <div class="text-[11px] font-bold text-on-surface-variant">今日收听</div>
+          <div id="stat-today-time" class="m3e-tabular mt-1.5 text-xl font-extrabold text-secondary sm:text-2xl">0 分钟</div>
+          <div class="mt-1 text-[11px] text-on-surface-variant">仅存本地浏览器</div>
+        </div>
+        <div class="md3-card-elevated p-4 sm:p-5">
+          <div class="text-[11px] font-bold text-on-surface-variant">累计播放曲次</div>
+          <div id="stat-total-plays" class="m3e-tabular mt-1.5 text-xl font-extrabold text-on-surface sm:text-2xl">0 次</div>
+          <div class="mt-1 text-[11px] text-on-surface-variant">实时自动统计</div>
+        </div>
+      </div>
+
+      <!-- Empty Stats Callout -->
+      <div id="mh-stats-empty" class="md3-card-filled hidden flex-col items-center justify-center gap-3 p-8 text-center">
+        <span class="m3e-icon-badge tone-primary h-12 w-12">
+          <Icon name="bar_chart" size={24} />
+        </span>
+        <h3 class="text-base font-extrabold text-on-surface">还没有本地听歌记录</h3>
+        <p class="max-w-md text-xs leading-relaxed text-on-surface-variant">
+          点击上方播放按钮聆听任意歌曲后，系统会自动在本地记录你的收听时长、24 小时活跃时段与最常听曲目排行。
+        </p>
+        <button id="mh-stats-start-play" type="button" class="md3-btn md3-btn-filled h-10 px-5 text-xs">
+          <Icon name="play_arrow" size={16} />
+          <span>立即开始听歌</span>
+        </button>
+      </div>
+
+      <!-- Charts & Rankings -->
+      <div id="mh-stats-content" class="space-y-6">
+        <div class="grid grid-cols-1 gap-5 lg:grid-cols-12">
+          <div class="md3-card-elevated p-5 lg:col-span-7">
+            <div class="mb-4 flex items-center justify-between">
+              <h3 class="text-sm font-extrabold text-on-surface">24 小时听歌时段分布</h3>
+              <span class="text-[11px] text-on-surface-variant">00:00 — 23:00</span>
+            </div>
+            <div id="stat-hours-chart" class="flex h-36 items-end gap-1 pt-2" />
+            <div class="mt-2 flex justify-between font-mono text-[10px] text-on-surface-variant">
+              <span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>23:00</span>
+            </div>
+          </div>
+
+          <div class="md3-card-elevated p-5 lg:col-span-5">
+            <div class="mb-4 flex items-center justify-between">
+              <h3 class="text-sm font-extrabold text-on-surface">星期分布</h3>
+              <span class="text-[11px] text-on-surface-variant">周一至周日</span>
+            </div>
+            <div id="stat-weekdays-chart" class="space-y-2.5" />
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 gap-5 lg:grid-cols-2">
+          <div>
+            <div class="m3e-section-eyebrow">
+              <span>最常听曲目</span>
+              <span id="stat-top-tracks-count" class="m3e-count-pill">0</span>
+            </div>
+            <div id="stat-top-tracks" class="m3e-seg-group" />
+          </div>
+
+          <div>
+            <div class="m3e-section-eyebrow">
+              <span>最常听歌手</span>
+              <span id="stat-top-artists-count" class="m3e-count-pill">0</span>
+            </div>
+            <div id="stat-top-artists" class="m3e-seg-group" />
+          </div>
+        </div>
+
+        <div class="flex justify-end">
+          <button id="mh-clear-stats-btn" type="button" class="md3-btn md3-btn-tonal h-9 px-4 text-xs">
+            <Icon name="delete" size={15} />
+            <span>清空本地听歌统计</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- PANEL 3: Co-listening Sync Room ("一起听") -->
+    <section id="mh-panel-colisten" data-mh-panel="colisten" class="hidden space-y-5">
+      <!-- Active Room Card -->
+      <div id="mh-room-active-card" class="md3-card-elevated hidden p-5 sm:p-7">
+        <div class="flex flex-wrap items-center justify-between gap-4">
+          <div class="flex items-center gap-3.5">
+            <span class="m3e-icon-badge tone-primary h-12 w-12">
+              <Icon name="headphones" size={22} />
+            </span>
+            <div>
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="text-xs font-bold text-on-surface-variant">当前一起听房间</span>
+                <span id="mh-room-transport-badge" class="rounded-full bg-secondary-container px-2.5 py-0.5 text-[10px] font-bold text-on-secondary-container">
+                  同步中
+                </span>
+              </div>
+              <div id="mh-room-code-display" class="mt-0.5 font-mono text-2xl font-extrabold tracking-widest text-primary">
+                ------
+              </div>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <button id="mh-room-copy-link" type="button" class="md3-btn md3-btn-filled h-10 px-4 text-xs">
+              <Icon name="content_copy" size={15} />
+              <span>复制邀请链接</span>
+            </button>
+            <button id="mh-room-resync-btn" type="button" class="md3-btn md3-btn-tonal h-10 px-4 text-xs">
+              <Icon name="restart_alt" size={15} />
+              <span>校准进度</span>
+            </button>
+            <button id="mh-room-leave-btn" type="button" class="md3-btn md3-btn-outlined h-10 px-4 text-xs">
+              <span>退出房间</span>
+            </button>
+          </div>
+        </div>
+        <p id="mh-room-status-msg" class="mt-3 text-xs leading-relaxed text-on-surface-variant"></p>
+      </div>
+
+      <!-- Create / Join Cards -->
+      <div class="grid grid-cols-1 gap-5 md:grid-cols-2">
+        <div class="md3-card-elevated flex flex-col justify-between gap-4 p-5 sm:p-6">
+          <div>
+            <span class="m3e-icon-badge tone-primary h-11 w-11">
+              <Icon name="headphones" size={20} />
+            </span>
+            <h3 class="mt-3 text-base font-extrabold text-on-surface">发起「一起听」房间</h3>
+            <p class="mt-1.5 text-xs leading-relaxed text-on-surface-variant">
+              生成 6 位专属房间号与邀请链接。双方切歌、播放、暂停与进度拖拽均可自动同步；线上通过 Cloudflare KV 跨设备同步，本地预览支持跨浏览器标签页即时体验。
+            </p>
+          </div>
+          <button id="mh-room-create-btn" type="button" class="md3-btn md3-btn-filled md3-ripple h-10 w-full text-xs">
+            <Icon name="add" size={16} />
+            <span>立即创建房间</span>
+          </button>
+        </div>
+
+        <form id="mh-room-join-form" class="md3-card-elevated flex flex-col justify-between gap-4 p-5 sm:p-6">
+          <div>
+            <span class="m3e-icon-badge tone-tertiary h-11 w-11">
+              <Icon name="group" size={20} />
+            </span>
+            <h3 class="mt-3 text-base font-extrabold text-on-surface">加入好友的房间</h3>
+            <p class="mt-1.5 text-xs leading-relaxed text-on-surface-variant">
+              输入 6 位房间号或直接粘贴好友发来的 `/music?room=...` 邀请链接即可同步聆听。
+            </p>
+            <input
+              id="mh-room-join-input"
+              type="text"
+              required
+              placeholder="输入房间号（如 SNT42A）或粘贴链接..."
+              class="mt-3 h-10 w-full rounded-2xl border border-outline-variant/80 bg-surface-container px-3.5 font-mono text-xs uppercase text-on-surface placeholder:normal-case placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
+            />
+          </div>
+          <button type="submit" class="md3-btn md3-btn-tonal md3-ripple h-10 w-full text-xs">
+            <Icon name="arrow_forward" size={16} />
+            <span>加入同步房间</span>
+          </button>
+        </form>
+      </div>
+    </section>
+
+    <!-- PANEL 4: Keyboard Shortcuts & Preferences -->
+    <section id="mh-panel-prefs" data-mh-panel="prefs" class="hidden grid grid-cols-1 gap-6 lg:grid-cols-2">
+      <div>
+        <div class="m3e-section-eyebrow">
+          <span>播放与视觉偏好</span>
+        </div>
+        <div class="m3e-seg-group">
+          <label class="m3e-seg-item flex min-h-[68px] cursor-pointer items-center justify-between gap-4 py-3 pl-4 pr-6">
+            <span class="min-w-0">
+              <span class="block text-sm font-bold text-on-surface">切歌与暂停平滑淡入淡出</span>
+              <span class="mt-0.5 block text-xs text-on-surface-variant">音量包络缓入缓出，消除切歌硬断感</span>
+            </span>
+            <input id="pref-crossfade" type="checkbox" class="h-4 w-4 shrink-0 accent-primary" />
+          </label>
+          <label class="m3e-seg-item flex min-h-[68px] cursor-pointer items-center justify-between gap-4 py-3 pl-4 pr-6">
+            <span class="min-w-0">
+              <span class="block text-sm font-bold text-on-surface">封面莫奈色联动全站主题</span>
+              <span class="mt-0.5 block text-xs text-on-surface-variant">切歌时用专辑封面主色动态刷新全站配色（关闭即还原）</span>
+            </span>
+            <input id="pref-sync-site" type="checkbox" class="h-4 w-4 shrink-0 accent-primary" />
+          </label>
+          <label class="m3e-seg-item flex min-h-[68px] cursor-pointer items-center justify-between gap-4 py-3 pl-4 pr-6">
+            <span class="min-w-0">
+              <span class="block text-sm font-bold text-on-surface">显示双语译文歌词</span>
+              <span class="mt-0.5 block text-xs text-on-surface-variant">外语曲目自动匹配中文翻译</span>
+            </span>
+            <input id="pref-show-trans" type="checkbox" class="h-4 w-4 shrink-0 accent-primary" />
+          </label>
+          <label class="m3e-seg-item flex min-h-[68px] cursor-pointer items-center justify-between gap-4 py-3 pl-4 pr-6">
+            <span class="min-w-0">
+              <span class="block text-sm font-bold text-on-surface">显示歌词注音 / 罗马音</span>
+              <span class="mt-0.5 block text-xs text-on-surface-variant">日文/韩文曲目有注音轨道时显示在原句上方</span>
+            </span>
+            <input id="pref-show-roma" type="checkbox" class="h-4 w-4 shrink-0 accent-primary" />
+          </label>
+          <label class="m3e-seg-item flex min-h-[68px] cursor-pointer items-center justify-between gap-4 py-3 pl-4 pr-6">
+            <span class="min-w-0">
+              <span class="block text-sm font-bold text-on-surface">启用全局键盘快捷键</span>
+              <span class="mt-0.5 block text-xs text-on-surface-variant">在非输入框状态下使用组合键操控播放</span>
+            </span>
+            <input id="pref-shortcuts" type="checkbox" class="h-4 w-4 shrink-0 accent-primary" />
+          </label>
+        </div>
+      </div>
+
+      <div>
+        <div class="m3e-section-eyebrow">
+          <span>全局快捷键与系统媒体键</span>
+        </div>
+        <div class="m3e-seg-group">
+          {[
+            { label: '播放 / 暂停', keys: 'Alt + P' },
+            { label: '上一首 / 下一首', keys: 'Alt + [  /  ]' },
+            { label: '音量加 / 减 5%', keys: 'Alt + ↑ / ↓' },
+            { label: '静音切换', keys: 'Alt + M' },
+            { label: '打开 / 退出全屏歌词舞台', keys: 'Alt + L' },
+            { label: '全屏模式下暂停 / 播放', keys: 'Space' },
+            { label: '系统媒体浮层与耳机线控', keys: 'MediaSession' },
+          ].map((row) => (
+            <div class="m3e-seg-item flex min-h-[56px] items-center justify-between gap-3 py-2.5 pl-4 pr-6">
+              <span class="text-xs font-bold text-on-surface">{row.label}</span>
+              <kbd class="rounded-lg bg-surface-container-highest px-2.5 py-1 font-mono text-[11px] font-bold text-primary">
+                {row.keys}
+              </kbd>
+            </div>
+          ))}
+        </div>
+      </div>
+    </section>
+  </div>
+</BaseLayout>
+
+<style>
+  .mh-tab-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    flex-shrink: 0;
+    height: 36px;
+    border-radius: 18px;
+    padding: 0 1rem;
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: var(--md-sys-color-on-surface-variant);
+    cursor: pointer;
+    transition:
+      color 180ms var(--md-sys-motion-emphasized),
+      background-color 180ms var(--md-sys-motion-emphasized);
+  }
+  .mh-tab-btn:hover {
+    color: var(--md-sys-color-on-surface);
+  }
+  .mh-tab-btn.active {
+    color: var(--md-sys-color-on-secondary-container);
+    background-color: var(--md-sys-color-secondary-container);
+  }
+</style>
+
+<script>
+  import { getOrCreateMusicEngine, type MusicSnapshot } from '../utils/musicEngine';
+  import { formatDurationZh } from '../utils/musicStats';
+  import { applyScopedTokens } from '../utils/musicTheme';
+  import { bindStraightVolumeDrag, mountWavyProgress } from '../utils/wavyProgress';
+
+  function formatSec(sec: number): string {
+    if (!Number.isFinite(sec) || sec < 0) return '0:00';
+    const s = Math.floor(sec);
+    const m = Math.floor(s / 60);
+    const r = s % 60;
+    return `${m}:${String(r).padStart(2, '0')}`;
+  }
+
+  function escapeHtml(str: string): string {
+    return str
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function setupMusicHallPage() {
+    const root = document.getElementById('music-hall-root');
+    if (!root || root.dataset.bound === 'true') return;
+    root.dataset.bound = 'true';
+
+    // MusicPlayer (transition:persist) initializes the singleton engine right before or alongside page-load
+    let engine = getOrCreateMusicEngine();
+    if (!engine) {
+      const playerRoot = document.getElementById('lumina-music-root');
+      if (playerRoot?.dataset.musicConfig) {
+        engine = getOrCreateMusicEngine(JSON.parse(playerRoot.dataset.musicConfig));
+      }
+    }
+    if (!engine) return;
+
+    const ac = new AbortController();
+    const { signal } = ac;
+    const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+    const stageEl = document.getElementById('mh-stage');
+    const activePlLabel = document.getElementById('mh-active-pl-label');
+    const roomPill = document.getElementById('mh-room-pill');
+    const roomPillText = document.getElementById('mh-room-pill-text');
+    const styleAmbientBtn = document.getElementById('mh-style-ambient');
+    const styleMonetBtn = document.getElementById('mh-style-monet');
+    const syncSiteBtn = document.getElementById('mh-sync-site-btn');
+    const fullscreenBtn = document.getElementById('mh-fullscreen-btn');
+
+    const coverEl = document.getElementById('mh-cover') as HTMLImageElement | null;
+    const titleEl = document.getElementById('mh-title');
+    const artistEl = document.getElementById('mh-artist');
+    const trackBar = document.getElementById('mh-progress-track');
+    const waveSvg = document.getElementById('mh-progress-wave-svg') as SVGSVGElement | null;
+    const wavePath = document.getElementById('mh-progress-wave-path') as SVGPathElement | null;
+    const curEl = document.getElementById('mh-time-cur');
+    const durEl = document.getElementById('mh-time-dur');
+    const statusHintEl = document.getElementById('mh-status-hint');
+    const modeBtn = document.getElementById('mh-mode-btn');
+    const prevBtn = document.getElementById('mh-prev-btn');
+    const playBtn = document.getElementById('mh-play-btn');
+    const nextBtn = document.getElementById('mh-next-btn');
+    const muteBtn = document.getElementById('mh-mute-btn');
+    const volWrap = document.getElementById('mh-volume-wrap');
+    const volSlider = document.getElementById('mh-volume-slider') as HTMLInputElement | null;
+    const volLabel = document.getElementById('mh-volume-label');
+
+    const toggleTransBtn = document.getElementById('mh-toggle-trans');
+    const toggleRomaBtn = document.getElementById('mh-toggle-roma');
+    const lyricMetaEl = document.getElementById('mh-lyric-meta');
+    const lyricsScroller = document.getElementById('mh-lyrics-scroller');
+
+    const plCountEl = document.getElementById('mh-pl-count');
+    const playlistsListEl = document.getElementById('mh-playlists-list');
+    const addPlForm = document.getElementById('mh-add-playlist-form') as HTMLFormElement | null;
+    const customPlName = document.getElementById('mh-custom-pl-name') as HTMLInputElement | null;
+    const customPlId = document.getElementById('mh-custom-pl-id') as HTMLInputElement | null;
+    const queueCountEl = document.getElementById('mh-queue-count');
+    const queueFilterInput = document.getElementById('mh-queue-filter') as HTMLInputElement | null;
+    const refreshPlBtn = document.getElementById('mh-refresh-pl-btn');
+    const queueListEl = document.getElementById('mh-queue-list');
+
+    // Stats elements
+    const statTotalTime = document.getElementById('stat-total-time');
+    const statMonthTime = document.getElementById('stat-month-time');
+    const statStreakDays = document.getElementById('stat-streak-days');
+    const statWeekTime = document.getElementById('stat-week-time');
+    const statTodayTime = document.getElementById('stat-today-time');
+    const statTotalPlays = document.getElementById('stat-total-plays');
+    const statsEmpty = document.getElementById('mh-stats-empty');
+    const statsContent = document.getElementById('mh-stats-content');
+    const statsStartPlay = document.getElementById('mh-stats-start-play');
+    const hoursChart = document.getElementById('stat-hours-chart');
+    const weekdaysChart = document.getElementById('stat-weekdays-chart');
+    const topTracksCount = document.getElementById('stat-top-tracks-count');
+    const topTracksList = document.getElementById('stat-top-tracks');
+    const topArtistsCount = document.getElementById('stat-top-artists-count');
+    const topArtistsList = document.getElementById('stat-top-artists');
+    const clearStatsBtn = document.getElementById('mh-clear-stats-btn');
+
+    // Co-listening elements
+    const roomActiveCard = document.getElementById('mh-room-active-card');
+    const roomTransportBadge = document.getElementById('mh-room-transport-badge');
+    const roomCodeDisplay = document.getElementById('mh-room-code-display');
+    const roomStatusMsg = document.getElementById('mh-room-status-msg');
+    const roomCreateBtn = document.getElementById('mh-room-create-btn');
+    const roomJoinForm = document.getElementById('mh-room-join-form') as HTMLFormElement | null;
+    const roomJoinInput = document.getElementById('mh-room-join-input') as HTMLInputElement | null;
+    const roomCopyLinkBtn = document.getElementById('mh-room-copy-link');
+    const roomResyncBtn = document.getElementById('mh-room-resync-btn');
+    const roomLeaveBtn = document.getElementById('mh-room-leave-btn');
+
+    // Prefs checkboxes
+    const prefCrossfade = document.getElementById('pref-crossfade') as HTMLInputElement | null;
+    const prefSyncSite = document.getElementById('pref-sync-site') as HTMLInputElement | null;
+    const prefShowTrans = document.getElementById('pref-show-trans') as HTMLInputElement | null;
+    const prefShowRoma = document.getElementById('pref-show-roma') as HTMLInputElement | null;
+    const prefShortcuts = document.getElementById('pref-shortcuts') as HTMLInputElement | null;
+
+    const tabButtons = Array.from(root.querySelectorAll<HTMLButtonElement>('[data-mh-tab]'));
+    const panels = Array.from(root.querySelectorAll<HTMLElement>('[data-mh-panel]'));
+
+    let activeTab = 'playlists';
+    let queueFilter = '';
+    let lastPaletteKey = '';
+    let lastLyricsSig = '';
+    let lastActiveLine = -1;
+    let lastPlaylistsSig = '';
+    let lastQueueSig = '';
+    let userManualScrollUntil = 0;
+
+    const wavyCtrl = trackBar
+      ? mountWavyProgress({
+          trackEl: trackBar,
+          svgEl: waveSvg,
+          pathEl: wavePath,
+          curTimeEl: curEl,
+          getAudio: () => engine!.audio,
+          onSeekCommit: (sec) => engine!.seekTo(sec),
+        })
+      : null;
+    wavyCtrl?.setActive(true);
+
+    if (volWrap) {
+      bindStraightVolumeDrag(volWrap, volSlider, (vol, persist) => engine!.setVolume(vol, persist), signal);
+    }
+
+    coverEl?.addEventListener(
+      'error',
+      () => {
+        if (!coverEl.src.endsWith('/images/cover-m3.jpg')) coverEl.src = '/images/cover-m3.jpg';
+      },
+      { signal }
+    );
+
+    const switchTab = (nextTab: string) => {
+      activeTab = nextTab;
+      tabButtons.forEach((btn) => {
+        const isCur = btn.dataset.mhTab === nextTab;
+        btn.classList.toggle('active', isCur);
+        btn.setAttribute('aria-selected', isCur ? 'true' : 'false');
+      });
+      panels.forEach((p) => {
+        p.classList.toggle('hidden', p.dataset.mhPanel !== nextTab);
+      });
+      if (nextTab === 'stats') {
+        renderStats();
+      }
+    };
+
+    const renderLyrics = (snap: MusicSnapshot) => {
+      if (!lyricsScroller) return;
+      const sig = `${snap.currentTrack?.id || ''}|${snap.lyrics.length}|${snap.prefs.showTranslation ? 1 : 0}|${snap.prefs.showRomaji ? 1 : 0}`;
+      if (sig === lastLyricsSig) return;
+      lastLyricsSig = sig;
+      lastActiveLine = -1;
+
+      if (lyricMetaEl) {
+        lyricMetaEl.textContent = snap.hasWordTiming
+          ? '逐字时间轴 · 点击跳转'
+          : snap.lyrics.length > 0
+            ? '点击任意句跳转'
+            : '纯音乐 / 暂无歌词';
+      }
+
+      if (snap.lyrics.length === 0) {
+        lyricsScroller.innerHTML = `<div class="flex h-full flex-col items-center justify-center gap-1.5 py-16 text-center text-sm text-on-surface-variant">
+          <p class="font-bold text-on-surface">${escapeHtml(snap.currentTrack?.title || '暂无同步歌词')}</p>
+          <p class="text-xs opacity-80">${escapeHtml(snap.currentTrack?.artist || '')}</p>
+        </div>`;
+        return;
+      }
+
+      lyricsScroller.innerHTML =
+        `<div class="h-10" aria-hidden="true"></div>` +
+        snap.lyrics
+          .map((line, i) => {
+            const primaryHtml =
+              line.words && line.words.length > 0
+                ? line.words
+                    .map(
+                      (w) =>
+                        `<span class="cirrus-lyric-word" data-w-start="${w.start.toFixed(3)}" data-w-dur="${w.duration.toFixed(3)}">${escapeHtml(w.text)}</span>`
+                    )
+                    .join('')
+                : escapeHtml(line.primary);
+            const romaHtml =
+              snap.prefs.showRomaji && line.romaji
+                ? `<span class="mb-0.5 block font-mono text-[11px] text-on-surface-variant opacity-80">${escapeHtml(line.romaji)}</span>`
+                : '';
+            const transHtml =
+              snap.prefs.showTranslation && line.translation
+                ? `<span class="mt-0.5 block text-xs font-medium text-primary">${escapeHtml(line.translation)}</span>`
+                : '';
+            return `<button type="button" data-mh-lyric-time="${line.time.toFixed(3)}" class="cirrus-lyric-row">
+              ${romaHtml}
+              <span class="block text-sm font-extrabold leading-snug sm:text-base">${primaryHtml}</span>
+              ${transHtml}
+            </button>`;
+          })
+          .join('') +
+        `<div class="h-20" aria-hidden="true"></div>`;
+    };
+
+    const syncLyricHighlight = (snap: MusicSnapshot) => {
+      if (!lyricsScroller) return;
+      const idx = snap.activeLyricIdx;
+      const rows = lyricsScroller.querySelectorAll<HTMLElement>('.cirrus-lyric-row');
+      if (idx !== lastActiveLine) {
+        lastActiveLine = idx;
+        rows.forEach((row, i) => row.classList.toggle('is-active', i === idx));
+        const activeRow = rows[idx];
+        if (activeRow && Date.now() > userManualScrollUntil) {
+          const targetTop = activeRow.offsetTop - lyricsScroller.clientHeight * 0.36;
+          lyricsScroller.scrollTo({
+            top: Math.max(0, targetTop),
+            behavior: prefersReducedMotion.matches ? 'auto' : 'smooth',
+          });
+        }
+      }
+      const activeRow = rows[idx];
+      if (activeRow && snap.hasWordTiming) {
+        const cur = snap.currentTime;
+        activeRow.querySelectorAll<HTMLElement>('.cirrus-lyric-word').forEach((span) => {
+          const start = Number(span.dataset.wStart || 0);
+          const dur = Number(span.dataset.wDur || 0.2);
+          const pct = Math.max(0, Math.min(100, ((cur - start) / dur) * 100));
+          span.style.setProperty('--wp', `${pct.toFixed(1)}%`);
+        });
+      }
+    };
+
+    const renderPlaylists = (snap: MusicSnapshot) => {
+      if (!playlistsListEl) return;
+      const sig = `${snap.activePlaylistId}|${snap.playlists.map((p) => p.id + p.name).join(',')}`;
+      if (sig === lastPlaylistsSig) return;
+      lastPlaylistsSig = sig;
+      if (plCountEl) plCountEl.textContent = String(snap.playlists.length);
+
+      const tones = ['tone-primary', 'tone-tertiary', 'tone-secondary', 'tone-mix-pt'];
+      playlistsListEl.innerHTML = snap.playlists
+        .map((pl, idx) => {
+          const isCur = pl.id === snap.activePlaylistId;
+          return `
+            <div class="m3e-seg-item flex min-h-[68px] items-center gap-3 py-3 pl-4 pr-4 ${isCur ? 'is-selected' : ''}">
+              <button type="button" data-select-pl="${escapeHtml(pl.id)}" class="flex min-w-0 flex-1 items-center gap-3 text-left cursor-pointer">
+                <span class="m3e-icon-badge ${tones[idx % tones.length]} h-10 w-10">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>
+                </span>
+                <span class="min-w-0 flex-1">
+                  <span class="flex items-center gap-1.5">
+                    <span class="truncate text-sm font-bold">${escapeHtml(pl.name)}</span>
+                    <span class="shrink-0 rounded-full bg-surface-container-highest px-2 py-0.5 text-[10px] font-bold text-on-surface-variant">${escapeHtml(pl.tag)}</span>
+                  </span>
+                  <span class="mt-0.5 block truncate text-xs opacity-75">${escapeHtml(pl.description || `ID: ${pl.metingId}`)}</span>
+                </span>
+              </button>
+              ${
+                pl.custom
+                  ? `<button type="button" data-remove-pl="${escapeHtml(pl.id)}" class="md3-icon-btn h-8 w-8 shrink-0" title="移除本地歌单" aria-label="移除歌单"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg></button>`
+                  : ''
+              }
+            </div>
+          `;
+        })
+        .join('');
+    };
+
+    const renderQueue = (snap: MusicSnapshot) => {
+      if (!queueListEl) return;
+      const sig = `${snap.activePlaylistId}|${snap.currentIdx}|${queueFilter}|${snap.tracks.map((t) => t.id).join(',')}`;
+      if (sig === lastQueueSig) return;
+      lastQueueSig = sig;
+
+      const kw = queueFilter.trim().toLowerCase();
+      const filtered = snap.tracks
+        .map((t, idx) => ({ t, idx }))
+        .filter(({ t }) => !kw || t.title.toLowerCase().includes(kw) || t.artist.toLowerCase().includes(kw));
+
+      if (queueCountEl) {
+        queueCountEl.textContent = kw ? `${filtered.length}/${snap.tracks.length}` : String(snap.tracks.length);
+      }
+
+      if (filtered.length === 0) {
+        queueListEl.innerHTML = `<div class="m3e-seg-item py-10 text-center text-xs text-on-surface-variant">未匹配到相关曲目</div>`;
+        return;
+      }
+
+      queueListEl.innerHTML = filtered
+        .map(({ t, idx }) => {
+          const isCur = idx === snap.currentIdx;
+          return `
+            <div class="m3e-seg-item flex min-h-[60px] items-center gap-2 py-2 pl-3.5 pr-3 sm:pr-4 ${isCur ? 'is-selected' : ''}">
+              <button type="button" data-mh-play-idx="${idx}" class="flex min-w-0 flex-1 items-center gap-3 text-left cursor-pointer">
+                <span class="m3e-tabular w-6 shrink-0 font-mono text-[11px] opacity-70">${String(idx + 1).padStart(2, '0')}</span>
+                <img src="${escapeHtml(t.cover)}" alt="" referrerpolicy="no-referrer" class="h-9 w-9 shrink-0 rounded-xl object-cover" />
+                <span class="min-w-0 flex-1">
+                  <span class="block truncate text-xs font-bold sm:text-sm">${escapeHtml(t.title)}</span>
+                  <span class="block truncate text-[11px] opacity-75">${escapeHtml(t.artist)}</span>
+                </span>
+              </button>
+              <div class="flex shrink-0 items-center gap-0.5">
+                ${
+                  isCur
+                    ? `<span class="rounded-full bg-primary px-2 py-0.5 text-[10px] font-bold text-on-primary">当前</span>`
+                    : `<button type="button" data-mh-next-idx="${idx}" class="md3-icon-btn h-8 w-8" title="下一首播放" aria-label="下一首播放"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M3 10h11v2H3v-2zm0-4h11v2H3V6zm0 8h7v2H3v-2zm13-1v8l6-4-6-4z"/></svg></button>`
+                }
+                ${
+                  !kw && idx > 0
+                    ? `<button type="button" data-mh-move-from="${idx}" data-mh-move-to="${idx - 1}" class="md3-icon-btn h-8 w-8" title="上移" aria-label="上移"><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M4 12l1.41 1.41L11 7.83V20h2V7.83l5.58 5.59L20 12l-8-8-8 8z"/></svg></button>`
+                    : ''
+                }
+                ${
+                  !kw && idx < snap.tracks.length - 1
+                    ? `<button type="button" data-mh-move-from="${idx}" data-mh-move-to="${idx + 1}" class="md3-icon-btn h-8 w-8" title="下移" aria-label="下移"><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M20 12l-1.41-1.41L13 16.17V4h-2v12.17l-5.58-5.59L4 12l8 8 8-8z"/></svg></button>`
+                    : ''
+                }
+              </div>
+            </div>
+          `;
+        })
+        .join('');
+    };
+
+    const renderStats = () => {
+      const s = engine!.getStats();
+      if (statTotalTime) statTotalTime.textContent = formatDurationZh(s.totalSeconds);
+      if (statMonthTime) statMonthTime.textContent = `近 30 天：${formatDurationZh(s.monthSeconds)}`;
+      if (statStreakDays) statStreakDays.textContent = `${s.streakDays} 天`;
+      if (statWeekTime) statWeekTime.textContent = `近 7 天：${formatDurationZh(s.weekSeconds)}`;
+      if (statTodayTime) statTodayTime.textContent = formatDurationZh(s.todaySeconds);
+      if (statTotalPlays) statTotalPlays.textContent = `${s.totalPlays} 次`;
+
+      const empty = s.totalSeconds === 0 && s.totalPlays === 0;
+      statsEmpty?.classList.toggle('hidden', !empty);
+      statsEmpty?.classList.toggle('flex', empty);
+      statsContent?.classList.toggle('hidden', empty);
+      if (empty) return;
+
+      // 24-hour distribution bars
+      if (hoursChart) {
+        const maxHour = Math.max(1, ...s.hours);
+        hoursChart.innerHTML = s.hours
+          .map((sec, hr) => {
+            const pct = sec > 0 ? Math.max(10, Math.round((sec / maxHour) * 100)) : 4;
+            const isPeak = sec > 0 && sec === maxHour;
+            return `<div class="group relative flex h-full flex-1 items-end" title="${String(hr).padStart(2, '0')}:00 · ${formatDurationZh(sec)}">
+              <div class="w-full rounded-t-full transition-all duration-300 ${
+                isPeak ? 'bg-primary' : sec > 0 ? 'bg-primary-container' : 'bg-surface-container-highest/60'
+              }" style="height: ${pct}%;"></div>
+            </div>`;
+          })
+          .join('');
+      }
+
+      // Weekday distribution (Mon..Sun)
+      if (weekdaysChart) {
+        const order = [
+          { idx: 1, label: '周一' },
+          { idx: 2, label: '周二' },
+          { idx: 3, label: '周三' },
+          { idx: 4, label: '周四' },
+          { idx: 5, label: '周五' },
+          { idx: 6, label: '周六' },
+          { idx: 0, label: '周日' },
+        ];
+        const maxDay = Math.max(1, ...s.weekdays);
+        weekdaysChart.innerHTML = order
+          .map(({ idx, label }) => {
+            const sec = s.weekdays[idx] || 0;
+            const pct = sec > 0 ? Math.max(6, Math.round((sec / maxDay) * 100)) : 0;
+            return `<div class="flex items-center gap-2.5 text-xs">
+              <span class="w-8 shrink-0 font-semibold text-on-surface-variant">${label}</span>
+              <div class="h-2.5 flex-1 overflow-hidden rounded-full bg-surface-container-highest">
+                <div class="h-full rounded-full bg-primary transition-all duration-300" style="width: ${pct}%;"></div>
+              </div>
+              <span class="m3e-tabular w-14 shrink-0 text-right font-mono text-[11px] text-on-surface-variant">${formatDurationZh(sec)}</span>
+            </div>`;
+          })
+          .join('');
+      }
+
+      if (topTracksCount) topTracksCount.textContent = String(s.topTracks.length);
+      if (topTracksList) {
+        topTracksList.innerHTML = s.topTracks.length
+          ? s.topTracks
+              .map(
+                (t, i) => `
+              <div class="m3e-seg-item flex min-h-[60px] items-center gap-3 py-2.5 pl-4 pr-5">
+                <span class="m3e-tabular w-5 shrink-0 font-mono text-xs font-extrabold text-primary">${i + 1}</span>
+                <img src="${escapeHtml(t.cover)}" alt="" referrerpolicy="no-referrer" class="h-9 w-9 shrink-0 rounded-xl object-cover" />
+                <span class="min-w-0 flex-1">
+                  <span class="block truncate text-xs font-bold text-on-surface">${escapeHtml(t.title)}</span>
+                  <span class="block truncate text-[11px] text-on-surface-variant">${escapeHtml(t.artist)}</span>
+                </span>
+                <span class="m3e-tabular shrink-0 text-right font-mono text-[11px] text-on-surface-variant">
+                  ${t.plays} 次 · ${formatDurationZh(t.seconds)}
+                </span>
+              </div>`
+              )
+              .join('')
+          : `<div class="m3e-seg-item py-6 text-center text-xs text-on-surface-variant">暂无单曲排行</div>`;
+      }
+
+      if (topArtistsCount) topArtistsCount.textContent = String(s.topArtists.length);
+      if (topArtistsList) {
+        const tones = ['tone-primary', 'tone-secondary', 'tone-tertiary', 'tone-mix-pt', 'tone-mix-st'];
+        topArtistsList.innerHTML = s.topArtists.length
+          ? s.topArtists
+              .map(
+                (a, i) => `
+              <div class="m3e-seg-item flex min-h-[60px] items-center gap-3 py-2.5 pl-4 pr-5">
+                <span class="m3e-icon-badge ${tones[i % tones.length]} h-9 w-9 text-xs font-extrabold">${i + 1}</span>
+                <span class="min-w-0 flex-1 truncate text-xs font-bold text-on-surface">${escapeHtml(a.artist)}</span>
+                <span class="m3e-tabular shrink-0 font-mono text-[11px] text-on-surface-variant">${a.plays} 次 · ${formatDurationZh(a.seconds)}</span>
+              </div>`
+              )
+              .join('')
+          : `<div class="m3e-seg-item py-6 text-center text-xs text-on-surface-variant">暂无歌手排行</div>`;
+      }
+    };
+
+    const renderSnapshot = (snap: MusicSnapshot) => {
+      // Scoped Cover Monet & Ambient Backdrop
+      const isDark = document.documentElement.classList.contains('dark');
+      const pKey = `${snap.palette.seedHex}|${isDark ? 1 : 0}|${snap.prefs.visualStyle}`;
+      if (stageEl && pKey !== lastPaletteKey) {
+        lastPaletteKey = pKey;
+        const tokens = engine!.getScopedTokens(isDark);
+        const ambient = engine!.getAmbientColors(isDark);
+        stageEl.dataset.visual = snap.prefs.visualStyle;
+        applyScopedTokens(stageEl, tokens);
+        stageEl.style.setProperty('--cirrus-c1', ambient.c1);
+        stageEl.style.setProperty('--cirrus-c2', ambient.c2);
+        stageEl.style.setProperty('--cirrus-c3', ambient.c3);
+        stageEl.style.setProperty('--cirrus-base', ambient.base);
+
+        const isAmb = snap.prefs.visualStyle === 'ambient';
+        if (styleAmbientBtn) styleAmbientBtn.dataset.active = isAmb ? 'true' : 'false';
+        if (styleMonetBtn) styleMonetBtn.dataset.active = !isAmb ? 'true' : 'false';
+      }
+
+      const activePl = snap.playlists.find((p) => p.id === snap.activePlaylistId);
+      if (activePlLabel) activePlLabel.textContent = activePl?.name || 'Sonetto Music';
+
+      if (roomPill && roomPillText) {
+        roomPill.classList.toggle('hidden', !snap.room.active);
+        roomPill.classList.toggle('inline-flex', snap.room.active);
+        if (snap.room.active) {
+          roomPillText.textContent = `房间 ${snap.room.code} · ${snap.room.listenerCount}人`;
+        }
+      }
+
+      // Track Info & Cover
+      const t = snap.currentTrack;
+      if (t) {
+        if (coverEl && coverEl.dataset.src !== t.cover) {
+          coverEl.dataset.src = t.cover;
+          coverEl.src = t.cover;
+          coverEl.alt = t.title;
+        }
+        if (titleEl) titleEl.textContent = t.title;
+        if (artistEl) artistEl.textContent = `${t.artist} · ${t.album}`;
+      }
+      if (statusHintEl) statusHintEl.textContent = snap.statusHint;
+
+      // Progress & Wavy Bar
+      const ratio = snap.duration > 0 ? Math.max(0, Math.min(1, snap.currentTime / snap.duration)) : 0;
+      if (curEl) curEl.textContent = formatSec(snap.currentTime);
+      if (durEl) durEl.textContent = snap.duration > 0 ? formatSec(snap.duration) : '--:--';
+      wavyCtrl?.setPlaying(snap.isPlaying);
+      wavyCtrl?.syncProgress(ratio, snap.duration, snap.isPlaying);
+
+      // Play/Pause
+      if (playBtn) {
+        playBtn.dataset.playing = snap.isPlaying ? 'true' : 'false';
+        playBtn.querySelector('.icon-play')?.classList.toggle('hidden', snap.isPlaying);
+        playBtn.querySelector('.icon-pause')?.classList.toggle('hidden', !snap.isPlaying);
+      }
+      coverEl?.classList.toggle('scale-[1.03]', snap.isPlaying);
+
+      // Mode button
+      if (modeBtn) {
+        modeBtn.querySelector('.mode-repeat')?.classList.toggle('hidden', snap.prefs.playbackMode !== 'repeat');
+        modeBtn.querySelector('.mode-shuffle')?.classList.toggle('hidden', snap.prefs.playbackMode !== 'shuffle');
+        modeBtn.querySelector('.mode-repeat-one')?.classList.toggle('hidden', snap.prefs.playbackMode !== 'repeat_one');
+        modeBtn.classList.toggle('tonal', snap.prefs.playbackMode !== 'repeat');
+      }
+
+      // Mute & Volume
+      const effVol = snap.isMuted ? 0 : snap.volume;
+      const volPct = Math.round(effVol * 100);
+      muteBtn?.querySelector('.vol-on')?.classList.toggle('hidden', effVol <= 0.005);
+      muteBtn?.querySelector('.vol-off')?.classList.toggle('hidden', !(effVol <= 0.005));
+      if (volWrap && !volWrap.classList.contains('is-dragging')) {
+        volWrap.style.setProperty('--p', String(effVol));
+        if (volSlider) volSlider.value = String(volPct);
+        if (volLabel) volLabel.textContent = `${volPct}%`;
+      }
+
+      // Chips & Prefs checkboxes
+      syncSiteBtn?.classList.toggle('active', snap.prefs.syncSiteTheme);
+      toggleTransBtn?.classList.toggle('active', snap.prefs.showTranslation);
+      toggleRomaBtn?.classList.toggle('active', snap.prefs.showRomaji);
+      if (prefCrossfade) prefCrossfade.checked = snap.prefs.crossfade;
+      if (prefSyncSite) prefSyncSite.checked = snap.prefs.syncSiteTheme;
+      if (prefShowTrans) prefShowTrans.checked = snap.prefs.showTranslation;
+      if (prefShowRoma) prefShowRoma.checked = snap.prefs.showRomaji;
+      if (prefShortcuts) prefShortcuts.checked = snap.prefs.shortcutsEnabled;
+
+      // Room card
+      if (roomActiveCard) {
+        roomActiveCard.classList.toggle('hidden', !snap.room.active);
+        if (snap.room.active) {
+          if (roomCodeDisplay) roomCodeDisplay.textContent = snap.room.code;
+          if (roomTransportBadge) {
+            roomTransportBadge.textContent =
+              snap.room.transport === 'cloud'
+                ? `Cloudflare KV 云端同步 · ${snap.room.listenerCount} 人在线`
+                : `本地跨标签实时同步 · ${snap.room.listenerCount} 人在线`;
+          }
+          if (roomStatusMsg) roomStatusMsg.textContent = snap.room.statusMessage;
+        }
+      }
+
+      renderLyrics(snap);
+      syncLyricHighlight(snap);
+      renderPlaylists(snap);
+      renderQueue(snap);
+      if (activeTab === 'stats') renderStats();
+    };
+
+    // Controls bindings
+    styleAmbientBtn?.addEventListener('click', () => engine!.updatePrefs({ visualStyle: 'ambient' }), { signal });
+    styleMonetBtn?.addEventListener('click', () => engine!.updatePrefs({ visualStyle: 'monet' }), { signal });
+    syncSiteBtn?.addEventListener(
+      'click',
+      () => engine!.updatePrefs({ syncSiteTheme: !engine!.getSnapshot().prefs.syncSiteTheme }),
+      { signal }
+    );
+    fullscreenBtn?.addEventListener('click', () => engine!.setFullscreenOpen(true), { signal });
+    playBtn?.addEventListener('click', () => engine!.togglePlay(), { signal });
+    prevBtn?.addEventListener('click', () => engine!.prev(), { signal });
+    nextBtn?.addEventListener('click', () => engine!.next(), { signal });
+    muteBtn?.addEventListener('click', () => engine!.toggleMute(), { signal });
+    modeBtn?.addEventListener('click', () => engine!.cyclePlaybackMode(), { signal });
+    toggleTransBtn?.addEventListener(
+      'click',
+      () => engine!.updatePrefs({ showTranslation: !engine!.getSnapshot().prefs.showTranslation }),
+      { signal }
+    );
+    toggleRomaBtn?.addEventListener(
+      'click',
+      () => engine!.updatePrefs({ showRomaji: !engine!.getSnapshot().prefs.showRomaji }),
+      { signal }
+    );
+
+    lyricsScroller?.addEventListener('wheel', () => (userManualScrollUntil = Date.now() + 3500), { passive: true, signal });
+    lyricsScroller?.addEventListener('touchstart', () => (userManualScrollUntil = Date.now() + 3500), { passive: true, signal });
+    lyricsScroller?.addEventListener(
+      'click',
+      (e) => {
+        const row = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-mh-lyric-time]');
+        if (!row) return;
+        userManualScrollUntil = 0;
+        engine!.seekTo(Number(row.dataset.mhLyricTime || 0));
+        if (!engine!.getSnapshot().isPlaying) void engine!.playCurrentTrack();
+      },
+      { signal }
+    );
+
+    tabButtons.forEach((btn) => {
+      btn.addEventListener('click', () => switchTab(btn.dataset.mhTab || 'playlists'), { signal });
+    });
+
+    playlistsListEl?.addEventListener(
+      'click',
+      (e) => {
+        const target = e.target as HTMLElement | null;
+        const rm = target?.closest<HTMLElement>('[data-remove-pl]');
+        if (rm?.dataset.removePl) {
+          engine!.removeCustomPlaylist(rm.dataset.removePl);
+          return;
+        }
+        const sel = target?.closest<HTMLElement>('[data-select-pl]');
+        if (sel?.dataset.selectPl) {
+          void engine!.loadPlaylist(sel.dataset.selectPl, false, true);
+        }
+      },
+      { signal }
+    );
+
+    addPlForm?.addEventListener(
+      'submit',
+      (e) => {
+        e.preventDefault();
+        try {
+          engine!.addCustomPlaylist(customPlName?.value || '', customPlId?.value || '');
+          if (customPlName) customPlName.value = '';
+          if (customPlId) customPlId.value = '';
+        } catch (err) {
+          (window as unknown as Record<string, any>).__LUMINA__?.showSnackbar?.(
+            err instanceof Error ? err.message : '导入歌单失败'
+          );
+        }
+      },
+      { signal }
+    );
+
+    queueFilterInput?.addEventListener(
+      'input',
+      () => {
+        queueFilter = queueFilterInput.value;
+        lastQueueSig = '';
+        renderQueue(engine!.getSnapshot());
+      },
+      { signal }
+    );
+
+    refreshPlBtn?.addEventListener(
+      'click',
+      () => void engine!.loadPlaylist(engine!.getSnapshot().activePlaylistId, true, false),
+      { signal }
+    );
+
+    queueListEl?.addEventListener(
+      'click',
+      (e) => {
+        const target = e.target as HTMLElement | null;
+        const mv = target?.closest<HTMLElement>('[data-mh-move-from]');
+        if (mv) {
+          engine!.moveTrack(Number(mv.dataset.mhMoveFrom), Number(mv.dataset.mhMoveTo));
+          return;
+        }
+        const nx = target?.closest<HTMLElement>('[data-mh-next-idx]');
+        if (nx) {
+          engine!.playNext(Number(nx.dataset.mhNextIdx));
+          return;
+        }
+        const pl = target?.closest<HTMLElement>('[data-mh-play-idx]');
+        if (pl) {
+          engine!.selectTrack(Number(pl.dataset.mhPlayIdx), true);
+        }
+      },
+      { signal }
+    );
+
+    statsStartPlay?.addEventListener('click', () => void engine!.playCurrentTrack(), { signal });
+    clearStatsBtn?.addEventListener(
+      'click',
+      () => {
+        engine!.resetStats();
+        renderStats();
+      },
+      { signal }
+    );
+
+    // Co-listening bindings
+    roomCreateBtn?.addEventListener('click', () => void engine!.createRoom(), { signal });
+    roomJoinForm?.addEventListener(
+      'submit',
+      (e) => {
+        e.preventDefault();
+        const val = roomJoinInput?.value || '';
+        if (!val.trim()) return;
+        void engine!.joinRoom(val).then((ok) => {
+          if (ok && roomJoinInput) roomJoinInput.value = '';
+        });
+      },
+      { signal }
+    );
+    roomCopyLinkBtn?.addEventListener(
+      'click',
+      async () => {
+        const code = engine!.getSnapshot().room.code;
+        if (!code) return;
+        const shareUrl = `${window.location.origin}/music?room=${encodeURIComponent(code)}`;
+        try {
+          await navigator.clipboard.writeText(shareUrl);
+          (window as unknown as Record<string, any>).__LUMINA__?.showSnackbar?.(`已复制一起听邀请链接（房间 ${code}）`);
+        } catch {
+          (window as unknown as Record<string, any>).__LUMINA__?.showSnackbar?.(`房间号：${code}`);
+        }
+      },
+      { signal }
+    );
+    roomResyncBtn?.addEventListener('click', () => void engine!.resyncRoom(), { signal });
+    roomLeaveBtn?.addEventListener('click', () => engine!.leaveRoom(), { signal });
+
+    // Preferences bindings
+    prefCrossfade?.addEventListener('change', () => engine!.updatePrefs({ crossfade: prefCrossfade.checked }), { signal });
+    prefSyncSite?.addEventListener('change', () => engine!.updatePrefs({ syncSiteTheme: prefSyncSite.checked }), { signal });
+    prefShowTrans?.addEventListener('change', () => engine!.updatePrefs({ showTranslation: prefShowTrans.checked }), { signal });
+    prefShowRoma?.addEventListener('change', () => engine!.updatePrefs({ showRomaji: prefShowRoma.checked }), { signal });
+    prefShortcuts?.addEventListener('change', () => engine!.updatePrefs({ shortcutsEnabled: prefShortcuts.checked }), { signal });
+
+    const unsub = engine.subscribe(renderSnapshot);
+
+    // Auto-join ?room=XXXXXX from invite link
+    const roomParam = new URLSearchParams(window.location.search).get('room');
+    if (roomParam && /^[A-Za-z0-9]{4,10}$/.test(roomParam.trim())) {
+      switchTab('colisten');
+      if (engine.getSnapshot().room.code !== roomParam.trim().toUpperCase()) {
+        void engine.joinRoom(roomParam.trim());
+      }
+    }
+
+    document.addEventListener(
+      'astro:before-swap',
+      () => {
+        unsub();
+        wavyCtrl?.destroy();
+        ac.abort();
+      },
+      { once: true }
+    );
+  }
+
+  document.addEventListener('astro:page-load', setupMusicHallPage);
+</script>

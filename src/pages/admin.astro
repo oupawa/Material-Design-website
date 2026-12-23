@@ -128,6 +128,10 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
           <Icon name="group" size={15} />
           <span>社交</span>
         </button>
+        <button type="button" role="tab" data-admin-tab="playlists" class="admin-tab-btn">
+          <Icon name="music_note" size={15} />
+          <span>音乐歌单</span>
+        </button>
         <button type="button" role="tab" data-admin-tab="manage" class="admin-tab-btn">
           <Icon name="inventory" size={15} />
           <span>文章/动态</span>
@@ -1002,6 +1006,104 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
           </div>
         </div>
       </div>
+
+      <!-- =================================================================
+           PANEL 7: Music Playlists Manager (音乐歌单)
+           ================================================================= -->
+      <div id="panel-playlists" data-admin-panel="playlists" class="hidden space-y-5">
+        <div class="md3-card-elevated p-5 sm:p-7">
+          <div
+            id="playlist-edit-bar"
+            class="mb-4 hidden items-center justify-between gap-2 rounded-2xl bg-secondary-container px-4 py-2.5 text-xs font-bold text-on-secondary-container"
+          >
+            <span id="playlist-edit-label">正在编辑歌单</span>
+            <button id="playlist-cancel-edit" type="button" class="cursor-pointer underline hover:opacity-80">
+              取消编辑，改为新增
+            </button>
+          </div>
+
+          <form id="playlist-form" class="space-y-4">
+            <div class="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label for="playlist-name" class="mb-1 block text-xs font-bold text-on-surface-variant">歌单名称 *</label>
+                <input id="playlist-name" type="text" required placeholder="如：重返未来：1999 原声精选" class="admin-input w-full" />
+              </div>
+              <div>
+                <label for="playlist-meting-id" class="mb-1 block text-xs font-bold text-on-surface-variant">歌单 ID 或链接 *</label>
+                <input
+                  id="playlist-meting-id"
+                  type="text"
+                  required
+                  placeholder="如：8049684015 或 https://music.163.com/#/playlist?id=..."
+                  class="admin-input w-full font-mono text-xs"
+                />
+              </div>
+            </div>
+
+            <div class="grid gap-3 sm:grid-cols-3">
+              <div>
+                <label for="playlist-server" class="mb-1 block text-xs font-bold text-on-surface-variant">音乐平台</label>
+                <select id="playlist-server" class="admin-input w-full">
+                  <option value="netease">网易云音乐</option>
+                  <option value="tencent">QQ 音乐</option>
+                  <option value="kugou">酷狗音乐</option>
+                  <option value="kuwo">酷我音乐</option>
+                </select>
+              </div>
+              <div>
+                <label for="playlist-type" class="mb-1 block text-xs font-bold text-on-surface-variant">类型</label>
+                <select id="playlist-type" class="admin-input w-full">
+                  <option value="playlist">歌单 (Playlist)</option>
+                  <option value="album">专辑 (Album)</option>
+                  <option value="artist">歌手热门 (Artist)</option>
+                  <option value="song">单曲 (Song)</option>
+                </select>
+              </div>
+              <div>
+                <label for="playlist-tag" class="mb-1 block text-xs font-bold text-on-surface-variant">短标签</label>
+                <input id="playlist-tag" type="text" value="精选" placeholder="如：常听 / OST / 深夜" class="admin-input w-full" />
+              </div>
+            </div>
+
+            <div>
+              <label for="playlist-desc" class="mb-1 block text-xs font-bold text-on-surface-variant">歌单简介</label>
+              <textarea
+                id="playlist-desc"
+                rows="2"
+                placeholder="写一句适合什么场景聆听的描述..."
+                class="admin-input w-full resize-y"
+              ></textarea>
+            </div>
+
+            <div class="flex justify-end pt-1">
+              <button
+                id="playlist-submit-btn"
+                type="submit"
+                class="md3-btn md3-btn-filled md3-ripple px-6 py-2.5 text-sm"
+              >
+                <Icon name="music_note" size={17} />
+                <span id="playlist-submit-text">添加到音乐歌单</span>
+              </button>
+            </div>
+          </form>
+        </div>
+
+        <div class="md3-card-elevated p-5 sm:p-6">
+          <div class="mb-4 flex items-center justify-between gap-3">
+            <h2 class="flex items-center gap-2 text-sm font-extrabold text-on-surface">
+              <span>已配置精选歌单</span>
+              <span id="playlists-count-badge" class="m3e-count-pill empty:hidden"></span>
+            </h2>
+            <button id="playlists-refresh-btn" type="button" class="md3-btn md3-btn-tonal h-9 px-3.5 text-xs">
+              <Icon name="restart_alt" size={15} />
+              <span>刷新</span>
+            </button>
+          </div>
+          <div id="playlists-admin-list">
+            <p class="rounded-[20px] bg-surface-container py-6 text-center text-xs text-on-surface-variant">切换到此页自动加载数据...</p>
+          </div>
+        </div>
+      </div>
     </section>
   </div>
 </BaseLayout>
@@ -1283,8 +1385,8 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
     };
     bannerClose?.addEventListener('click', hideBanner);
 
-    type AdminTabName = 'moment' | 'post' | 'gallery' | 'anime' | 'projects' | 'friends' | 'manage';
-    type CollectionName = 'gallery' | 'anime' | 'projects' | 'friends';
+    type AdminTabName = 'moment' | 'post' | 'gallery' | 'anime' | 'projects' | 'friends' | 'playlists' | 'manage';
+    type CollectionName = 'gallery' | 'anime' | 'projects' | 'friends' | 'playlists';
 
     const switchMainTab = (tabName: AdminTabName) => {
       document.querySelectorAll<HTMLButtonElement>('#admin-tabs [data-admin-tab]').forEach((btn) => {
@@ -1297,7 +1399,13 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
       });
       if (tabName === 'manage') {
         loadManageList(activeManageType);
-      } else if (tabName === 'gallery' || tabName === 'anime' || tabName === 'projects' || tabName === 'friends') {
+      } else if (
+        tabName === 'gallery' ||
+        tabName === 'anime' ||
+        tabName === 'projects' ||
+        tabName === 'friends' ||
+        tabName === 'playlists'
+      ) {
         void loadCollection(tabName);
       }
     };
@@ -1897,17 +2005,28 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
       category: string;
       tags?: string[];
     }
+    interface PlaylistAdminItem {
+      id: string;
+      name: string;
+      description: string;
+      server: string;
+      type: string;
+      metingId: string;
+      tag: string;
+    }
 
     const collectionCache: {
       gallery: GalleryAdminItem[];
       anime: AnimeAdminItem[];
       projects: ProjectAdminItem[];
       friends: FriendAdminItem[];
+      playlists: PlaylistAdminItem[];
     } = {
       gallery: [],
       anime: [],
       projects: [],
       friends: [],
+      playlists: [],
     };
 
     const editingKeys: Record<CollectionName, string | null> = {
@@ -1915,6 +2034,7 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
       anime: null,
       projects: null,
       friends: null,
+      playlists: null,
     };
 
     const syncImagePreview = (
@@ -2055,6 +2175,23 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
     const friendsListEl = document.getElementById('friends-admin-list');
     const friendsCountBadge = document.getElementById('friends-count-badge');
     const friendsRefreshBtn = document.getElementById('friends-refresh-btn');
+
+    // Playlists DOM
+    const playlistForm = document.getElementById('playlist-form') as HTMLFormElement | null;
+    const playlistName = document.getElementById('playlist-name') as HTMLInputElement | null;
+    const playlistMetingId = document.getElementById('playlist-meting-id') as HTMLInputElement | null;
+    const playlistServer = document.getElementById('playlist-server') as HTMLSelectElement | null;
+    const playlistType = document.getElementById('playlist-type') as HTMLSelectElement | null;
+    const playlistTag = document.getElementById('playlist-tag') as HTMLInputElement | null;
+    const playlistDesc = document.getElementById('playlist-desc') as HTMLTextAreaElement | null;
+    const playlistSubmitBtn = document.getElementById('playlist-submit-btn') as HTMLButtonElement | null;
+    const playlistSubmitText = document.getElementById('playlist-submit-text');
+    const playlistEditBar = document.getElementById('playlist-edit-bar');
+    const playlistEditLabel = document.getElementById('playlist-edit-label');
+    const playlistCancelEdit = document.getElementById('playlist-cancel-edit');
+    const playlistsListEl = document.getElementById('playlists-admin-list');
+    const playlistsCountBadge = document.getElementById('playlists-count-badge');
+    const playlistsRefreshBtn = document.getElementById('playlists-refresh-btn');
 
     bindSingleImageUpload(galleryUpload, gallerySrc, galleryPreviewImg, galleryPreviewEmpty, '展览室图片');
     bindSingleImageUpload(animeCoverUpload, animeCover, animePreviewImg, animePreviewEmpty, '番剧封面');
@@ -2410,6 +2547,37 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
         return;
       }
 
+      if (name === 'playlists') {
+        const items = collectionCache.playlists;
+        if (playlistsCountBadge) playlistsCountBadge.textContent = String(items.length);
+        if (!playlistsListEl) return;
+        if (items.length === 0) {
+          playlistsListEl.innerHTML = '<div class="rounded-[20px] bg-surface-container py-7 text-center text-xs text-on-surface-variant">歌单列表为空，请在上方添加</div>';
+          return;
+        }
+        playlistsListEl.innerHTML = `<div class="m3e-seg-group surface-mid">${items
+          .map(
+            (item) => `
+            <div class="m3e-seg-item flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
+              <div class="min-w-0 flex-1">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span class="truncate text-sm font-bold text-on-surface">${escapeHtml(item.name)}</span>
+                  <span class="rounded-full bg-primary-container px-2 py-0.5 text-[10px] font-bold text-on-primary-container">${escapeHtml(item.tag || '精选')}</span>
+                  <span class="rounded-full bg-surface-container-highest px-2 py-0.5 font-mono text-[10px] text-on-surface-variant">${escapeHtml(item.server)} · ${escapeHtml(item.metingId)}</span>
+                </div>
+                ${item.description ? `<div class="mt-0.5 truncate text-xs text-on-surface-variant">${escapeHtml(item.description)}</div>` : ''}
+              </div>
+              <div class="flex shrink-0 items-center gap-1.5">
+                <button type="button" data-col-edit="playlists" data-col-key="${escapeHtml(item.id)}" class="md3-btn md3-btn-tonal h-8 px-3 text-xs">编辑</button>
+                <button type="button" data-col-delete="playlists" data-col-key="${escapeHtml(item.id)}" data-col-label="${escapeHtml(item.name)}" class="h-8 cursor-pointer rounded-full bg-error-container/55 px-3 text-xs font-bold text-on-error-container transition-colors hover:bg-error-container">删除</button>
+              </div>
+            </div>
+          `
+          )
+          .join('')}</div>`;
+        return;
+      }
+
       // friends
       const items = collectionCache.friends;
       if (friendsCountBadge) friendsCountBadge.textContent = String(items.length);
@@ -2451,7 +2619,9 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
             ? animeListEl
             : name === 'projects'
               ? projectsListEl
-              : friendsListEl;
+              : name === 'playlists'
+                ? playlistsListEl
+                : friendsListEl;
       if (targetList) {
         targetList.innerHTML = `
           <div class="flex flex-col items-center justify-center gap-2.5 rounded-[20px] bg-surface-container py-8 text-xs text-on-surface-variant">
@@ -2555,16 +2725,28 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
       if (friendCategory) friendCategory.value = '同好站点';
       syncImagePreview('', friendPreviewImg, friendPreviewEmpty);
     };
+    const resetPlaylistForm = () => {
+      editingKeys.playlists = null;
+      playlistEditBar?.classList.add('hidden');
+      playlistEditBar?.classList.remove('flex');
+      if (playlistSubmitText) playlistSubmitText.textContent = '添加到音乐歌单';
+      playlistForm?.reset();
+      if (playlistServer) playlistServer.value = 'netease';
+      if (playlistType) playlistType.value = 'playlist';
+      if (playlistTag) playlistTag.value = '精选';
+    };
 
     galleryCancelEdit?.addEventListener('click', resetGalleryForm);
     animeCancelEdit?.addEventListener('click', resetAnimeForm);
     projectCancelEdit?.addEventListener('click', resetProjectForm);
     friendCancelEdit?.addEventListener('click', resetFriendForm);
+    playlistCancelEdit?.addEventListener('click', resetPlaylistForm);
 
     galleryRefreshBtn?.addEventListener('click', () => void loadCollection('gallery'));
     animeRefreshBtn?.addEventListener('click', () => void loadCollection('anime'));
     projectsRefreshBtn?.addEventListener('click', () => void loadCollection('projects'));
     friendsRefreshBtn?.addEventListener('click', () => void loadCollection('friends'));
+    playlistsRefreshBtn?.addEventListener('click', () => void loadCollection('playlists'));
 
     // Submit: Gallery
     galleryForm?.addEventListener('submit', async (e) => {
@@ -2701,7 +2883,38 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
       }
     });
 
-    // Delegated Edit / Delete / Anime +1 Episode handlers across all 4 collection lists
+    // Submit: Playlists
+    playlistForm?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!playlistName?.value.trim() || !playlistMetingId?.value.trim()) return;
+      const wasEdit = Boolean(editingKeys.playlists);
+      if (playlistSubmitBtn) playlistSubmitBtn.disabled = true;
+      if (playlistSubmitText) playlistSubmitText.textContent = wasEdit ? '正在保存...' : '正在添加...';
+      try {
+        const ok = await mutateCollection(
+          'playlists',
+          {
+            action: 'upsert',
+            matchKey: editingKeys.playlists || undefined,
+            item: {
+              name: playlistName.value.trim(),
+              metingId: playlistMetingId.value.trim(),
+              server: playlistServer?.value || 'netease',
+              type: playlistType?.value || 'playlist',
+              tag: playlistTag?.value.trim() || '精选',
+              description: playlistDesc?.value.trim() || '',
+            },
+          },
+          wasEdit ? '音乐歌单已更新！' : '已添加到音乐歌单！'
+        );
+        if (ok) resetPlaylistForm();
+      } finally {
+        if (playlistSubmitBtn) playlistSubmitBtn.disabled = false;
+        if (playlistSubmitText) playlistSubmitText.textContent = editingKeys.playlists ? '保存歌单修改' : '添加到音乐歌单';
+      }
+    });
+
+    // Delegated Edit / Delete / Anime +1 Episode handlers across all collection lists
     studioView.addEventListener('click', async (e) => {
       const target = e.target as HTMLElement | null;
       if (!target) return;
@@ -2794,6 +3007,21 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
           friendEditBar?.classList.add('flex');
           if (friendSubmitText) friendSubmitText.textContent = '保存友链修改';
           friendForm?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        } else if (col === 'playlists') {
+          const item = collectionCache.playlists.find((x) => x.id === key);
+          if (!item) return;
+          editingKeys.playlists = item.id;
+          if (playlistName) playlistName.value = item.name;
+          if (playlistMetingId) playlistMetingId.value = item.metingId;
+          if (playlistServer) playlistServer.value = item.server || 'netease';
+          if (playlistType) playlistType.value = item.type || 'playlist';
+          if (playlistTag) playlistTag.value = item.tag || '精选';
+          if (playlistDesc) playlistDesc.value = item.description || '';
+          if (playlistEditLabel) playlistEditLabel.textContent = `正在编辑歌单：${item.name}`;
+          playlistEditBar?.classList.remove('hidden');
+          playlistEditBar?.classList.add('flex');
+          if (playlistSubmitText) playlistSubmitText.textContent = '保存歌单修改';
+          playlistForm?.scrollIntoView({ behavior: 'smooth', block: 'start' });
         }
         return;
       }
@@ -2812,6 +3040,7 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
           else if (col === 'anime') resetAnimeForm();
           else if (col === 'projects') resetProjectForm();
           else if (col === 'friends') resetFriendForm();
+          else if (col === 'playlists') resetPlaylistForm();
         }
       }
     });

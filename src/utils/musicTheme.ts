@@ -1,0 +1,204 @@
+import {
+  Hct,
+  QuantizerCelebi,
+  Score,
+  argbFromHex,
+  argbFromRgb,
+  hexFromArgb,
+} from '@materialx/material-color-utilities';
+import { generateM3TokensFromHex } from './m3Theme';
+
+export interface CoverPalette {
+  seedHex: string;
+  ambientColors: [string, string, string];
+  extracted: boolean;
+}
+
+const rawPaletteCache = new Map<string, CoverPalette>();
+const inflightExtractions = new Map<string, Promise<CoverPalette>>();
+let corsProxyStatus: 'unknown' | 'available' | 'unavailable' = 'unknown';
+
+function hashToHue(seed: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < seed.length; i++) {
+    h ^= seed.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return Math.abs(h) % 360;
+}
+
+export function buildFallbackCoverPalette(seedKey: string): CoverPalette {
+  const baseHue = hashToHue(seedKey || 'sonetto');
+  const primary = hexFromArgb(Hct.from(baseHue, 48, 46).toInt());
+  const secondary = hexFromArgb(Hct.from((baseHue + 42) % 360, 44, 42).toInt());
+  const tertiary = hexFromArgb(Hct.from((baseHue + 305) % 360, 40, 48).toInt());
+  return {
+    seedHex: primary,
+    ambientColors: [primary, secondary, tertiary],
+    extracted: false,
+  };
+}
+
+function loadCorsImage(url: string, timeoutMs = 4500): Promise<HTMLImageElement | null> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.decoding = 'async';
+    let settled = false;
+    const done = (result: HTMLImageElement | null) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      resolve(result);
+    };
+    const timer = window.setTimeout(() => done(null), timeoutMs);
+    img.onload = () => done(img.naturalWidth > 0 ? img : null);
+    img.onerror = () => done(null);
+    img.src = url;
+  });
+}
+
+function samplePixelsToPalette(img: HTMLImageElement): CoverPalette | null {
+  try {
+    const size = 48;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return null;
+    ctx.drawImage(img, 0, 0, size, size);
+    const { data } = ctx.getImageData(0, 0, size, size);
+
+    const pixels: number[] = [];
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 3] < 180) continue;
+      pixels.push(argbFromRgb(data[i], data[i + 1], data[i + 2]));
+    }
+    if (pixels.length < 16) return null;
+
+    const quantized = QuantizerCelebi.quantize(pixels, 32);
+    const ranked = Score.score(quantized, {
+      desired: 4,
+      fallbackColorARGB: 0xff4285f4,
+      filter: true,
+    });
+    if (!ranked || ranked.length === 0) return null;
+
+    const seedArgb = ranked[0];
+    const seedHct = Hct.fromInt(seedArgb);
+    const c1 = hexFromArgb(Hct.from(seedHct.hue, Math.max(36, Math.min(68, seedHct.chroma)), 48).toInt());
+    const c2Argb = ranked[1] ?? Hct.from((seedHct.hue + 48) % 360, 46, 44).toInt();
+    const c2Hct = Hct.fromInt(c2Argb);
+    const c2 = hexFromArgb(Hct.from(c2Hct.hue, Math.max(32, Math.min(62, c2Hct.chroma)), 44).toInt());
+    const c3Argb = ranked[2] ?? Hct.from((seedHct.hue + 300) % 360, 42, 46).toInt();
+    const c3Hct = Hct.fromInt(c3Argb);
+    const c3 = hexFromArgb(Hct.from(c3Hct.hue, Math.max(28, Math.min(58, c3Hct.chroma)), 46).toInt());
+
+    return {
+      seedHex: hexFromArgb(seedArgb),
+      ambientColors: [c1, c2, c3],
+      extracted: true,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function extractCoverPalette(coverUrl: string, fallbackKey: string): Promise<CoverPalette> {
+  const key = (coverUrl || '').trim();
+  if (!key) return buildFallbackCoverPalette(fallbackKey);
+
+  const cached = rawPaletteCache.get(key);
+  if (cached) return cached;
+
+  const existing = inflightExtractions.get(key);
+  if (existing) return existing;
+
+  const task = (async (): Promise<CoverPalette> => {
+    const candidates: string[] = [];
+    if (key.startsWith('/') || key.startsWith('data:image/')) {
+      candidates.push(key);
+    } else if (/^https?:\/\//i.test(key)) {
+      const httpsUrl = key.replace(/^http:\/\//i, 'https://');
+      // Probe Worker /api/image-cors once so local static preview avoids noisy cross-origin console errors
+      if (corsProxyStatus === 'unknown') {
+        try {
+          const probe = await fetch(`/api/image-cors?url=${encodeURIComponent(httpsUrl)}`, {
+            method: 'HEAD',
+            signal: AbortSignal.timeout(2500),
+          });
+          corsProxyStatus = probe.ok ? 'available' : 'unavailable';
+        } catch {
+          corsProxyStatus = 'unavailable';
+        }
+      }
+      if (corsProxyStatus === 'available') {
+        candidates.push(`/api/image-cors?url=${encodeURIComponent(httpsUrl)}`);
+      }
+    }
+
+    for (const src of candidates) {
+      const img = await loadCorsImage(src);
+      if (!img) continue;
+      const palette = samplePixelsToPalette(img);
+      if (palette) {
+        rawPaletteCache.set(key, palette);
+        return palette;
+      }
+    }
+
+    const fallback = buildFallbackCoverPalette(fallbackKey || key);
+    rawPaletteCache.set(key, fallback);
+    return fallback;
+  })();
+
+  inflightExtractions.set(key, task);
+  try {
+    return await task;
+  } finally {
+    inflightExtractions.delete(key);
+  }
+}
+
+export function buildCoverM3Tokens(seedHex: string, isDark: boolean): Record<string, string> {
+  return generateM3TokensFromHex(seedHex, isDark, 'tonalSpot', 0);
+}
+
+export function buildAmbientTones(
+  palette: CoverPalette,
+  isDark: boolean
+): { c1: string; c2: string; c3: string; base: string } {
+  const tone = isDark ? 24 : 84;
+  const baseTone = isDark ? 10 : 94;
+  const chromaCap = isDark ? 42 : 34;
+
+  const adjust = (hex: string, toneShift = 0) => {
+    const hct = Hct.fromInt(argbFromHex(hex));
+    return hexFromArgb(Hct.from(hct.hue, Math.min(chromaCap, Math.max(20, hct.chroma)), tone + toneShift).toInt());
+  };
+
+  const seedHct = Hct.fromInt(argbFromHex(palette.seedHex));
+  return {
+    c1: adjust(palette.ambientColors[0], isDark ? 4 : -2),
+    c2: adjust(palette.ambientColors[1], isDark ? -2 : 2),
+    c3: adjust(palette.ambientColors[2], isDark ? 2 : -4),
+    base: hexFromArgb(Hct.from(seedHct.hue, isDark ? 16 : 12, baseTone).toInt()),
+  };
+}
+
+export function applyScopedTokens(el: HTMLElement | null, tokens: Record<string, string> | null): void {
+  if (!el) return;
+  if (!tokens) {
+    const prevKeys = el.dataset.scopedKeys ? el.dataset.scopedKeys.split(',') : [];
+    for (const k of prevKeys) {
+      if (k) el.style.removeProperty(k);
+    }
+    delete el.dataset.scopedKeys;
+    return;
+  }
+  const keys = Object.keys(tokens);
+  for (const [k, v] of Object.entries(tokens)) {
+    el.style.setProperty(k, v);
+  }
+  el.dataset.scopedKeys = keys.join(',');
+}
