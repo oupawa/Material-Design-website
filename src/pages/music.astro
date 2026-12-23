@@ -71,7 +71,6 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
             id="mh-sync-site-btn"
             type="button"
             class="md3-chip h-8 px-3 text-[11px]"
-            title="将封面莫奈配色同步到整个网站"
           >
             <Icon name="palette" size={14} />
             <span>联动全站色</span>
@@ -230,10 +229,7 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
           <div class="mb-3 flex shrink-0 flex-wrap items-center justify-between gap-2">
             <div class="flex items-center gap-2 text-xs font-extrabold text-on-surface">
               <Icon name="lyrics" size={16} class="text-primary" />
-              <span>实时歌词</span>
-              <span id="mh-lyric-meta" class="rounded-full bg-surface-container-highest px-2 py-0.5 text-[10px] font-semibold text-on-surface-variant">
-                点击任意句跳转
-              </span>
+              <span>歌词</span>
             </div>
             <div class="flex items-center gap-1.5">
               <button id="mh-toggle-trans" type="button" class="md3-chip h-7 px-2.5 text-[11px]">译文</button>
@@ -242,7 +238,7 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
           </div>
 
           <div id="mh-lyrics-scroller" class="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain pr-2">
-            <div class="py-16 text-center text-sm text-on-surface-variant">等待加载同步歌词...</div>
+            <div class="py-16 text-center text-sm text-on-surface-variant">暂无歌词</div>
           </div>
         </div>
       </div>
@@ -293,27 +289,24 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
         <form id="mh-add-playlist-form" class="md3-card-elevated space-y-3 p-5">
           <div class="flex items-center gap-2 text-sm font-extrabold text-on-surface">
             <Icon name="add" size={18} class="text-primary" />
-            <span>临时导入网易云歌单</span>
+            <span>导入歌单</span>
           </div>
-          <p class="text-xs leading-relaxed text-on-surface-variant">
-            粘贴网易云公开歌单链接或纯数字 ID，即可立即在本地切入聆听（保存在当前浏览器）。
-          </p>
           <input
             id="mh-custom-pl-name"
             type="text"
-            placeholder="歌单别名（可选，如：深夜写代码）"
+            placeholder="歌单名称（可选）"
             class="h-10 w-full rounded-2xl border border-outline-variant/80 bg-surface-container px-3.5 text-xs text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
           />
           <input
             id="mh-custom-pl-id"
             type="text"
             required
-            placeholder="歌单 ID 或 https://music.163.com/#/playlist?id=..."
+            placeholder="网易云歌单 ID 或链接"
             class="h-10 w-full rounded-2xl border border-outline-variant/80 bg-surface-container px-3.5 font-mono text-xs text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
           />
           <button type="submit" class="md3-btn md3-btn-filled md3-ripple h-10 w-full text-xs">
             <Icon name="playlist_play" size={16} />
-            <span>添加并切换播放</span>
+            <span>导入并播放</span>
           </button>
         </form>
       </div>
@@ -333,10 +326,10 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
           <input
             id="mh-queue-filter"
             type="search"
-            placeholder="筛选当前歌单曲目或歌手..."
+            placeholder="搜索曲目或歌手..."
             class="min-w-0 flex-1 bg-transparent text-xs text-on-surface placeholder:text-on-surface-variant focus:outline-none"
           />
-          <button id="mh-refresh-pl-btn" type="button" class="md3-icon-btn h-8 w-8" title="强制刷新歌单" aria-label="刷新当前歌单">
+          <button id="mh-refresh-pl-btn" type="button" class="md3-icon-btn h-8 w-8" title="刷新歌单" aria-label="刷新当前歌单">
             <Icon name="restart_alt" size={17} />
           </button>
         </div>
@@ -362,12 +355,10 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
         <div class="md3-card-elevated p-4 sm:p-5">
           <div class="text-[11px] font-bold text-on-surface-variant">今日收听</div>
           <div id="stat-today-time" class="m3e-tabular mt-1.5 text-xl font-extrabold text-secondary sm:text-2xl">0 分钟</div>
-          <div class="mt-1 text-[11px] text-on-surface-variant">仅存本地浏览器</div>
         </div>
         <div class="md3-card-elevated p-4 sm:p-5">
           <div class="text-[11px] font-bold text-on-surface-variant">累计播放曲次</div>
           <div id="stat-total-plays" class="m3e-tabular mt-1.5 text-xl font-extrabold text-on-surface sm:text-2xl">0 次</div>
-          <div class="mt-1 text-[11px] text-on-surface-variant">实时自动统计</div>
         </div>
       </div>
 
@@ -376,13 +367,10 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
         <span class="m3e-icon-badge tone-primary h-12 w-12">
           <Icon name="bar_chart" size={24} />
         </span>
-        <h3 class="text-base font-extrabold text-on-surface">还没有本地听歌记录</h3>
-        <p class="max-w-md text-xs leading-relaxed text-on-surface-variant">
-          点击上方播放按钮聆听任意歌曲后，系统会自动在本地记录你的收听时长、24 小时活跃时段与最常听曲目排行。
-        </p>
+        <h3 class="text-base font-extrabold text-on-surface">暂无听歌记录</h3>
         <button id="mh-stats-start-play" type="button" class="md3-btn md3-btn-filled h-10 px-5 text-xs">
           <Icon name="play_arrow" size={16} />
-          <span>立即开始听歌</span>
+          <span>开始听歌</span>
         </button>
       </div>
 
@@ -391,8 +379,7 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
         <div class="grid grid-cols-1 gap-5 lg:grid-cols-12">
           <div class="md3-card-elevated p-5 lg:col-span-7">
             <div class="mb-4 flex items-center justify-between">
-              <h3 class="text-sm font-extrabold text-on-surface">24 小时听歌时段分布</h3>
-              <span class="text-[11px] text-on-surface-variant">00:00 — 23:00</span>
+              <h3 class="text-sm font-extrabold text-on-surface">24 小时时段分布</h3>
             </div>
             <div id="stat-hours-chart" class="flex h-36 items-end gap-1 pt-2" />
             <div class="mt-2 flex justify-between font-mono text-[10px] text-on-surface-variant">
@@ -403,7 +390,6 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
           <div class="md3-card-elevated p-5 lg:col-span-5">
             <div class="mb-4 flex items-center justify-between">
               <h3 class="text-sm font-extrabold text-on-surface">星期分布</h3>
-              <span class="text-[11px] text-on-surface-variant">周一至周日</span>
             </div>
             <div id="stat-weekdays-chart" class="space-y-2.5" />
           </div>
@@ -430,7 +416,7 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
         <div class="flex justify-end">
           <button id="mh-clear-stats-btn" type="button" class="md3-btn md3-btn-tonal h-9 px-4 text-xs">
             <Icon name="delete" size={15} />
-            <span>清空本地听歌统计</span>
+            <span>清空统计</span>
           </button>
         </div>
       </div>
@@ -447,7 +433,7 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
             </span>
             <div>
               <div class="flex flex-wrap items-center gap-2">
-                <span class="text-xs font-bold text-on-surface-variant">当前一起听房间</span>
+                <span class="text-xs font-bold text-on-surface-variant">一起听房间</span>
                 <span id="mh-room-transport-badge" class="rounded-full bg-secondary-container px-2.5 py-0.5 text-[10px] font-bold text-on-secondary-container">
                   同步中
                 </span>
@@ -461,7 +447,7 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
           <div class="flex flex-wrap items-center gap-2">
             <button id="mh-room-copy-link" type="button" class="md3-btn md3-btn-filled h-10 px-4 text-xs">
               <Icon name="content_copy" size={15} />
-              <span>复制邀请链接</span>
+              <span>复制链接</span>
             </button>
             <button id="mh-room-resync-btn" type="button" class="md3-btn md3-btn-tonal h-10 px-4 text-xs">
               <Icon name="restart_alt" size={15} />
@@ -472,47 +458,42 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
             </button>
           </div>
         </div>
-        <p id="mh-room-status-msg" class="mt-3 text-xs leading-relaxed text-on-surface-variant"></p>
       </div>
 
       <!-- Create / Join Cards -->
       <div class="grid grid-cols-1 gap-5 md:grid-cols-2">
         <div class="md3-card-elevated flex flex-col justify-between gap-4 p-5 sm:p-6">
-          <div>
+          <div class="flex items-center gap-3">
             <span class="m3e-icon-badge tone-primary h-11 w-11">
               <Icon name="headphones" size={20} />
             </span>
-            <h3 class="mt-3 text-base font-extrabold text-on-surface">发起「一起听」房间</h3>
-            <p class="mt-1.5 text-xs leading-relaxed text-on-surface-variant">
-              生成 6 位专属房间号与邀请链接。双方切歌、播放、暂停与进度拖拽均可自动同步；线上通过 Cloudflare KV 跨设备同步，本地预览支持跨浏览器标签页即时体验。
-            </p>
+            <h3 class="text-base font-extrabold text-on-surface">创建房间</h3>
           </div>
           <button id="mh-room-create-btn" type="button" class="md3-btn md3-btn-filled md3-ripple h-10 w-full text-xs">
             <Icon name="add" size={16} />
-            <span>立即创建房间</span>
+            <span>创建一起听房间</span>
           </button>
         </div>
 
         <form id="mh-room-join-form" class="md3-card-elevated flex flex-col justify-between gap-4 p-5 sm:p-6">
-          <div>
-            <span class="m3e-icon-badge tone-tertiary h-11 w-11">
-              <Icon name="group" size={20} />
-            </span>
-            <h3 class="mt-3 text-base font-extrabold text-on-surface">加入好友的房间</h3>
-            <p class="mt-1.5 text-xs leading-relaxed text-on-surface-variant">
-              输入 6 位房间号或直接粘贴好友发来的 `/music?room=...` 邀请链接即可同步聆听。
-            </p>
+          <div class="space-y-3">
+            <div class="flex items-center gap-3">
+              <span class="m3e-icon-badge tone-tertiary h-11 w-11">
+                <Icon name="group" size={20} />
+              </span>
+              <h3 class="text-base font-extrabold text-on-surface">加入房间</h3>
+            </div>
             <input
               id="mh-room-join-input"
               type="text"
               required
-              placeholder="输入房间号（如 SNT42A）或粘贴链接..."
-              class="mt-3 h-10 w-full rounded-2xl border border-outline-variant/80 bg-surface-container px-3.5 font-mono text-xs uppercase text-on-surface placeholder:normal-case placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
+              placeholder="输入房间号或邀请链接"
+              class="h-10 w-full rounded-2xl border border-outline-variant/80 bg-surface-container px-3.5 font-mono text-xs uppercase text-on-surface placeholder:normal-case placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
             />
           </div>
           <button type="submit" class="md3-btn md3-btn-tonal md3-ripple h-10 w-full text-xs">
             <Icon name="arrow_forward" size={16} />
-            <span>加入同步房间</span>
+            <span>加入房间</span>
           </button>
         </form>
       </div>
@@ -522,42 +503,27 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
     <section id="mh-panel-prefs" data-mh-panel="prefs" class="hidden grid grid-cols-1 gap-6 lg:grid-cols-2">
       <div>
         <div class="m3e-section-eyebrow">
-          <span>播放与视觉偏好</span>
+          <span>播放偏好</span>
         </div>
         <div class="m3e-seg-group">
-          <label class="m3e-seg-item flex min-h-[68px] cursor-pointer items-center justify-between gap-4 py-3 pl-4 pr-6">
-            <span class="min-w-0">
-              <span class="block text-sm font-bold text-on-surface">切歌与暂停平滑淡入淡出</span>
-              <span class="mt-0.5 block text-xs text-on-surface-variant">音量包络缓入缓出，消除切歌硬断感</span>
-            </span>
+          <label class="m3e-seg-item flex min-h-[56px] cursor-pointer items-center justify-between gap-4 py-2.5 pl-4 pr-6">
+            <span class="text-sm font-bold text-on-surface">切歌淡入淡出</span>
             <input id="pref-crossfade" type="checkbox" class="h-4 w-4 shrink-0 accent-primary" />
           </label>
-          <label class="m3e-seg-item flex min-h-[68px] cursor-pointer items-center justify-between gap-4 py-3 pl-4 pr-6">
-            <span class="min-w-0">
-              <span class="block text-sm font-bold text-on-surface">封面莫奈色联动全站主题</span>
-              <span class="mt-0.5 block text-xs text-on-surface-variant">切歌时用专辑封面主色动态刷新全站配色（关闭即还原）</span>
-            </span>
+          <label class="m3e-seg-item flex min-h-[56px] cursor-pointer items-center justify-between gap-4 py-2.5 pl-4 pr-6">
+            <span class="text-sm font-bold text-on-surface">封面莫奈色联动全站</span>
             <input id="pref-sync-site" type="checkbox" class="h-4 w-4 shrink-0 accent-primary" />
           </label>
-          <label class="m3e-seg-item flex min-h-[68px] cursor-pointer items-center justify-between gap-4 py-3 pl-4 pr-6">
-            <span class="min-w-0">
-              <span class="block text-sm font-bold text-on-surface">显示双语译文歌词</span>
-              <span class="mt-0.5 block text-xs text-on-surface-variant">外语曲目自动匹配中文翻译</span>
-            </span>
+          <label class="m3e-seg-item flex min-h-[56px] cursor-pointer items-center justify-between gap-4 py-2.5 pl-4 pr-6">
+            <span class="text-sm font-bold text-on-surface">显示译文歌词</span>
             <input id="pref-show-trans" type="checkbox" class="h-4 w-4 shrink-0 accent-primary" />
           </label>
-          <label class="m3e-seg-item flex min-h-[68px] cursor-pointer items-center justify-between gap-4 py-3 pl-4 pr-6">
-            <span class="min-w-0">
-              <span class="block text-sm font-bold text-on-surface">显示歌词注音 / 罗马音</span>
-              <span class="mt-0.5 block text-xs text-on-surface-variant">日文/韩文曲目有注音轨道时显示在原句上方</span>
-            </span>
+          <label class="m3e-seg-item flex min-h-[56px] cursor-pointer items-center justify-between gap-4 py-2.5 pl-4 pr-6">
+            <span class="text-sm font-bold text-on-surface">显示歌词注音</span>
             <input id="pref-show-roma" type="checkbox" class="h-4 w-4 shrink-0 accent-primary" />
           </label>
-          <label class="m3e-seg-item flex min-h-[68px] cursor-pointer items-center justify-between gap-4 py-3 pl-4 pr-6">
-            <span class="min-w-0">
-              <span class="block text-sm font-bold text-on-surface">启用全局键盘快捷键</span>
-              <span class="mt-0.5 block text-xs text-on-surface-variant">在非输入框状态下使用组合键操控播放</span>
-            </span>
+          <label class="m3e-seg-item flex min-h-[56px] cursor-pointer items-center justify-between gap-4 py-2.5 pl-4 pr-6">
+            <span class="text-sm font-bold text-on-surface">全局快捷键</span>
             <input id="pref-shortcuts" type="checkbox" class="h-4 w-4 shrink-0 accent-primary" />
           </label>
         </div>
@@ -565,17 +531,17 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
 
       <div>
         <div class="m3e-section-eyebrow">
-          <span>全局快捷键与系统媒体键</span>
+          <span>快捷键</span>
         </div>
         <div class="m3e-seg-group">
           {[
             { label: '播放 / 暂停', keys: 'Alt + P' },
             { label: '上一首 / 下一首', keys: 'Alt + [  /  ]' },
-            { label: '音量加 / 减 5%', keys: 'Alt + ↑ / ↓' },
-            { label: '静音切换', keys: 'Alt + M' },
-            { label: '打开 / 退出全屏歌词舞台', keys: 'Alt + L' },
-            { label: '全屏模式下暂停 / 播放', keys: 'Space' },
-            { label: '系统媒体浮层与耳机线控', keys: 'MediaSession' },
+            { label: '音量 ±5%', keys: 'Alt + ↑ / ↓' },
+            { label: '静音', keys: 'Alt + M' },
+            { label: '全屏歌词', keys: 'Alt + L' },
+            { label: '全屏播放 / 暂停', keys: 'Space' },
+            { label: '系统媒体控制', keys: 'MediaSession' },
           ].map((row) => (
             <div class="m3e-seg-item flex min-h-[56px] items-center justify-between gap-3 py-2.5 pl-4 pr-6">
               <span class="text-xs font-bold text-on-surface">{row.label}</span>
@@ -687,7 +653,6 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
 
     const toggleTransBtn = document.getElementById('mh-toggle-trans');
     const toggleRomaBtn = document.getElementById('mh-toggle-roma');
-    const lyricMetaEl = document.getElementById('mh-lyric-meta');
     const lyricsScroller = document.getElementById('mh-lyrics-scroller');
 
     const plCountEl = document.getElementById('mh-pl-count');
@@ -722,7 +687,6 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
     const roomActiveCard = document.getElementById('mh-room-active-card');
     const roomTransportBadge = document.getElementById('mh-room-transport-badge');
     const roomCodeDisplay = document.getElementById('mh-room-code-display');
-    const roomStatusMsg = document.getElementById('mh-room-status-msg');
     const roomCreateBtn = document.getElementById('mh-room-create-btn');
     const roomJoinForm = document.getElementById('mh-room-join-form') as HTMLFormElement | null;
     const roomJoinInput = document.getElementById('mh-room-join-input') as HTMLInputElement | null;
@@ -801,17 +765,9 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
       lastLyricsSig = sig;
       lastActiveLine = -1;
 
-      if (lyricMetaEl) {
-        lyricMetaEl.textContent = snap.hasWordTiming
-          ? '逐字时间轴 · 点击跳转'
-          : snap.lyrics.length > 0
-            ? '点击任意句跳转'
-            : '纯音乐 / 暂无歌词';
-      }
-
       if (snap.lyrics.length === 0) {
         lyricsScroller.innerHTML = `<div class="flex h-full flex-col items-center justify-center gap-1.5 py-16 text-center text-sm text-on-surface-variant">
-          <p class="font-bold text-on-surface">${escapeHtml(snap.currentTrack?.title || '暂无同步歌词')}</p>
+          <p class="font-bold text-on-surface">${escapeHtml(snap.currentTrack?.title || '暂无歌词')}</p>
           <p class="text-xs opacity-80">${escapeHtml(snap.currentTrack?.artist || '')}</p>
         </div>`;
         return;
@@ -887,8 +843,9 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
       playlistsListEl.innerHTML = snap.playlists
         .map((pl, idx) => {
           const isCur = pl.id === snap.activePlaylistId;
+          const desc = (pl.description || '').trim();
           return `
-            <div class="m3e-seg-item flex min-h-[68px] items-center gap-3 py-3 pl-4 pr-4 ${isCur ? 'is-selected' : ''}">
+            <div class="m3e-seg-item flex min-h-[58px] items-center gap-3 py-2.5 pl-4 pr-4 ${isCur ? 'is-selected' : ''}">
               <button type="button" data-select-pl="${escapeHtml(pl.id)}" class="flex min-w-0 flex-1 items-center gap-3 text-left cursor-pointer">
                 <span class="m3e-icon-badge ${tones[idx % tones.length]} h-10 w-10">
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>
@@ -898,7 +855,7 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
                     <span class="truncate text-sm font-bold">${escapeHtml(pl.name)}</span>
                     <span class="shrink-0 rounded-full bg-surface-container-highest px-2 py-0.5 text-[10px] font-bold text-on-surface-variant">${escapeHtml(pl.tag)}</span>
                   </span>
-                  <span class="mt-0.5 block truncate text-xs opacity-75">${escapeHtml(pl.description || `ID: ${pl.metingId}`)}</span>
+                  ${desc ? `<span class="mt-0.5 block truncate text-xs opacity-75">${escapeHtml(desc)}</span>` : ''}
                 </span>
               </button>
               ${
@@ -1163,10 +1120,9 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
           if (roomTransportBadge) {
             roomTransportBadge.textContent =
               snap.room.transport === 'cloud'
-                ? `Cloudflare KV 云端同步 · ${snap.room.listenerCount} 人在线`
-                : `本地跨标签实时同步 · ${snap.room.listenerCount} 人在线`;
+                ? `云端 · ${snap.room.listenerCount} 人`
+                : `本地 · ${snap.room.listenerCount} 人`;
           }
-          if (roomStatusMsg) roomStatusMsg.textContent = snap.room.statusMessage;
         }
       }
 

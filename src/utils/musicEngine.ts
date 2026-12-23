@@ -266,7 +266,7 @@ export class SonettoMusicEngine {
         .map((it) => ({
           id: String(it.id),
           name: String(it.name || `自定义歌单 ${it.metingId}`),
-          description: String(it.description || '本地添加的网易云歌单'),
+          description: typeof it.description === 'string' && !/^本地添加的网易云歌单$|^访客本地添加的歌单$/.test(it.description.trim()) ? it.description.trim() : '',
           server: (['netease', 'tencent', 'kugou', 'baidu', 'kuwo'].includes(it.server) ? it.server : 'netease') as MusicServer,
           type: 'playlist' as const,
           metingId: String(it.metingId),
@@ -706,7 +706,7 @@ export class SonettoMusicEngine {
     const created: MusicPlaylistSource = {
       id: `custom-${server}-${metingId}`,
       name: cleanName,
-      description: '访客本地添加的歌单',
+      description: '',
       server,
       type: 'playlist',
       metingId,

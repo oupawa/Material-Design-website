@@ -94,7 +94,6 @@ const initialLabel =
           id="music-lyric-box"
           role="button"
           tabindex="0"
-          title="点击展开全屏滚动歌词"
           class="flex h-[4.25rem] cursor-pointer flex-col items-center justify-center overflow-x-hidden overflow-y-auto rounded-2xl bg-surface-container/82 px-3.5 py-2 text-center backdrop-blur-md transition-colors hover:bg-surface-container"
         >
           <div id="music-lyric-stage" class="music-lyric-stage relative flex min-h-full w-full flex-col items-center justify-center">
@@ -243,7 +242,7 @@ const initialLabel =
         <input
           id="music-playlist-filter"
           type="search"
-          placeholder="搜索歌单曲目 / 歌手..."
+          placeholder="搜索曲目或歌手..."
           class="min-w-0 flex-1 bg-transparent text-xs text-on-surface placeholder:text-on-surface-variant focus:outline-none"
         />
         <span id="music-count-badge" class="m3e-tabular shrink-0 rounded-full bg-surface-container-highest px-2 py-0.5 font-mono text-[10px] font-bold text-on-surface-variant">
@@ -253,7 +252,6 @@ const initialLabel =
           id="music-hall-link"
           href="/music"
           class="inline-flex h-6 shrink-0 items-center gap-1 rounded-full bg-primary-container px-2 text-[10px] font-bold text-on-primary-container transition-opacity hover:opacity-90"
-          title="打开 Netease Music(雾（统计 / 多歌单 / 一起听）"
         >
           <span>Netease Music(雾</span>
         </a>
@@ -275,7 +273,6 @@ const initialLabel =
       data-visible="false"
       class="music-mini-lyric md3-ripple flex min-h-11 items-center gap-2 rounded-[18px] bg-surface-container-high/92 px-3 py-1.5 text-left shadow-lg ring-1 ring-outline-variant/50 backdrop-blur-md sm:min-h-12 sm:gap-2.5 sm:rounded-[20px] sm:bg-surface-container-high/95 sm:px-3.5 sm:py-2"
       aria-label="展开音乐播放器查看歌词"
-      title="点击展开音乐播放器"
     >
       <span class="music-mini-eq flex h-4 w-3.5 shrink-0 items-end justify-center gap-[2px] text-primary" aria-hidden="true">
         <i class="music-eq-bar h-2 w-[2.5px] rounded-full bg-current" />
@@ -375,7 +372,6 @@ const initialLabel =
             id="fs-sync-site-btn"
             type="button"
             class="md3-chip h-8 px-3 text-[11px]"
-            title="将当前封面莫奈配色实时同步到全站"
           >
             <Icon name="palette" size={14} />
             <span class="hidden sm:inline">联动全站色</span>
