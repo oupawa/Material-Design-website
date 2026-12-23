@@ -2009,7 +2009,6 @@ html[data-immersive="true"] .layout-shell {
   display: block;
   width: 100%;
   box-sizing: border-box;
-  overflow: hidden;
   text-align: left;
   border-radius: 16px;
   padding: 0.625rem 1.05rem 0.625rem 0.9rem;
