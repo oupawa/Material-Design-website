@@ -2008,18 +2008,21 @@ html[data-immersive="true"] .layout-shell {
 .cirrus-lyric-row {
   display: block;
   width: 100%;
+  box-sizing: border-box;
+  overflow: hidden;
   text-align: left;
   border-radius: 16px;
-  padding: 0.625rem 0.9rem;
+  padding: 0.625rem 1.05rem 0.625rem 0.9rem;
   color: var(--md-sys-color-on-surface);
   opacity: 0.42;
   cursor: pointer;
   contain: layout style;
-  transform-origin: left center;
   transition:
-    opacity 280ms var(--md-sys-motion-emphasized),
-    transform 320ms var(--md-sys-motion-emphasized),
+    opacity 260ms var(--md-sys-motion-emphasized),
     background-color 220ms var(--md-sys-motion-emphasized);
+}
+.cirrus-lyric-row > span {
+  transition: transform 280ms var(--md-sys-motion-emphasized);
 }
 .cirrus-lyric-row:hover {
   opacity: 0.86;
@@ -2027,8 +2030,10 @@ html[data-immersive="true"] .layout-shell {
 }
 .cirrus-lyric-row.is-active {
   opacity: 1;
-  transform: translate3d(4px, 0, 0);
   background-color: color-mix(in srgb, var(--md-sys-color-primary-container) 48%, transparent);
+}
+.cirrus-lyric-row.is-active > span {
+  transform: translate3d(4px, 0, 0);
 }
 .cirrus-lyric-word {
   display: inline;
