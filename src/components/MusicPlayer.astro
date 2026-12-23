@@ -1212,7 +1212,13 @@ const initialLabel =
       if (fsRoomBadge) {
         fsRoomBadge.classList.toggle('hidden', !snap.room.active);
         if (snap.room.active) {
-          fsRoomBadge.textContent = `一起听 · 房间 ${snap.room.code} (${snap.room.listenerCount}人)`;
+          const others = (snap.room.members || []).filter((m) => !m.isSelf);
+          fsRoomBadge.textContent =
+            others.length === 1
+              ? `一起听 · 房间 ${snap.room.code} · 与 ${others[0].name}`
+              : others.length > 1
+                ? `一起听 · 房间 ${snap.room.code} · 与 ${others[0].name} 等 ${snap.room.listenerCount} 人`
+                : `一起听 · 房间 ${snap.room.code} (${snap.room.listenerCount}人)`;
         }
       }
 

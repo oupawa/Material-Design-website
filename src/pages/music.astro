@@ -424,8 +424,26 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
 
     <!-- PANEL 3: Co-listening Sync Room ("一起听") -->
     <section id="mh-panel-colisten" data-mh-panel="colisten" class="hidden space-y-5">
+      <!-- Compact Self Nickname Bar -->
+      <div class="md3-card-filled flex flex-wrap items-center gap-3 px-4 py-3 sm:px-5">
+        <div class="flex items-center gap-2 text-xs font-extrabold text-on-surface">
+          <Icon name="person" size={16} class="text-primary" />
+          <span>我的昵称</span>
+        </div>
+        <input
+          id="mh-room-nickname"
+          type="text"
+          maxlength="24"
+          placeholder="输入昵称（可选）"
+          class="h-9 min-w-[160px] flex-1 rounded-full border border-outline-variant/80 bg-surface-container-lowest px-3.5 text-xs text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none sm:max-w-xs"
+        />
+        <button id="mh-room-nickname-save" type="button" class="md3-btn md3-btn-tonal h-9 px-3.5 text-xs">
+          <span>应用</span>
+        </button>
+      </div>
+
       <!-- Active Room Card -->
-      <div id="mh-room-active-card" class="md3-card-elevated hidden p-5 sm:p-7">
+      <div id="mh-room-active-card" class="md3-card-elevated hidden space-y-5 p-5 sm:p-7">
         <div class="flex flex-wrap items-center justify-between gap-4">
           <div class="flex items-center gap-3.5">
             <span class="m3e-icon-badge tone-primary h-12 w-12">
@@ -457,6 +475,23 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
               <span>退出房间</span>
             </button>
           </div>
+        </div>
+
+        <!-- Live Joined Members Segmented List -->
+        <div class="border-t border-outline-variant/45 pt-4">
+          <div class="m3e-section-eyebrow">
+            <span class="inline-flex items-center gap-1.5">
+              <Icon name="group" size={15} class="text-primary" />
+              <span>房间成员</span>
+            </span>
+            <div class="flex items-center gap-2">
+              <span id="mh-room-waiting-pill" class="hidden rounded-full bg-surface-container-highest px-2.5 py-0.5 text-[10px] font-semibold text-on-surface-variant">
+                等待好友加入
+              </span>
+              <span id="mh-room-member-count" class="m3e-count-pill">1</span>
+            </div>
+          </div>
+          <div id="mh-room-members-list" class="m3e-seg-group surface-mid" />
         </div>
       </div>
 
@@ -684,9 +719,14 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
     const clearStatsBtn = document.getElementById('mh-clear-stats-btn');
 
     // Co-listening elements
+    const roomNickInput = document.getElementById('mh-room-nickname') as HTMLInputElement | null;
+    const roomNickSaveBtn = document.getElementById('mh-room-nickname-save');
     const roomActiveCard = document.getElementById('mh-room-active-card');
     const roomTransportBadge = document.getElementById('mh-room-transport-badge');
     const roomCodeDisplay = document.getElementById('mh-room-code-display');
+    const roomWaitingPill = document.getElementById('mh-room-waiting-pill');
+    const roomMemberCountEl = document.getElementById('mh-room-member-count');
+    const roomMembersListEl = document.getElementById('mh-room-members-list');
     const roomCreateBtn = document.getElementById('mh-room-create-btn');
     const roomJoinForm = document.getElementById('mh-room-join-form') as HTMLFormElement | null;
     const roomJoinInput = document.getElementById('mh-room-join-input') as HTMLInputElement | null;
@@ -711,7 +751,66 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
     let lastActiveLine = -1;
     let lastPlaylistsSig = '';
     let lastQueueSig = '';
+    let lastRoomMembersSig = '';
     let userManualScrollUntil = 0;
+
+    const formatJoinTime = (ts: number): string => {
+      if (!Number.isFinite(ts) || ts <= 0) return '';
+      const d = new Date(ts);
+      const hh = String(d.getHours()).padStart(2, '0');
+      const mm = String(d.getMinutes()).padStart(2, '0');
+      return `${hh}:${mm}`;
+    };
+
+    const renderRoomMembers = (snap: MusicSnapshot) => {
+      if (!roomMembersListEl) return;
+      const members = snap.room.members || [];
+      const sig = `${snap.room.active ? 1 : 0}|${snap.room.code}|${members
+        .map((m) => `${m.peerId}:${m.name}:${m.role}:${m.device}:${m.joinedAt}`)
+        .join(',')}`;
+      if (sig === lastRoomMembersSig) return;
+      lastRoomMembersSig = sig;
+
+      if (roomMemberCountEl) roomMemberCountEl.textContent = String(members.length);
+      if (roomWaitingPill) roomWaitingPill.classList.toggle('hidden', members.length > 1);
+
+      const tones = ['tone-primary', 'tone-tertiary', 'tone-secondary', 'tone-mix-pt', 'tone-mix-st'];
+      roomMembersListEl.innerHTML = members
+        .map((m, idx) => {
+          const initial = (m.name || '听').trim().slice(0, 1).toUpperCase();
+          const joined = formatJoinTime(m.joinedAt);
+          const roleBadge =
+            m.role === 'host'
+              ? `<span class="shrink-0 rounded-full bg-primary-container px-2 py-0.5 text-[10px] font-bold text-on-primary-container">房主</span>`
+              : `<span class="shrink-0 rounded-full bg-tertiary-container px-2 py-0.5 text-[10px] font-bold text-on-tertiary-container">已加入</span>`;
+          const selfBadge = m.isSelf
+            ? `<span class="shrink-0 rounded-full bg-secondary-container px-2 py-0.5 text-[10px] font-bold text-on-secondary-container">我</span>`
+            : '';
+          const tone = m.role === 'host' ? 'tone-primary' : tones[(idx % (tones.length - 1)) + 1];
+          return `
+            <div class="m3e-seg-item flex min-h-[60px] items-center gap-3 py-2.5 pl-4 pr-5">
+              <span class="relative shrink-0">
+                <span class="m3e-icon-badge ${tone} h-10 w-10 text-xs font-extrabold">${escapeHtml(initial)}</span>
+                <span class="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-surface-container bg-primary" aria-hidden="true"></span>
+              </span>
+              <span class="min-w-0 flex-1">
+                <span class="flex flex-wrap items-center gap-1.5">
+                  <span class="truncate text-sm font-bold text-on-surface">${escapeHtml(m.name)}</span>
+                  ${roleBadge}
+                  ${selfBadge}
+                </span>
+                <span class="mt-0.5 block truncate text-[11px] text-on-surface-variant">
+                  ${escapeHtml(m.device)}${joined ? ` · ${joined} 加入` : ''}
+                </span>
+              </span>
+              <span class="shrink-0 rounded-full bg-surface-container-highest px-2.5 py-0.5 text-[10px] font-bold text-primary">
+                在线
+              </span>
+            </div>
+          `;
+        })
+        .join('');
+    };
 
     const wavyCtrl = trackBar
       ? mountWavyProgress({
@@ -1050,7 +1149,13 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
         roomPill.classList.toggle('hidden', !snap.room.active);
         roomPill.classList.toggle('inline-flex', snap.room.active);
         if (snap.room.active) {
-          roomPillText.textContent = `房间 ${snap.room.code} · ${snap.room.listenerCount}人`;
+          const others = (snap.room.members || []).filter((m) => !m.isSelf);
+          roomPillText.textContent =
+            others.length === 1
+              ? `房间 ${snap.room.code} · 与 ${others[0].name}`
+              : others.length > 1
+                ? `房间 ${snap.room.code} · 与 ${others[0].name} 等 ${snap.room.listenerCount} 人`
+                : `房间 ${snap.room.code} · ${snap.room.listenerCount}人`;
         }
       }
 
@@ -1112,7 +1217,10 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
       if (prefShowRoma) prefShowRoma.checked = snap.prefs.showRomaji;
       if (prefShortcuts) prefShortcuts.checked = snap.prefs.shortcutsEnabled;
 
-      // Room card
+      // Room card & members
+      if (roomNickInput && document.activeElement !== roomNickInput && roomNickInput.value !== snap.room.selfName) {
+        roomNickInput.value = snap.room.selfName || '';
+      }
       if (roomActiveCard) {
         roomActiveCard.classList.toggle('hidden', !snap.room.active);
         if (snap.room.active) {
@@ -1123,6 +1231,7 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
                 ? `云端 · ${snap.room.listenerCount} 人`
                 : `本地 · ${snap.room.listenerCount} 人`;
           }
+          renderRoomMembers(snap);
         }
       }
 
@@ -1259,14 +1368,31 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
     );
 
     // Co-listening bindings
-    roomCreateBtn?.addEventListener('click', () => void engine!.createRoom(), { signal });
+    const commitNickname = () => {
+      if (!roomNickInput) return;
+      engine!.setRoomNickname(roomNickInput.value);
+      (window as unknown as Record<string, any>).__LUMINA__?.showSnackbar?.(`昵称已更新为「${engine!.getSnapshot().room.selfName}」`);
+    };
+    roomNickSaveBtn?.addEventListener('click', commitNickname, { signal });
+    roomNickInput?.addEventListener(
+      'keydown',
+      (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          commitNickname();
+          roomNickInput.blur();
+        }
+      },
+      { signal }
+    );
+    roomCreateBtn?.addEventListener('click', () => void engine!.createRoom(roomNickInput?.value), { signal });
     roomJoinForm?.addEventListener(
       'submit',
       (e) => {
         e.preventDefault();
         const val = roomJoinInput?.value || '';
         if (!val.trim()) return;
-        void engine!.joinRoom(val).then((ok) => {
+        void engine!.joinRoom(val, roomNickInput?.value).then((ok) => {
           if (ok && roomJoinInput) roomJoinInput.value = '';
         });
       },

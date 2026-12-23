@@ -48,11 +48,23 @@ export interface MusicUserPrefs {
   activePlaylistId: string;
 }
 
+export interface CoListenMember {
+  peerId: string;
+  name: string;
+  role: 'host' | 'guest';
+  device: string;
+  joinedAt: number;
+  lastSeen: number;
+  isSelf?: boolean;
+}
+
 export interface CoListenState {
   active: boolean;
   code: string;
   transport: 'cloud' | 'local';
   listenerCount: number;
+  members: CoListenMember[];
+  selfName: string;
   lastSyncedAt: number;
   statusMessage: string;
 }
@@ -88,6 +100,40 @@ const PREFS_KEY = 'sonetto_music_prefs_v2';
 const CUSTOM_PLAYLISTS_KEY = 'sonetto_custom_playlists_v1';
 const LOCAL_ROOM_STORAGE_PREFIX = 'sonetto_local_room_v1:';
 const PEER_ID_KEY = 'sonetto_music_peer_id_v1';
+const PEER_NICK_KEY = 'sonetto_music_nickname_v1';
+
+function detectDeviceLabel(): string {
+  if (typeof navigator === 'undefined') return 'Web';
+  const ua = navigator.userAgent || '';
+  let os = 'Web';
+  if (/iPhone/i.test(ua)) os = 'iPhone';
+  else if (/iPad/i.test(ua)) os = 'iPad';
+  else if (/Android/i.test(ua)) os = 'Android';
+  else if (/Windows/i.test(ua)) os = 'Windows';
+  else if (/Macintosh|Mac OS X/i.test(ua)) os = 'macOS';
+  else if (/Linux/i.test(ua)) os = 'Linux';
+
+  let browser = '';
+  if (/Edg\//i.test(ua)) browser = 'Edge';
+  else if (/Chrome|CriOS/i.test(ua)) browser = 'Chrome';
+  else if (/Firefox|FxiOS/i.test(ua)) browser = 'Firefox';
+  else if (/Safari/i.test(ua)) browser = 'Safari';
+
+  return browser ? `${os} · ${browser}` : os;
+}
+
+function getDefaultNickname(peerId: string): string {
+  const suffix = peerId.replace(/^p-/i, '').slice(0, 4).toUpperCase() || '0000';
+  return `听众 ${suffix}`;
+}
+
+function loadSavedNickname(peerId: string): string {
+  try {
+    const saved = (localStorage.getItem(PEER_NICK_KEY) || '').trim().slice(0, 24);
+    if (saved) return saved;
+  } catch {}
+  return getDefaultNickname(peerId);
+}
 
 function toHttps(url?: string): string {
   if (!url) return '';
@@ -159,11 +205,15 @@ export class SonettoMusicEngine {
 
   // Co-listening room state
   private peerId = getOrCreatePeerId();
+  private peerDevice = detectDeviceLabel();
+  private peerName = loadSavedNickname(this.peerId);
   private room: CoListenState = {
     active: false,
     code: '',
     transport: 'cloud',
     listenerCount: 1,
+    members: [],
+    selfName: this.peerName,
     lastSyncedAt: 0,
     statusMessage: '',
   };
@@ -171,6 +221,8 @@ export class SonettoMusicEngine {
   private roomPollTimer: number | null = null;
   private roomChannel: BroadcastChannel | null = null;
   private applyingRemoteRoom = false;
+  private knownMemberNames = new Map<string, string>();
+  private localRoomMembers = new Map<string, CoListenMember>();
 
   private prefs: MusicUserPrefs = {
     playbackMode: 'repeat',
@@ -203,6 +255,9 @@ export class SonettoMusicEngine {
     this.bindGlobalShortcuts();
     this.bindThemeSyncListeners();
     this.startStatsTicker();
+    window.addEventListener('pagehide', () => {
+      if (this.room.active) this.leaveRoom(true);
+    });
 
     // Auto-load initial playlist
     const allPl = this.getAllPlaylists();
@@ -316,7 +371,7 @@ export class SonettoMusicEngine {
       palette: this.palette,
       prefs: { ...this.prefs },
       isFullscreenOpen: this.isFullscreenOpen,
-      room: { ...this.room },
+      room: { ...this.room, members: this.room.members.map((m) => ({ ...m })) },
     };
   }
 
@@ -1090,6 +1145,114 @@ export class SonettoMusicEngine {
      Uses Cloudflare KV `/api/music/room` in production, and seamlessly falls
      back to BroadcastChannel + localStorage for local multi-tab testing!
      ========================================================================== */
+  private buildSelfMember(role: 'host' | 'guest', joinedAt = Date.now()): CoListenMember {
+    const now = Date.now();
+    return {
+      peerId: this.peerId,
+      name: this.peerName,
+      role,
+      device: this.peerDevice,
+      joinedAt,
+      lastSeen: now,
+      isSelf: true,
+    };
+  }
+
+  private normalizeMembersList(raw: unknown): CoListenMember[] {
+    let arr: any[] = [];
+    if (Array.isArray(raw)) {
+      arr = raw;
+    } else if (raw && typeof raw === 'object') {
+      arr = Object.values(raw as Record<string, unknown>);
+    }
+    const list: CoListenMember[] = arr
+      .filter((it) => it && typeof it === 'object' && typeof it.peerId === 'string')
+      .map((it) => ({
+        peerId: String(it.peerId),
+        name: String(it.name || getDefaultNickname(String(it.peerId))).slice(0, 24),
+        role: (it.role === 'host' ? 'host' : 'guest') as 'host' | 'guest',
+        device: String(it.device || 'Web').slice(0, 32),
+        joinedAt: Number(it.joinedAt) || Date.now(),
+        lastSeen: Number(it.lastSeen) || Date.now(),
+        isSelf: String(it.peerId) === this.peerId,
+      }));
+    return list.sort((a, b) => {
+      if (a.role !== b.role) return a.role === 'host' ? -1 : 1;
+      return a.joinedAt - b.joinedAt;
+    });
+  }
+
+  private updateRoomMembers(nextList: CoListenMember[], notifyDiff = true): void {
+    if (notifyDiff && this.knownMemberNames.size > 0) {
+      const nextIds = new Set(nextList.map((m) => m.peerId));
+      for (const m of nextList) {
+        if (m.peerId !== this.peerId && !this.knownMemberNames.has(m.peerId)) {
+          this.showToast(`「${m.name}」加入了房间`);
+        }
+      }
+      for (const [oldId, oldName] of this.knownMemberNames.entries()) {
+        if (oldId !== this.peerId && !nextIds.has(oldId)) {
+          this.showToast(`「${oldName}」离开了房间`);
+        }
+      }
+    }
+    this.knownMemberNames.clear();
+    for (const m of nextList) {
+      this.knownMemberNames.set(m.peerId, m.name);
+    }
+    this.room.members = nextList;
+    this.room.listenerCount = Math.max(1, nextList.length);
+  }
+
+  setRoomNickname(rawName: string): void {
+    const cleaned = rawName.replace(/[\r\n\t<>]/g, '').trim().slice(0, 24);
+    const next = cleaned || getDefaultNickname(this.peerId);
+    this.peerName = next;
+    this.room.selfName = next;
+    try {
+      if (cleaned) localStorage.setItem(PEER_NICK_KEY, cleaned);
+      else localStorage.removeItem(PEER_NICK_KEY);
+    } catch {}
+
+    if (this.room.active) {
+      const existing = this.room.members.find((m) => m.peerId === this.peerId);
+      if (existing) {
+        existing.name = next;
+        this.knownMemberNames.set(this.peerId, next);
+      }
+      if (this.room.transport === 'cloud' && this.room.code) {
+        void fetch('/api/music/room', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'rename',
+            code: this.room.code,
+            peerId: this.peerId,
+            peerName: this.peerName,
+            peerDevice: this.peerDevice,
+          }),
+        })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((data: any) => {
+            if (data?.members) {
+              this.updateRoomMembers(this.normalizeMembersList(data.members), false);
+              this.emit();
+            }
+          })
+          .catch(() => {});
+      } else if (this.room.transport === 'local') {
+        const selfLocal = this.localRoomMembers.get(this.peerId);
+        if (selfLocal) {
+          selfLocal.name = next;
+          selfLocal.lastSeen = Date.now();
+        }
+        this.syncLocalRoomMembersFromMap(false);
+        this.publishLocalRoomState('rename');
+      }
+    }
+    this.emit();
+  }
+
   private buildRoomPayload(action: string, code?: string) {
     const t = this.getCurrentTrack();
     const pl = this.getAllPlaylists().find((p) => p.id === this.prefs.activePlaylistId);
@@ -1097,6 +1260,8 @@ export class SonettoMusicEngine {
       action,
       code,
       peerId: this.peerId,
+      peerName: this.peerName,
+      peerDevice: this.peerDevice,
       playlistId: pl?.id || this.prefs.activePlaylistId,
       server: pl?.server || 'netease',
       metingId: pl?.metingId || this.cfg.meting.id,
@@ -1114,7 +1279,10 @@ export class SonettoMusicEngine {
     };
   }
 
-  async createRoom(): Promise<string> {
+  async createRoom(nickname?: string): Promise<string> {
+    if (typeof nickname === 'string' && nickname.trim()) {
+      this.setRoomNickname(nickname);
+    }
     this.leaveRoom(true);
     // Try Cloudflare Worker KV first
     try {
@@ -1125,19 +1293,28 @@ export class SonettoMusicEngine {
         signal: AbortSignal.timeout(5000),
       });
       if (res.ok && (res.headers.get('content-type') || '').includes('application/json')) {
-        const data = (await res.json()) as { ok?: boolean; room?: { code: string; seq: number }; listenerCount?: number };
+        const data = (await res.json()) as {
+          ok?: boolean;
+          room?: { code: string; seq: number; memberProfiles?: Record<string, any> };
+          members?: CoListenMember[];
+          listenerCount?: number;
+        };
         if (data.ok && data.room?.code) {
+          const members = this.normalizeMembersList(data.members || data.room.memberProfiles);
           this.room = {
             active: true,
             code: data.room.code,
             transport: 'cloud',
-            listenerCount: data.listenerCount || 1,
+            listenerCount: Math.max(1, members.length || data.listenerCount || 1),
+            members: members.length > 0 ? members : [this.buildSelfMember('host')],
+            selfName: this.peerName,
             lastSyncedAt: Date.now(),
-            statusMessage: '已创建云端一起听房间，分享链接给好友即可同步',
+            statusMessage: '',
           };
+          this.updateRoomMembers(this.room.members, false);
           this.roomSeq = data.room.seq || 1;
           this.startCloudRoomPolling();
-          this.showToast(`已创建一起听房间：${data.room.code}`);
+          this.showToast(`已创建房间：${data.room.code}`);
           this.emit();
           return data.room.code;
         }
@@ -1149,23 +1326,32 @@ export class SonettoMusicEngine {
     // Local preview fallback (works seamlessly across tabs on 127.0.0.1!)
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     const localCode = Array.from({ length: 6 }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
+    const hostSelf = this.buildSelfMember('host');
+    this.localRoomMembers.clear();
+    this.localRoomMembers.set(this.peerId, hostSelf);
     this.room = {
       active: true,
       code: localCode,
       transport: 'local',
       listenerCount: 1,
+      members: [hostSelf],
+      selfName: this.peerName,
       lastSyncedAt: Date.now(),
-      statusMessage: '本地跨标签同步模式（部署 Cloudflare 后自动升级跨设备云端同步）',
+      statusMessage: '',
     };
+    this.updateRoomMembers([hostSelf], false);
     this.roomSeq = 1;
     this.setupLocalRoomChannel(localCode);
-    this.publishLocalRoomState();
-    this.showToast(`已创建本地同步房间：${localCode}`);
+    this.publishLocalRoomState('create');
+    this.showToast(`已创建房间：${localCode}`);
     this.emit();
     return localCode;
   }
 
-  async joinRoom(rawCodeOrUrl: string): Promise<boolean> {
+  async joinRoom(rawCodeOrUrl: string, nickname?: string): Promise<boolean> {
+    if (typeof nickname === 'string' && nickname.trim()) {
+      this.setRoomNickname(nickname);
+    }
     const trimmed = rawCodeOrUrl.trim();
     const urlMatch = trimmed.match(/[?&]room=([A-Za-z0-9]{4,10})/i);
     const code = (urlMatch?.[1] || trimmed.replace(/[^A-Za-z0-9]/g, '')).toUpperCase();
@@ -1176,27 +1362,45 @@ export class SonettoMusicEngine {
 
     this.leaveRoom(true);
 
-    // 1. Try cloud KV room
+    // 1. Try cloud KV room via POST action='join' (registers joiner name & device immediately)
     try {
-      const res = await fetch(
-        `/api/music/room?code=${encodeURIComponent(code)}&peerId=${encodeURIComponent(this.peerId)}`,
-        { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(5000) }
-      );
+      const res = await fetch('/api/music/room', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({
+          action: 'join',
+          code,
+          peerId: this.peerId,
+          peerName: this.peerName,
+          peerDevice: this.peerDevice,
+        }),
+        signal: AbortSignal.timeout(5000),
+      });
       if (res.ok && (res.headers.get('content-type') || '').includes('application/json')) {
-        const data = (await res.json()) as { ok?: boolean; room?: any; serverNow?: number; listenerCount?: number };
+        const data = (await res.json()) as {
+          ok?: boolean;
+          room?: any;
+          members?: CoListenMember[];
+          serverNow?: number;
+          listenerCount?: number;
+        };
         if (data.ok && data.room) {
+          const members = this.normalizeMembersList(data.members || data.room.memberProfiles);
           this.room = {
             active: true,
             code,
             transport: 'cloud',
-            listenerCount: data.listenerCount || 2,
+            listenerCount: Math.max(1, members.length || data.listenerCount || 2),
+            members: members.length > 0 ? members : [this.buildSelfMember('guest')],
+            selfName: this.peerName,
             lastSyncedAt: Date.now(),
-            statusMessage: '已接入云端一起听房间，实时同步切歌与进度',
+            statusMessage: '',
           };
+          this.updateRoomMembers(this.room.members, false);
           this.roomSeq = 0;
           await this.applyIncomingRoomState(data.room, data.serverNow || Date.now(), true);
           this.startCloudRoomPolling();
-          this.showToast(`已加入一起听房间：${code}`);
+          this.showToast(`已加入房间：${code}`);
           this.emit();
           return true;
         }
@@ -1206,30 +1410,42 @@ export class SonettoMusicEngine {
     }
 
     // 2. Fallback to local BroadcastChannel room
-    let localRaw: string | null = null;
+    let localParsed: any = null;
     try {
-      localRaw = localStorage.getItem(`${LOCAL_ROOM_STORAGE_PREFIX}${code}`);
+      const localRaw = localStorage.getItem(`${LOCAL_ROOM_STORAGE_PREFIX}${code}`);
+      if (localRaw) localParsed = JSON.parse(localRaw);
     } catch {}
+
+    this.localRoomMembers.clear();
+    if (localParsed?.membersList) {
+      for (const m of this.normalizeMembersList(localParsed.membersList)) {
+        if (Date.now() - m.lastSeen < 45_000) {
+          this.localRoomMembers.set(m.peerId, { ...m, isSelf: m.peerId === this.peerId });
+        }
+      }
+    }
+    const hasHost = Array.from(this.localRoomMembers.values()).some((m) => m.role === 'host');
+    this.localRoomMembers.set(this.peerId, this.buildSelfMember(hasHost ? 'guest' : 'host'));
 
     this.room = {
       active: true,
       code,
       transport: 'local',
-      listenerCount: localRaw ? 2 : 1,
+      listenerCount: this.localRoomMembers.size,
+      members: [],
+      selfName: this.peerName,
       lastSyncedAt: Date.now(),
-      statusMessage: localRaw
-        ? '已加入本地跨标签同步房间，切歌与进度实时互通'
-        : '已加入本地同步频道，等待另一标签页同步',
+      statusMessage: '',
     };
+    this.syncLocalRoomMembersFromMap(false);
     this.roomSeq = 0;
     this.setupLocalRoomChannel(code);
-    if (localRaw) {
-      try {
-        const parsed = JSON.parse(localRaw);
-        await this.applyIncomingRoomState(parsed, Date.now(), true);
-      } catch {}
+    if (localParsed) {
+      await this.applyIncomingRoomState(localParsed, Date.now(), true);
     }
-    this.showToast(`已加入同步房间：${code}`);
+    // Announce join to other open tabs immediately
+    this.broadcastLocalPresence('join');
+    this.showToast(`已加入房间：${code}`);
     this.emit();
     return true;
   }
@@ -1240,17 +1456,32 @@ export class SonettoMusicEngine {
       window.clearInterval(this.roomPollTimer);
       this.roomPollTimer = null;
     }
+    if (prev.active && prev.transport === 'local' && prev.code) {
+      this.localRoomMembers.delete(this.peerId);
+      try {
+        this.roomChannel?.postMessage({
+          action: 'leave',
+          code: prev.code,
+          peerId: this.peerId,
+          updatedBy: this.peerId,
+        });
+      } catch {}
+    }
     if (this.roomChannel) {
       try {
         this.roomChannel.close();
       } catch {}
       this.roomChannel = null;
     }
+    this.knownMemberNames.clear();
+    this.localRoomMembers.clear();
     this.room = {
       active: false,
       code: '',
       transport: 'cloud',
       listenerCount: 1,
+      members: [],
+      selfName: this.peerName,
       lastSyncedAt: 0,
       statusMessage: '',
     };
@@ -1258,11 +1489,12 @@ export class SonettoMusicEngine {
       void fetch('/api/music/room', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        keepalive: true,
         body: JSON.stringify({ action: 'leave', code: prev.code, peerId: this.peerId }),
       }).catch(() => {});
     }
     if (!silent && prev.active) {
-      this.showToast('已退出一起听房间');
+      this.showToast('已退出房间');
       this.emit();
     }
   }
@@ -1275,7 +1507,11 @@ export class SonettoMusicEngine {
       try {
         const raw = localStorage.getItem(`${LOCAL_ROOM_STORAGE_PREFIX}${this.room.code}`);
         if (raw) {
-          await this.applyIncomingRoomState(JSON.parse(raw), Date.now(), true);
+          const parsed = JSON.parse(raw);
+          if (parsed?.membersList) {
+            this.mergeLocalMembers(parsed.membersList, false);
+          }
+          await this.applyIncomingRoomState(parsed, Date.now(), true);
         }
       } catch {}
     }
@@ -1292,36 +1528,149 @@ export class SonettoMusicEngine {
   private async pollCloudRoomOnce(forceSync: boolean): Promise<void> {
     if (!this.room.active || this.room.transport !== 'cloud' || !this.room.code) return;
     try {
-      const res = await fetch(
-        `/api/music/room?code=${encodeURIComponent(this.room.code)}&peerId=${encodeURIComponent(this.peerId)}`,
-        { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(4500) }
-      );
+      const qs = new URLSearchParams({
+        code: this.room.code,
+        peerId: this.peerId,
+        name: this.peerName,
+        device: this.peerDevice,
+      });
+      const res = await fetch(`/api/music/room?${qs.toString()}`, {
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(4500),
+      });
       if (!res.ok) return;
-      const data = (await res.json()) as { ok?: boolean; room?: any; serverNow?: number; listenerCount?: number };
+      const data = (await res.json()) as {
+        ok?: boolean;
+        room?: any;
+        members?: CoListenMember[];
+        serverNow?: number;
+        listenerCount?: number;
+      };
       if (!data.ok || !data.room) return;
-      this.room.listenerCount = data.listenerCount || 1;
+      const nextMembers = this.normalizeMembersList(data.members || data.room.memberProfiles);
+      if (nextMembers.length > 0) {
+        this.updateRoomMembers(nextMembers, true);
+      } else {
+        this.room.listenerCount = data.listenerCount || 1;
+      }
       this.room.lastSyncedAt = Date.now();
       await this.applyIncomingRoomState(data.room, data.serverNow || Date.now(), forceSync);
       this.emit();
     } catch {}
   }
 
+  private syncLocalRoomMembersFromMap(notifyDiff: boolean): void {
+    const now = Date.now();
+    for (const [id, m] of this.localRoomMembers.entries()) {
+      if (id !== this.peerId && now - m.lastSeen > 45_000) {
+        this.localRoomMembers.delete(id);
+      }
+    }
+    const list = this.normalizeMembersList(Array.from(this.localRoomMembers.values()));
+    this.updateRoomMembers(list, notifyDiff);
+  }
+
+  private mergeLocalMembers(rawMembers: unknown, notifyDiff: boolean): void {
+    const now = Date.now();
+    for (const m of this.normalizeMembersList(rawMembers)) {
+      if (m.peerId === this.peerId) continue;
+      if (now - m.lastSeen < 45_000) {
+        const existing = this.localRoomMembers.get(m.peerId);
+        this.localRoomMembers.set(m.peerId, {
+          ...m,
+          joinedAt: existing?.joinedAt || m.joinedAt,
+          isSelf: false,
+        });
+      }
+    }
+    this.syncLocalRoomMembersFromMap(notifyDiff);
+  }
+
+  private broadcastLocalPresence(action: 'join' | 'hello' | 'rename'): void {
+    if (!this.room.active || this.room.transport !== 'local' || !this.room.code) return;
+    const selfMember = this.localRoomMembers.get(this.peerId) || this.buildSelfMember('guest');
+    selfMember.lastSeen = Date.now();
+    this.localRoomMembers.set(this.peerId, selfMember);
+    try {
+      this.roomChannel?.postMessage({
+        action,
+        code: this.room.code,
+        updatedBy: this.peerId,
+        member: selfMember,
+        membersList: Array.from(this.localRoomMembers.values()),
+      });
+    } catch {}
+  }
+
   private setupLocalRoomChannel(code: string): void {
     if (typeof BroadcastChannel === 'undefined') return;
     this.roomChannel = new BroadcastChannel(`sonetto_colisten_${code}`);
+    if (this.roomPollTimer !== null) window.clearInterval(this.roomPollTimer);
+    this.roomPollTimer = window.setInterval(() => {
+      if (!this.room.active || this.room.transport !== 'local') return;
+      this.broadcastLocalPresence('hello');
+      this.syncLocalRoomMembersFromMap(true);
+      this.emit();
+    }, 15_000);
     this.roomChannel.onmessage = (ev) => {
       const msg = ev.data;
       if (!msg || msg.updatedBy === this.peerId) return;
-      this.room.listenerCount = 2;
+
+      if (msg.action === 'leave' && msg.peerId) {
+        this.localRoomMembers.delete(String(msg.peerId));
+        this.syncLocalRoomMembersFromMap(true);
+        this.emit();
+        return;
+      }
+
+      if (msg.member && typeof msg.member.peerId === 'string') {
+        const existing = this.localRoomMembers.get(msg.member.peerId);
+        this.localRoomMembers.set(msg.member.peerId, {
+          ...msg.member,
+          joinedAt: existing?.joinedAt || msg.member.joinedAt || Date.now(),
+          lastSeen: Date.now(),
+          isSelf: false,
+        });
+      }
+      if (msg.membersList) {
+        this.mergeLocalMembers(msg.membersList, true);
+      } else {
+        this.syncLocalRoomMembersFromMap(true);
+      }
+
       this.room.lastSyncedAt = Date.now();
+
+      // Reply with our presence & current playback state when a new peer announces join
+      if (msg.action === 'join') {
+        this.broadcastLocalPresence('hello');
+        const selfMember = this.localRoomMembers.get(this.peerId);
+        if (selfMember?.role === 'host') {
+          this.publishLocalRoomState('sync');
+        }
+        this.emit();
+        return;
+      }
+
+      if (msg.action === 'hello' || msg.action === 'rename') {
+        this.emit();
+        return;
+      }
+
       void this.applyIncomingRoomState(msg, Date.now(), false);
     };
   }
 
-  private publishLocalRoomState(): void {
+  private publishLocalRoomState(action = 'sync'): void {
     if (!this.room.active || this.room.transport !== 'local' || !this.room.code) return;
     this.roomSeq += 1;
-    const payload = { ...this.buildRoomPayload('sync', this.room.code), seq: this.roomSeq };
+    const selfMember = this.localRoomMembers.get(this.peerId);
+    if (selfMember) selfMember.lastSeen = Date.now();
+    const payload = {
+      ...this.buildRoomPayload(action, this.room.code),
+      seq: this.roomSeq,
+      member: selfMember,
+      membersList: Array.from(this.localRoomMembers.values()),
+    };
     try {
       localStorage.setItem(`${LOCAL_ROOM_STORAGE_PREFIX}${this.room.code}`, JSON.stringify(payload));
     } catch {}
@@ -1333,7 +1682,7 @@ export class SonettoMusicEngine {
   private broadcastRoomStateIfActive(): void {
     if (!this.room.active || this.applyingRemoteRoom || !this.room.code) return;
     if (this.room.transport === 'local') {
-      this.publishLocalRoomState();
+      this.publishLocalRoomState('sync');
       return;
     }
     void fetch('/api/music/room', {
@@ -1345,7 +1694,12 @@ export class SonettoMusicEngine {
       .then((data: any) => {
         if (data?.room?.seq) {
           this.roomSeq = data.room.seq;
-          this.room.listenerCount = data.listenerCount || this.room.listenerCount;
+          const nextMembers = this.normalizeMembersList(data.members || data.room.memberProfiles);
+          if (nextMembers.length > 0) {
+            this.updateRoomMembers(nextMembers, true);
+          } else {
+            this.room.listenerCount = data.listenerCount || this.room.listenerCount;
+          }
           this.room.lastSyncedAt = Date.now();
           this.emit();
         }

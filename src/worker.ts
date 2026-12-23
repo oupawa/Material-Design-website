@@ -3065,6 +3065,15 @@ async function handleMusicLyricRoute(request: Request, env: Env, url: URL): Prom
   return jsonResponse(payload, 200, payload.ok ? 'public, max-age=3600, s-maxage=86400' : 'no-store');
 }
 
+interface CoListenMemberProfile {
+  peerId: string;
+  name: string;
+  role: 'host' | 'guest';
+  device: string;
+  joinedAt: number;
+  lastSeen: number;
+}
+
 interface CoListenRoomState {
   code: string;
   playlistId: string;
@@ -3082,7 +3091,9 @@ interface CoListenRoomState {
   updatedAt: number;
   updatedBy: string;
   seq: number;
+  hostPeerId?: string;
   members: Record<string, number>;
+  memberProfiles?: Record<string, CoListenMemberProfile>;
 }
 
 function generateRoomCode(): string {
@@ -3096,12 +3107,109 @@ function isValidRoomCode(code: string): boolean {
   return /^[A-Z0-9]{4,10}$/.test(code);
 }
 
-function pruneActiveMembers(members: Record<string, number>, now: number): Record<string, number> {
-  const out: Record<string, number> = {};
-  for (const [peerId, seenAt] of Object.entries(members)) {
-    if (now - seenAt < 45_000) out[peerId] = seenAt;
+function sanitizePeerName(raw: unknown, peerId: string): string {
+  const cleaned = typeof raw === 'string' ? raw.replace(/[\r\n\t<>]/g, '').trim().slice(0, 24) : '';
+  if (cleaned) return cleaned;
+  const suffix = peerId.replace(/^p-/i, '').slice(0, 4).toUpperCase() || '0000';
+  return `听众 ${suffix}`;
+}
+
+function sanitizePeerDevice(raw: unknown): string {
+  const cleaned = typeof raw === 'string' ? raw.replace(/[\r\n\t<>]/g, '').trim().slice(0, 32) : '';
+  return cleaned || 'Web';
+}
+
+function syncRoomMembers(
+  room: CoListenRoomState,
+  now: number,
+  peer?: { peerId: string; name?: unknown; device?: unknown; isHost?: boolean; forceWrite?: boolean }
+): { changed: boolean; memberList: CoListenMemberProfile[] } {
+  const activeTimestamps: Record<string, number> = {};
+  const existingProfiles = room.memberProfiles || {};
+  const nextProfiles: Record<string, CoListenMemberProfile> = {};
+  let changed = false;
+
+  for (const [id, seenAt] of Object.entries(room.members || {})) {
+    if (now - seenAt < 45_000) {
+      activeTimestamps[id] = seenAt;
+      const old = existingProfiles[id];
+      nextProfiles[id] = {
+        peerId: id,
+        name: sanitizePeerName(old?.name, id),
+        role: old?.role === 'host' ? 'host' : 'guest',
+        device: sanitizePeerDevice(old?.device),
+        joinedAt: typeof old?.joinedAt === 'number' && old.joinedAt > 0 ? old.joinedAt : seenAt,
+        lastSeen: seenAt,
+      };
+    } else {
+      changed = true;
+    }
   }
-  return out;
+
+  let hostId = room.hostPeerId && activeTimestamps[room.hostPeerId] ? room.hostPeerId : '';
+  if (!hostId && peer?.isHost && peer.peerId) {
+    hostId = peer.peerId;
+  }
+
+  if (peer?.peerId) {
+    const id = peer.peerId;
+    const prevSeen = activeTimestamps[id];
+    const isExisting = typeof prevSeen === 'number';
+    if (isExisting || Object.keys(activeTimestamps).length < 8) {
+      const prevProfile = nextProfiles[id];
+      const incomingName = typeof peer.name === 'string' ? peer.name.replace(/[\r\n\t<>]/g, '').trim().slice(0, 24) : '';
+      const incomingDevice = typeof peer.device === 'string' ? peer.device.replace(/[\r\n\t<>]/g, '').trim().slice(0, 32) : '';
+      const nextName = incomingName || prevProfile?.name || sanitizePeerName('', id);
+      const nextDevice = incomingDevice || prevProfile?.device || 'Web';
+      const joinedAt = prevProfile?.joinedAt || now;
+      const shouldRefreshSeen = !isExisting || peer.forceWrite || now - prevSeen >= 15_000;
+
+      if (
+        !isExisting ||
+        peer.forceWrite ||
+        nextName !== prevProfile?.name ||
+        nextDevice !== prevProfile?.device ||
+        shouldRefreshSeen
+      ) {
+        changed = true;
+      }
+
+      const effectiveSeen = shouldRefreshSeen ? now : prevSeen;
+      activeTimestamps[id] = effectiveSeen;
+      nextProfiles[id] = {
+        peerId: id,
+        name: nextName,
+        role: id === hostId ? 'host' : 'guest',
+        device: nextDevice,
+        joinedAt,
+        lastSeen: effectiveSeen,
+      };
+    }
+  }
+
+  if (!hostId) {
+    const earliest = Object.values(nextProfiles).sort((a, b) => a.joinedAt - b.joinedAt)[0];
+    hostId = earliest?.peerId || '';
+  }
+
+  for (const profile of Object.values(nextProfiles)) {
+    const nextRole: 'host' | 'guest' = profile.peerId === hostId ? 'host' : 'guest';
+    if (profile.role !== nextRole) {
+      profile.role = nextRole;
+      changed = true;
+    }
+  }
+
+  room.hostPeerId = hostId;
+  room.members = activeTimestamps;
+  room.memberProfiles = nextProfiles;
+
+  const memberList = Object.values(nextProfiles).sort((a, b) => {
+    if (a.role !== b.role) return a.role === 'host' ? -1 : 1;
+    return a.joinedAt - b.joinedAt;
+  });
+
+  return { changed, memberList };
 }
 
 async function handleMusicRoomRoute(request: Request, env: Env, url: URL): Promise<Response> {
@@ -3113,6 +3221,8 @@ async function handleMusicRoomRoute(request: Request, env: Env, url: URL): Promi
   if (request.method === 'GET' || request.method === 'HEAD') {
     const code = (url.searchParams.get('code') || '').trim().toUpperCase();
     const peerId = (url.searchParams.get('peerId') || '').trim().slice(0, 40);
+    const peerName = (url.searchParams.get('name') || '').trim().slice(0, 24);
+    const peerDevice = (url.searchParams.get('device') || '').trim().slice(0, 32);
     if (!isValidRoomCode(code)) {
       return jsonResponse({ ok: false, error: '房间号格式无效' }, 400, 'no-store');
     }
@@ -3123,9 +3233,12 @@ async function handleMusicRoomRoute(request: Request, env: Env, url: URL): Promi
     try {
       const room = JSON.parse(raw) as CoListenRoomState;
       const now = Date.now();
-      room.members = pruneActiveMembers(room.members || {}, now);
-      if (peerId && !room.members[peerId] && Object.keys(room.members).length < 4) {
-        room.members[peerId] = now;
+      const { changed, memberList } = syncRoomMembers(
+        room,
+        now,
+        peerId ? { peerId, name: peerName, device: peerDevice } : undefined
+      );
+      if (changed) {
         await kv.put(`${COLISTEN_KEY_PREFIX}${code}`, JSON.stringify(room), { expirationTtl: COLISTEN_ROOM_TTL_SEC });
       }
       return jsonResponse(
@@ -3133,7 +3246,8 @@ async function handleMusicRoomRoute(request: Request, env: Env, url: URL): Promi
           ok: true,
           persisted: true,
           serverNow: now,
-          listenerCount: Math.max(1, Object.keys(room.members).length),
+          listenerCount: Math.max(1, memberList.length),
+          members: memberList,
           room,
         },
         200,
@@ -3158,14 +3272,14 @@ async function handleMusicRoomRoute(request: Request, env: Env, url: URL): Promi
 
     const action = typeof body.action === 'string' ? body.action.trim() : 'sync';
     const peerId = (typeof body.peerId === 'string' ? body.peerId.trim() : '').slice(0, 40) || 'peer';
+    const peerName = body.peerName;
+    const peerDevice = body.peerDevice;
     const now = Date.now();
 
     const extractState = (src: Record<string, unknown>, prev?: CoListenRoomState): CoListenRoomState => {
       const str = (k: string, fb = '') => (typeof src[k] === 'string' ? (src[k] as string).trim() : fb);
       const pos = Number(src.positionSec);
-      const members = pruneActiveMembers(prev?.members || {}, now);
-      members[peerId] = now;
-      return {
+      const base: CoListenRoomState = {
         code: prev?.code || generateRoomCode(),
         playlistId: str('playlistId', prev?.playlistId || 'sonetto-default').slice(0, 64),
         server: str('server', prev?.server || 'netease').slice(0, 24),
@@ -3182,14 +3296,23 @@ async function handleMusicRoomRoute(request: Request, env: Env, url: URL): Promi
         updatedAt: now,
         updatedBy: peerId,
         seq: (prev?.seq || 0) + 1,
-        members,
+        hostPeerId: prev?.hostPeerId || peerId,
+        members: { ...(prev?.members || {}) },
+        memberProfiles: { ...(prev?.memberProfiles || {}) },
       };
+      syncRoomMembers(base, now, { peerId, name: peerName, device: peerDevice, isHost: !prev, forceWrite: true });
+      return base;
     };
 
     if (action === 'create') {
       const room = extractState(body);
+      const { memberList } = syncRoomMembers(room, now);
       await kv.put(`${COLISTEN_KEY_PREFIX}${room.code}`, JSON.stringify(room), { expirationTtl: COLISTEN_ROOM_TTL_SEC });
-      return jsonResponse({ ok: true, persisted: true, serverNow: now, listenerCount: 1, room }, 200, 'no-store');
+      return jsonResponse(
+        { ok: true, persisted: true, serverNow: now, listenerCount: Math.max(1, memberList.length), members: memberList, room },
+        200,
+        'no-store'
+      );
     }
 
     const code = (typeof body.code === 'string' ? body.code.trim().toUpperCase() : '');
@@ -3203,28 +3326,47 @@ async function handleMusicRoomRoute(request: Request, env: Env, url: URL): Promi
     const existing = JSON.parse(existingRaw) as CoListenRoomState;
 
     if (action === 'leave') {
-      const members = pruneActiveMembers(existing.members || {}, now);
-      delete members[peerId];
-      existing.members = members;
+      if (existing.members) delete existing.members[peerId];
+      if (existing.memberProfiles) delete existing.memberProfiles[peerId];
+      const { memberList } = syncRoomMembers(existing, now);
       await kv.put(`${COLISTEN_KEY_PREFIX}${code}`, JSON.stringify(existing), { expirationTtl: COLISTEN_ROOM_TTL_SEC });
-      return jsonResponse({ ok: true, persisted: true, listenerCount: Object.keys(members).length }, 200, 'no-store');
+      return jsonResponse({ ok: true, persisted: true, listenerCount: memberList.length, members: memberList }, 200, 'no-store');
     }
 
-    if (action === 'heartbeat') {
-      existing.members = pruneActiveMembers(existing.members || {}, now);
-      existing.members[peerId] = now;
+    if (action === 'join' || action === 'rename' || action === 'heartbeat') {
+      const { memberList } = syncRoomMembers(existing, now, {
+        peerId,
+        name: peerName,
+        device: peerDevice,
+        forceWrite: true,
+      });
       await kv.put(`${COLISTEN_KEY_PREFIX}${code}`, JSON.stringify(existing), { expirationTtl: COLISTEN_ROOM_TTL_SEC });
       return jsonResponse(
-        { ok: true, persisted: true, serverNow: now, listenerCount: Math.max(1, Object.keys(existing.members).length), room: existing },
+        {
+          ok: true,
+          persisted: true,
+          serverNow: now,
+          listenerCount: Math.max(1, memberList.length),
+          members: memberList,
+          room: existing,
+        },
         200,
         'no-store'
       );
     }
 
     const updated = extractState(body, existing);
+    const { memberList } = syncRoomMembers(updated, now);
     await kv.put(`${COLISTEN_KEY_PREFIX}${code}`, JSON.stringify(updated), { expirationTtl: COLISTEN_ROOM_TTL_SEC });
     return jsonResponse(
-      { ok: true, persisted: true, serverNow: now, listenerCount: Math.max(1, Object.keys(updated.members).length), room: updated },
+      {
+        ok: true,
+        persisted: true,
+        serverNow: now,
+        listenerCount: Math.max(1, memberList.length),
+        members: memberList,
+        room: updated,
+      },
       200,
       'no-store'
     );
