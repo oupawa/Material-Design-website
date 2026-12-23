@@ -165,7 +165,7 @@ import { wallpaperConfig } from '../config';
             <div class="m3e-disclosure-inner">
               <div class="space-y-4 border-t border-outline-variant/40 px-4 pb-4 pt-3.5">
                 <div>
-                  <p class="mb-1.5 text-xs font-semibold text-on-surface-variant">2025 色盘风格 (Variant)</p>
+                  <p class="mb-1.5 text-xs font-semibold text-on-surface-variant">色盘风格</p>
                   <div class="md3-segmented grid w-full grid-cols-4" data-setting-group="variant">
                     <button type="button" data-value="tonalSpot" class="px-1 text-xs">Tonal</button>
                     <button type="button" data-value="fidelity" class="px-1 text-xs">Fidelity</button>
@@ -175,7 +175,7 @@ import { wallpaperConfig } from '../config';
                 </div>
 
                 <div>
-                  <p class="mb-1.5 text-xs font-semibold text-on-surface-variant">对比度等级 (Contrast)</p>
+                  <p class="mb-1.5 text-xs font-semibold text-on-surface-variant">对比度等级</p>
                   <div class="md3-segmented grid w-full grid-cols-3" data-setting-group="contrast">
                     <button type="button" data-value="0">标准 0.0</button>
                     <button type="button" data-value="0.5">中等 0.5</button>
@@ -185,7 +185,7 @@ import { wallpaperConfig } from '../config';
 
                 <div class="border-t border-outline-variant/40 pt-3">
                   <div class="mb-1.5 flex items-center justify-between text-xs text-on-surface-variant">
-                    <span class="font-semibold">Google Sans Flex 圆润轴 (ROND)</span>
+                    <span class="font-semibold">字体圆润度</span>
                     <span id="rond-value-label" class="m3e-tabular font-mono font-bold text-primary">30</span>
                   </div>
                   <M3Slider id="m3-rond-slider" min={0} max={100} value={30} ariaLabel="Google Sans Flex 圆润度" />
@@ -206,21 +206,17 @@ import { wallpaperConfig } from '../config';
             显示模式
           </h3>
           <div class="grid grid-cols-2 gap-2" data-setting-group="wallpaper">
-            <button type="button" data-value="banner" class="wp-option md3-ripple relative overflow-hidden rounded-2xl border border-outline-variant/75 px-3 py-2.5 text-left transition-all">
+            <button type="button" data-value="banner" class="wp-option md3-ripple relative overflow-hidden rounded-2xl border border-outline-variant/75 px-3 py-3 text-left transition-all">
               <span class="block text-xs font-bold" data-i18n="settings.wpBanner">横幅壁纸</span>
-              <span class="text-[10px] opacity-75">顶部视觉卡</span>
             </button>
-            <button type="button" data-value="fullscreen" class="wp-option md3-ripple relative overflow-hidden rounded-2xl border border-outline-variant/75 px-3 py-2.5 text-left transition-all">
+            <button type="button" data-value="fullscreen" class="wp-option md3-ripple relative overflow-hidden rounded-2xl border border-outline-variant/75 px-3 py-3 text-left transition-all">
               <span class="block text-xs font-bold" data-i18n="settings.wpFullscreen">全屏壁纸</span>
-              <span class="text-[10px] opacity-75">沉浸背景画布</span>
             </button>
-            <button type="button" data-value="translucent" class="wp-option md3-ripple relative overflow-hidden rounded-2xl border border-outline-variant/75 px-3 py-2.5 text-left transition-all">
+            <button type="button" data-value="translucent" class="wp-option md3-ripple relative overflow-hidden rounded-2xl border border-outline-variant/75 px-3 py-3 text-left transition-all">
               <span class="block text-xs font-bold" data-i18n="settings.wpTranslucent">毛玻璃壁纸</span>
-              <span class="text-[10px] opacity-75">雾面半透卡片</span>
             </button>
-            <button type="button" data-value="solid" class="wp-option md3-ripple relative overflow-hidden rounded-2xl border border-outline-variant/75 px-3 py-2.5 text-left transition-all">
+            <button type="button" data-value="solid" class="wp-option md3-ripple relative overflow-hidden rounded-2xl border border-outline-variant/75 px-3 py-3 text-left transition-all">
               <span class="block text-xs font-bold" data-i18n="settings.wpSolid">纯粹 M3 表面</span>
-              <span class="text-[10px] opacity-75">无图纯净色调</span>
             </button>
           </div>
         </section>
@@ -328,15 +324,14 @@ import { wallpaperConfig } from '../config';
               <div class="space-y-3 border-t border-outline-variant/40 px-4 pb-4 pt-3.5">
                 <!-- External Random API + API Manager Toggle -->
                 <div class="flex items-center gap-1.5">
-                  <button
-                    id="use-random-bg-btn"
-                    type="button"
-                    class="random-bg-btn md3-ripple flex h-9 min-w-0 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-2xl border border-outline-variant/80 bg-surface-container-lowest px-2.5 text-xs font-bold text-on-surface-variant"
-                    title="外部随机图 API 默认不启用，点击可临时开启"
-                  >
-                    <Icon name="auto_awesome" size={14} class="shrink-0 text-primary" />
-                    <span id="random-bg-btn-label" class="truncate">外部随机 API（默认关闭）</span>
-                  </button>
+                <button
+                  id="use-random-bg-btn"
+                  type="button"
+                  class="random-bg-btn md3-ripple flex h-9 min-w-0 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-2xl border border-outline-variant/80 bg-surface-container-lowest px-2.5 text-xs font-bold text-on-surface-variant"
+                >
+                  <Icon name="auto_awesome" size={14} class="shrink-0 text-primary" />
+                  <span id="random-bg-btn-label" class="truncate">外部随机 API</span>
+                </button>
                   <button
                     id="toggle-api-mgr-btn"
                     type="button"
@@ -1433,13 +1428,13 @@ import { wallpaperConfig } from '../config';
       if (bgSourceSummary) {
         if (isRandom) {
           const activeSource = api.getActiveRandomWallpaperApi?.(prefs.wallpaperRandomSource);
-          bgSourceSummary.textContent = `外部 API 已启用 · ${activeSource?.name || '随机壁纸'}`;
+          bgSourceSummary.textContent = `外部 API · ${activeSource?.name || '随机壁纸'}`;
         } else if (currentBg === '__custom__') {
-          bgSourceSummary.textContent = '正在使用本地上传图片';
+          bgSourceSummary.textContent = '本地上传图片';
         } else if (!isR1999 && !matchedPreset && !isLocked && currentBg) {
-          bgSourceSummary.textContent = '正在使用自定义外链图片';
+          bgSourceSummary.textContent = '自定义外链';
         } else {
-          bgSourceSummary.textContent = '外链 · 本地上传 · 随机图 API（默认关闭）';
+          bgSourceSummary.textContent = '外链 · 上传 · API';
         }
       }
       if (bgUrlInput && document.activeElement !== bgUrlInput) {
@@ -1449,24 +1444,23 @@ import { wallpaperConfig } from '../config';
       if (bgStatusHint) {
         const isMob = api.isMobileViewport?.() ?? window.matchMedia('(max-width: 768px)').matches;
         if (isLocked) {
-          bgStatusHint.textContent = '已锁定当前背景图，刷新页面不会更换';
+          bgStatusHint.textContent = '已锁定当前壁纸';
         } else if (isR1999) {
           const stats = api.getR1999PoolStats?.();
           const orientCount = isMob ? stats?.portraitCount || 0 : stats?.landscapeCount || 0;
-          if (stats?.synced && orientCount > 0) {
-            bgStatusHint.textContent = `当前：Reverse 1999 全量图库（${isMob ? '竖屏' : '横屏'} ${orientCount} 张 · 共 ${stats.total} 张不重复轮播）`;
-          } else {
-            bgStatusHint.textContent = `当前：Reverse 1999 官方壁纸（${isMob ? '移动端竖屏' : 'PC 横屏'} · 正在同步全量图库）`;
-          }
+          bgStatusHint.textContent =
+            stats?.synced && orientCount > 0
+              ? `Reverse 1999 · ${isMob ? '竖屏' : '横屏'} ${orientCount} 张`
+              : `Reverse 1999 · ${isMob ? '竖屏' : '横屏'}`;
         } else if (isRandom) {
           const activeSource = api.getActiveRandomWallpaperApi?.(prefs.wallpaperRandomSource);
-          bgStatusHint.textContent = `当前：外部 API · ${activeSource?.name || '随机壁纸'}（${isMob ? '移动端' : 'PC 端'}）`;
+          bgStatusHint.textContent = `外部 API · ${activeSource?.name || '随机壁纸'}`;
         } else if (currentBg === '__custom__') {
-          bgStatusHint.textContent = '当前：本地自定义背景图';
+          bgStatusHint.textContent = '本地图片';
         } else if (!matchedPreset && currentBg) {
-          bgStatusHint.textContent = '当前：自定义外链背景图';
+          bgStatusHint.textContent = '自定义外链';
         } else {
-          bgStatusHint.textContent = '在全屏/毛玻璃/横幅模式下生效';
+          bgStatusHint.textContent = '预设壁纸';
         }
       }
 

@@ -31,7 +31,7 @@ const { title, description, category, date } = Astro.props;
     <div class="mb-4 flex items-center justify-between">
       <div class="flex items-center gap-2">
         <Icon name="share" size={20} class="text-primary" />
-        <h3 class="text-base font-bold">Material You 分享海报</h3>
+        <h3 class="text-base font-bold">分享海报</h3>
       </div>
       <button id="close-poster-btn" type="button" class="md3-icon-btn" aria-label="关闭">
         <Icon name="close" size={20} />
@@ -142,7 +142,7 @@ const { title, description, category, date } = Astro.props;
       ctx.fillText(backdrop.dataset.posterSite || 'Sonetto_Library', 92, 128);
       ctx.font = '600 20px "Google Sans Flex", "Noto Sans SC", sans-serif';
       ctx.globalAlpha = 0.85;
-      ctx.fillText('Material 3 Expressive · 2025 Color Spec', 92, 164);
+      ctx.fillText('Tranquil Repose', 92, 164);
       ctx.globalAlpha = 1;
 
       // Category Pill

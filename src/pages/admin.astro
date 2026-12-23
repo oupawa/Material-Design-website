@@ -27,7 +27,6 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
           <Icon name="lock" size={26} class="absolute text-on-primary-container" />
         </div>
         <h1 class="text-2xl font-extrabold tracking-tight text-on-surface">Sonetto_Library 创作后台</h1>
-        <p class="mt-1 text-xs text-on-surface-variant">发布文章与动态，快速管理图片展览室、追番、开源项目与社交友链</p>
       </div>
 
       <!-- Missing Secrets Notice (shown if Cloudflare Secrets not yet configured) -->
@@ -52,7 +51,7 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
             type="password"
             autocomplete="current-password"
             required
-            placeholder="输入在 Cloudflare 设置的 ADMIN_PASSWORD"
+            placeholder="输入管理密码"
             class="admin-input w-full"
           />
         </div>
@@ -168,7 +167,7 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
           <div>
             <div class="mb-1.5 flex items-center justify-between">
               <label for="moment-body" class="text-xs font-bold text-on-surface-variant">
-                动态内容（支持 Markdown）
+                动态内容
               </label>
               <span id="moment-char-count" class="m3e-tabular font-mono text-[11px] text-on-surface-variant">0 字</span>
             </div>
@@ -213,7 +212,7 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
           <!-- Moment Image Uploader -->
           <div class="rounded-2xl border border-outline-variant/60 bg-surface-container p-3.5">
             <div class="flex flex-wrap items-center justify-between gap-2">
-              <span class="text-xs font-bold text-on-surface-variant">动态配图（可选，单张 ≤ 5MB）</span>
+              <span class="text-xs font-bold text-on-surface-variant">动态配图</span>
               <label class="md3-btn md3-btn-tonal md3-ripple cursor-pointer px-3 py-1.5 text-xs">
                 <Icon name="upload" size={15} />
                 <span>上传配图</span>
@@ -269,7 +268,7 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
             </div>
             <div>
               <label for="post-slug" class="mb-1 block text-xs font-bold text-on-surface-variant">
-                自定义链接名 Slug（可选）
+                自定义链接 Slug
               </label>
               <input
                 id="post-slug"
@@ -293,7 +292,7 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
 
           <div>
             <label for="post-description" class="mb-1 block text-xs font-bold text-on-surface-variant">
-              简介 / 摘要（留空将自动从正文提取）
+              摘要
             </label>
             <input id="post-description" type="text" placeholder="一句话概括文章内容..." class="admin-input w-full" />
           </div>
@@ -380,7 +379,7 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
             </label>
             <label class="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-on-surface">
               <input id="post-draft" type="checkbox" class="h-4 w-4 accent-primary" />
-              <span>保存为草稿（不公开显示）</span>
+              <span>保存为草稿</span>
             </label>
             <label class="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-on-surface">
               <input id="post-encrypted" type="checkbox" class="h-4 w-4 accent-primary" />
@@ -452,7 +451,7 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
               <div class="flex-1 space-y-3">
                 <div>
                   <label for="gallery-src" class="mb-1 block text-xs font-bold text-on-surface-variant">
-                    图片地址 *（支持本地上传或外链）
+                    图片地址 *
                   </label>
                   <div class="flex gap-2">
                     <input
@@ -517,9 +516,9 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
               <div>
                 <label for="gallery-aspect" class="mb-1 block text-xs font-bold text-on-surface-variant">画面比例</label>
                 <select id="gallery-aspect" class="admin-input w-full">
-                  <option value="landscape">横图 (Landscape)</option>
-                  <option value="portrait">竖图 (Portrait)</option>
-                  <option value="square">方形 (Square)</option>
+                  <option value="landscape">横图</option>
+                  <option value="portrait">竖图</option>
+                  <option value="square">方形</option>
                 </select>
               </div>
               <div>
@@ -598,7 +597,7 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
                   <div class="relative" id="anime-bgm-combobox">
                     <div class="mb-1 flex items-center justify-between gap-2">
                       <label for="anime-title" class="text-xs font-bold text-on-surface-variant">
-                        作品名称 *（输入关键词自动检索 Bangumi）
+                        作品名称 *
                       </label>
                       <label class="inline-flex cursor-pointer items-center gap-1 text-[10px] font-semibold text-on-surface-variant">
                         <input id="anime-bgm-include-live" type="checkbox" class="h-3 w-3 accent-primary" />
@@ -1053,10 +1052,10 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
               <div>
                 <label for="playlist-type" class="mb-1 block text-xs font-bold text-on-surface-variant">类型</label>
                 <select id="playlist-type" class="admin-input w-full">
-                  <option value="playlist">歌单 (Playlist)</option>
-                  <option value="album">专辑 (Album)</option>
-                  <option value="artist">歌手热门 (Artist)</option>
-                  <option value="song">单曲 (Song)</option>
+                  <option value="playlist">歌单</option>
+                  <option value="album">专辑</option>
+                  <option value="artist">歌手热门</option>
+                  <option value="song">单曲</option>
                 </select>
               </div>
               <div>

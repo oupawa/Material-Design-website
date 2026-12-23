@@ -26,7 +26,7 @@ export const rssConfig: {
       siteUrl: 'https://daily.juya.uk/',
       iconUrl: 'https://daily.juya.uk/icon.png?v=8ab67844cce08d64',
       category: 'AI 资讯',
-      description: '每日精选全球 AI 前沿模型发布、论文速览与行业动态，支持站内无干扰阅读全文。',
+      description: '每日精选全球 AI 前沿模型发布、论文速览与行业动态',
       tone: 'tone-primary',
     },
   ],

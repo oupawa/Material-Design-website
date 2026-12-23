@@ -46,21 +46,18 @@ export const navBarConfig: {
         {
           key: 'nav.music',
           label: 'Netease Music(雾',
-          description: '沉浸流光歌词、多歌单、听歌统计与一起听',
           href: '/music',
           icon: 'music_note',
         },
         {
           key: 'nav.gallery',
           label: '图片展览室',
-          description: '摄影作品与视觉灵感收集',
           href: '/gallery',
           icon: 'photo_library',
         },
         {
           key: 'nav.anime',
           label: '追番与观影',
-          description: 'Bangumi / 动画与剧集进度记录',
           href: '/anime',
           icon: 'movie',
         },
@@ -87,21 +84,18 @@ export const navBarConfig: {
         {
           key: 'nav.aboutMe',
           label: '关于我',
-          description: '个人简介、技能栈与时间线',
           href: '/about',
           icon: 'badge',
         },
         {
           key: 'nav.sponsor',
           label: '赞助支持',
-          description: '请我喝一杯手冲咖啡',
           href: '/sponsor',
           icon: 'favorite',
         },
         {
           key: 'nav.rss',
           label: 'RSS 订阅',
-          description: '本站订阅与橘鸦 AI 早报等外部订阅源',
           href: '/rss',
           icon: 'rss',
         },

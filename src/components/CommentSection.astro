@@ -25,14 +25,7 @@ const enabled = siteConfig.features.comments && commentConfig.enabled;
         <span class="flex h-9 w-9 items-center justify-center rounded-2xl bg-secondary-container text-on-secondary-container">
           <Icon name="send" size={18} />
         </span>
-        <div>
-          <h2 class="text-lg font-extrabold text-on-surface" data-i18n="post.comments">评论与交流</h2>
-          <p class="text-xs text-on-surface-variant">
-            {commentConfig.provider === 'giscus'
-              ? '由 Giscus（GitHub Discussions）驱动 · 使用 GitHub 账号登录留言'
-              : `当前评论模式：${commentConfig.provider}`}
-          </p>
-        </div>
+        <h2 class="text-lg font-extrabold text-on-surface" data-i18n="post.comments">评论与交流</h2>
       </div>
     </div>
 
@@ -61,10 +54,7 @@ const enabled = siteConfig.features.comments && commentConfig.enabled;
             placeholder="写下你的想法、建议或交流留言..."
             class="w-full rounded-2xl border border-outline-variant bg-surface-container-lowest p-4 text-sm text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
           />
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <span class="text-xs text-on-surface-variant">
-              在 <code class="rounded bg-surface-container-highest px-1.5 py-0.5 font-mono text-[11px]">src/config/commentConfig.ts</code> 中可一键切换 Giscus / Twikoo / Waline。
-            </span>
+          <div class="flex justify-end">
             <button type="submit" class="md3-btn md3-btn-filled">
               <Icon name="send" size={16} />
               <span>发表评论</span>

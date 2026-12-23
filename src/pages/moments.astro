@@ -29,11 +29,11 @@ const allTags = Array.from(new Set(moments.flatMap((m) => m.data.tags)));
         <div>
           <div class="m3e-label-emphasized inline-flex items-center gap-1.5 rounded-full bg-primary-container px-3 py-1 text-xs text-on-primary-container">
             <Icon name="bolt" size={14} />
-            <span>Moments · 瞬间与说说</span>
+            <span>Moments</span>
           </div>
           <h1 class="m3e-headline-emphasized mt-2.5 text-on-surface sm:mt-3">动态时间线</h1>
           <p class="mt-1 text-xs text-on-surface-variant sm:text-sm">
-            记录日常碎片、设计灵感与旅途随想 · 共 <strong class="text-primary">{moments.length}</strong> 条瞬间
+            共 <strong class="text-primary">{moments.length}</strong> 条
           </p>
         </div>
       </div>
@@ -55,9 +55,6 @@ const allTags = Array.from(new Set(moments.flatMap((m) => m.data.tags)));
           <Icon name="bolt" size={22} />
         </div>
         <h2 class="text-base font-extrabold text-on-surface">暂无动态</h2>
-        <p class="mt-1.5 text-xs text-on-surface-variant">
-          新的日常碎片与随想将会在这里按时间线呈现。
-        </p>
       </section>
     ) : (
       <div class="space-y-4 sm:space-y-5">

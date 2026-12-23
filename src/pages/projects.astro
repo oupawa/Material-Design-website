@@ -28,7 +28,7 @@ const singleProj = isSingle ? items[0] : null;
         <div>
           <div class="m3e-label-emphasized inline-flex items-center gap-1.5 rounded-full bg-primary-container px-3 py-1 text-xs text-on-primary-container">
             <Icon name="code" size={14} />
-            <span>Projects · 开源作品集</span>
+            <span>Projects</span>
           </div>
           <h1 class="m3e-headline-emphasized mt-3 text-on-surface">{projectsConfig.title}</h1>
           <p class="mt-1 text-sm text-on-surface-variant">{projectsConfig.subtitle}</p>
@@ -42,8 +42,7 @@ const singleProj = isSingle ? items[0] : null;
         <span class="m3e-icon-badge tone-secondary mb-3.5 h-14 w-14">
           <Icon name="code" size={26} />
         </span>
-        <h2 class="text-base font-extrabold text-on-surface">暂时还没有开源项目</h2>
-        <p class="mt-1 text-xs text-on-surface-variant">可在创作后台的开源项目面板中随时新增条目。</p>
+        <h2 class="text-base font-extrabold text-on-surface">暂无开源项目</h2>
         <a href="/" class="md3-btn md3-btn-tonal mt-5 h-10 px-5 text-xs">
           <Icon name="home" size={16} />
           <span>返回首页</span>
@@ -111,9 +110,9 @@ const singleProj = isSingle ? items[0] : null;
           </div>
         </article>
 
-        <aside class="min-w-0 lg:col-span-5" aria-label="项目详情与入口">
+        <aside class="min-w-0 lg:col-span-5" aria-label="项目信息">
           <div class="m3e-section-eyebrow">
-            <span>项目信息与快捷入口</span>
+            <span>项目信息</span>
           </div>
           <div class="m3e-seg-group">
             {singleProj.stats && (
@@ -154,7 +153,6 @@ const singleProj = isSingle ? items[0] : null;
                 </span>
                 <div class="min-w-0 flex-1">
                   <div class="text-sm font-bold text-on-surface">GitHub 开源仓库</div>
-                  <div class="truncate text-xs text-on-surface-variant">浏览源码实现、版本提交与文档</div>
                 </div>
                 <Icon name="open_in_new" size={17} class="text-on-surface-variant" />
               </a>
@@ -169,8 +167,7 @@ const singleProj = isSingle ? items[0] : null;
                   <Icon name="globe" size={19} />
                 </span>
                 <div class="min-w-0 flex-1">
-                  <div class="text-sm font-bold text-on-surface">实时站点预览</div>
-                  <div class="truncate text-xs text-on-surface-variant">体验完整 M3 Expressive 动态取色与交互</div>
+                  <div class="text-sm font-bold text-on-surface">在线预览</div>
                 </div>
                 <Icon name="chevron_right" size={18} class="text-on-surface-variant" />
               </a>

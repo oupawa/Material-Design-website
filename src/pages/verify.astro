@@ -127,11 +127,10 @@ import { siteConfig } from '../config';
         <!-- Headline & Friendly Subtitle -->
         <div class="mt-6">
           <h1 class="m3e-headline-emphasized text-2xl text-on-surface sm:text-[26px]">
-            请先完成安全验证
+            安全验证
           </h1>
           <p id="gate-subtitle" class="mt-2 text-sm leading-relaxed text-on-surface-variant">
-            正在确认您的访问环境以抵御恶意爬虫与自动化请求，验证通过后
-            <span id="gate-ttl-label" class="font-bold text-on-surface">24 小时</span>内可直接畅行全站。
+            请完成验证以继续访问（<span id="gate-ttl-label" class="font-bold text-on-surface">24 小时</span>内有效）。
           </p>
         </div>
 
@@ -141,7 +140,7 @@ import { siteConfig } from '../config';
           <div id="gate-loading" class="flex flex-col items-center justify-center gap-3 py-4 text-center">
             <M3LoadingIndicator size="sm" contained label="正在加载安全验证" />
             <p class="text-xs font-semibold text-on-surface-variant">
-              正在连接 Cloudflare Turnstile 安全网络...
+              正在加载验证...
             </p>
           </div>
 

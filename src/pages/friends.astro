@@ -20,7 +20,7 @@ const copySnippet = JSON.stringify(friendsConfig.applyInfo, null, 2);
       <div class="relative z-10">
         <div class="m3e-label-emphasized inline-flex items-center gap-1.5 rounded-full bg-primary-container px-3 py-1 text-xs text-on-primary-container">
           <Icon name="group" size={14} />
-          <span>Friends · 社交</span>
+          <span>Friends</span>
         </div>
         <h1 class="m3e-headline-emphasized mt-3 text-on-surface">社交</h1>
         <p class="mt-1 text-sm text-on-surface-variant">
@@ -119,10 +119,7 @@ const copySnippet = JSON.stringify(friendsConfig.applyInfo, null, 2);
               <span class="m3e-icon-badge tone-primary h-10 w-10">
                 <Icon name="code" size={18} />
               </span>
-              <div>
-                <span class="block text-sm font-extrabold text-on-surface">本站友链信息</span>
-                <span class="block font-mono text-[11px] text-on-surface-variant">JSON 格式，可直接复制</span>
-              </div>
+              <span class="text-sm font-extrabold text-on-surface">本站友链信息</span>
             </div>
             <button id="copy-friend-info-btn" type="button" data-copy={copySnippet} class="md3-btn md3-btn-tonal h-9 px-3.5 text-xs">
               <Icon name="content_copy" size={15} />

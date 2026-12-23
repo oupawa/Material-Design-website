@@ -58,7 +58,7 @@ import { sponsorConfig } from '../config';
                 <Icon name="favorite" size={26} />
               </span>
               <span class="font-mono text-xs font-extrabold tracking-wider text-on-surface">{m.qrLabel}</span>
-              <span class="mt-1.5 text-[11px] font-medium text-primary">点击前往赞助主页</span>
+              <span class="mt-1.5 text-[11px] font-medium text-primary">前往主页</span>
             </a>
           ) : (
             <div class="flex h-52 w-52 flex-col items-center justify-center rounded-[28px] border-2 border-dashed border-outline bg-surface-container p-5">
@@ -69,7 +69,6 @@ import { sponsorConfig } from '../config';
                 <Icon name="favorite" size={24} />
               </span>
               <span class="font-mono text-xs font-extrabold tracking-wider text-on-surface">{m.qrLabel}</span>
-              <span class="mt-1 text-[11px] text-on-surface-variant">替换为你的收款码图片</span>
             </div>
           )}
 
@@ -195,7 +194,7 @@ import { sponsorConfig } from '../config';
 
       if (badge) {
         const staticCount = Number(section.dataset.staticCount || '0');
-        badge.textContent = `爱发电自动同步 · 共 ${liveList.length + staticCount} 位`;
+        badge.textContent = `共 ${liveList.length + staticCount} 位`;
         badge.classList.remove('hidden');
       }
     } catch {
