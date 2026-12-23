@@ -258,16 +258,33 @@ export function bindStraightVolumeDrag(
   wrapEl: HTMLElement,
   rangeInput: HTMLInputElement | null,
   onVolumeChange: (ratio: number, persist: boolean) => void,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  labelEl?: HTMLElement | null
 ): void {
   let dragging = false;
-  let lastVal = 0.65;
+  let lastVal = Number(rangeInput?.value ?? 65) / 100;
+
+  const paintImmediate = (ratio: number) => {
+    const clamped = Math.max(0, Math.min(1, ratio));
+    wrapEl.style.setProperty('--p', clamped.toFixed(6));
+    const pct = Math.round(clamped * 100);
+    if (rangeInput) {
+      rangeInput.value = String(pct);
+      rangeInput.setAttribute('aria-valuenow', String(pct));
+    }
+    if (labelEl) {
+      labelEl.textContent = `${pct}%`;
+    }
+  };
 
   rangeInput?.addEventListener(
     'input',
     () => {
       if (dragging) return;
-      onVolumeChange(Number(rangeInput.value) / 100, true);
+      const ratio = Math.max(0, Math.min(1, Number(rangeInput.value) / 100));
+      lastVal = ratio;
+      paintImmediate(ratio);
+      onVolumeChange(ratio, true);
     },
     { signal }
   );
@@ -277,6 +294,7 @@ export function bindStraightVolumeDrag(
     if (rect.width <= 4) return;
     const ratio = Math.max(0, Math.min(1, (clientX - rect.left - 2) / (rect.width - 4)));
     lastVal = ratio;
+    paintImmediate(ratio);
     onVolumeChange(ratio, persist);
   };
 
@@ -304,13 +322,35 @@ export function bindStraightVolumeDrag(
     { signal }
   );
 
-  const endDrag = () => {
+  const endDrag = (e: PointerEvent) => {
     if (!dragging) return;
     dragging = false;
     wrapEl.classList.remove('is-dragging');
+    try {
+      if (wrapEl.hasPointerCapture?.(e.pointerId)) {
+        wrapEl.releasePointerCapture(e.pointerId);
+      }
+    } catch {}
+    paintImmediate(lastVal);
     onVolumeChange(lastVal, true);
   };
 
   wrapEl.addEventListener('pointerup', endDrag, { signal });
   wrapEl.addEventListener('pointercancel', endDrag, { signal });
+
+  // Fine-grained mouse wheel volume adjustment while hovering the slider
+  wrapEl.addEventListener(
+    'wheel',
+    (e) => {
+      e.preventDefault();
+      const cur = parseFloat(wrapEl.style.getPropertyValue('--p'));
+      const base = Number.isFinite(cur) ? cur : lastVal;
+      const delta = e.deltaY < 0 ? 0.02 : -0.02;
+      const next = Math.max(0, Math.min(1, base + delta));
+      lastVal = next;
+      paintImmediate(next);
+      onVolumeChange(next, true);
+    },
+    { passive: false, signal }
+  );
 }

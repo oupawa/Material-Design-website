@@ -731,12 +731,24 @@ const initialLabel =
         })
       : null;
 
-    // Straight 3px M3E Volume drags
+    // Straight 3px M3E Volume drags (120Hz stepless pointer-capture + live percentage)
     if (volumeWrap) {
-      bindStraightVolumeDrag(volumeWrap, volumeSlider, (vol, persist) => engine.setVolume(vol, persist));
+      bindStraightVolumeDrag(
+        volumeWrap,
+        volumeSlider,
+        (vol, persist) => engine.setVolume(vol, persist),
+        undefined,
+        volumeLabel
+      );
     }
     if (fsVolumeWrap) {
-      bindStraightVolumeDrag(fsVolumeWrap, fsVolumeSlider, (vol, persist) => engine.setVolume(vol, persist));
+      bindStraightVolumeDrag(
+        fsVolumeWrap,
+        fsVolumeSlider,
+        (vol, persist) => engine.setVolume(vol, persist),
+        undefined,
+        fsVolumeLabel
+      );
     }
 
     // Cover error fallbacks
@@ -1243,12 +1255,12 @@ const initialLabel =
         mb?.querySelector('.vol-off')?.classList.toggle('hidden', !(effectiveVol <= 0.005));
       }
       if (volumeWrap && !volumeWrap.classList.contains('is-dragging')) {
-        volumeWrap.style.setProperty('--p', String(effectiveVol));
+        volumeWrap.style.setProperty('--p', effectiveVol.toFixed(6));
         if (volumeSlider) volumeSlider.value = String(volPct);
         if (volumeLabel) volumeLabel.textContent = `${volPct}%`;
       }
       if (fsVolumeWrap && !fsVolumeWrap.classList.contains('is-dragging')) {
-        fsVolumeWrap.style.setProperty('--p', String(effectiveVol));
+        fsVolumeWrap.style.setProperty('--p', effectiveVol.toFixed(6));
         if (fsVolumeSlider) fsVolumeSlider.value = String(volPct);
         if (fsVolumeLabel) fsVolumeLabel.textContent = `${volPct}%`;
       }

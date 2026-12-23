@@ -762,7 +762,13 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
     wavyCtrl?.setActive(true);
 
     if (volWrap) {
-      bindStraightVolumeDrag(volWrap, volSlider, (vol, persist) => engine!.setVolume(vol, persist), signal);
+      bindStraightVolumeDrag(
+        volWrap,
+        volSlider,
+        (vol, persist) => engine!.setVolume(vol, persist),
+        signal,
+        volLabel
+      );
     }
 
     coverEl?.addEventListener(
@@ -1134,7 +1140,7 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
       muteBtn?.querySelector('.vol-on')?.classList.toggle('hidden', effVol <= 0.005);
       muteBtn?.querySelector('.vol-off')?.classList.toggle('hidden', !(effVol <= 0.005));
       if (volWrap && !volWrap.classList.contains('is-dragging')) {
-        volWrap.style.setProperty('--p', String(effVol));
+        volWrap.style.setProperty('--p', effVol.toFixed(6));
         if (volSlider) volSlider.value = String(volPct);
         if (volLabel) volLabel.textContent = `${volPct}%`;
       }
