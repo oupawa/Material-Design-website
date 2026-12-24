@@ -20,16 +20,21 @@ function getBadgeTone(key?: string, fallbackIdx = 0): string {
       return 'tone-secondary';
     case 'nav.moments':
       return 'tone-tertiary';
+    case 'nav.music':
+      return 'tone-primary';
     case 'nav.gallery':
       return 'tone-mix-pt';
     case 'nav.anime':
       return 'tone-tertiary';
     case 'nav.projects':
-      return 'tone-primary';
+      return 'tone-secondary';
+    case 'nav.rss':
+      return 'tone-mix-st';
     case 'nav.friends':
       return 'tone-mix-st';
     case 'nav.about':
-      return 'tone-secondary';
+    case 'nav.aboutMe':
+      return 'tone-primary';
     case 'nav.sponsor':
       return 'tone-tertiary';
     default:
@@ -71,46 +76,57 @@ function getBadgeTone(key?: string, fallbackIdx = 0): string {
       </a>
     </div>
 
-    <!-- Center: M3 Expressive Navigation Bar Pills (with adjacent gliding indicator) -->
+    <!-- Center: M3 Expressive Navigation Bar Pills (with adjacent gliding indicator & graceful click/hover menus) -->
     <nav class="m3e-nav-group hidden items-center gap-1 lg:flex" aria-label="主导航">
       {navBarConfig.items.map((item) => {
         if (item.children && item.children.length > 0) {
           const childActive = item.children.some((c) => isActive(c.href));
+          const menuId = `nav-menu-${item.key.replace(/[^a-z0-9]+/gi, '-')}`;
           return (
-            <div class="group relative">
+            <div class="nav-dropdown relative" data-open="false" data-pinned="false">
               <button
                 type="button"
                 data-nav-active={childActive ? 'true' : 'false'}
+                aria-haspopup="menu"
+                aria-expanded="false"
+                aria-controls={menuId}
                 class:list={[
-                  'md3-ripple relative flex h-10 items-center gap-1.5 overflow-hidden px-4 text-sm font-bold transition-[border-radius,background-color,color] duration-200 ease-[cubic-bezier(0.2,0,0,1)] active:rounded-[13px]',
+                  'nav-pill nav-dropdown-trigger md3-ripple relative flex h-10 cursor-pointer items-center gap-1.5 overflow-hidden px-4 text-sm font-bold select-none',
                   childActive
-                    ? 'rounded-[20px] bg-secondary-container text-on-secondary-container shadow-xs'
-                    : 'rounded-[20px] text-on-surface-variant hover:text-on-surface',
+                    ? 'is-route-active bg-secondary-container text-on-secondary-container shadow-xs'
+                    : 'text-on-surface-variant hover:text-on-surface',
                 ]}
               >
-                <Icon name={item.icon} size={18} />
-                <span data-i18n={item.key}>{item.label}</span>
-                <Icon name="expand_more" size={16} class="transition-transform duration-300 group-hover:rotate-180" />
+                <Icon name={item.icon} size={18} class="nav-pill-icon relative z-10" />
+                <span class="relative z-10" data-i18n={item.key}>{item.label}</span>
+                <Icon name="expand_more" size={16} class="nav-dropdown-chevron relative z-10" />
               </button>
 
-              <!-- M3 Expressive Elevated Menu (Segmented Tiles + Pastel Circular Icon Badges) -->
-              <div class="pointer-events-none invisible absolute left-0 top-full pt-2 opacity-0 transition-all duration-200 group-hover:pointer-events-auto group-hover:visible group-hover:opacity-100">
-                <div class="w-68 rounded-[24px] bg-surface-container-low p-2 shadow-2xl ring-1 ring-outline-variant/45">
+              <!-- M3 Expressive Elevated Vertical Menu (Decelerated Unfold + Staggered Segmented Tiles) -->
+              <div
+                id={menuId}
+                role="menu"
+                aria-hidden="true"
+                class="nav-dropdown-panel absolute left-0 top-full z-50 pt-2"
+              >
+                <div class="nav-dropdown-surface w-68 rounded-[24px] bg-surface-container-low p-2 shadow-2xl ring-1 ring-outline-variant/45">
                   <div class="m3e-seg-group surface-mid">
                     {item.children.map((sub, subIdx) => {
                       const subActive = isActive(sub.href);
                       return (
                         <a
                           href={sub.href}
+                          role="menuitem"
                           target={sub.external ? '_blank' : undefined}
                           rel={sub.external ? 'noopener noreferrer' : undefined}
                           aria-current={subActive ? 'page' : undefined}
+                          style={`--nav-stagger: ${subIdx};`}
                           class:list={[
-                            'm3e-seg-item md3-ripple flex items-center gap-3 py-2.5 pl-3 pr-4',
+                            'nav-dropdown-item m3e-seg-item md3-ripple flex items-center gap-3 py-2.5 pl-3 pr-4',
                             subActive && 'm3e-nav-pill-active',
                           ]}
                         >
-                          <span class:list={['m3e-icon-badge h-9 w-9', getBadgeTone(sub.key, subIdx)]}>
+                          <span class:list={['nav-dropdown-badge m3e-icon-badge h-9 w-9', getBadgeTone(sub.key, subIdx)]}>
                             <Icon name={sub.icon} size={18} />
                           </span>
                           <span class="min-w-0 flex-1">
@@ -135,14 +151,14 @@ function getBadgeTone(key?: string, fallbackIdx = 0): string {
             href={item.href}
             data-nav-active={active ? 'true' : 'false'}
             class:list={[
-              'md3-ripple relative flex h-10 items-center gap-1.5 overflow-hidden px-4 text-sm font-bold transition-[border-radius,background-color,color] duration-200 ease-[cubic-bezier(0.2,0,0,1)] active:rounded-[13px]',
+              'nav-pill md3-ripple relative flex h-10 items-center gap-1.5 overflow-hidden px-4 text-sm font-bold select-none',
               active
-                ? 'rounded-[20px] bg-secondary-container text-on-secondary-container shadow-xs'
-                : 'rounded-[20px] text-on-surface-variant hover:text-on-surface',
+                ? 'is-route-active bg-secondary-container text-on-secondary-container shadow-xs'
+                : 'text-on-surface-variant hover:text-on-surface',
             ]}
           >
-            <Icon name={item.icon} size={18} />
-            <span data-i18n={item.key}>{item.label}</span>
+            <Icon name={item.icon} size={18} class="nav-pill-icon relative z-10" />
+            <span class="relative z-10" data-i18n={item.key}>{item.label}</span>
           </a>
         );
       })}
@@ -321,6 +337,109 @@ function getBadgeTone(key?: string, fallbackIdx = 0): string {
     }
   }
 
+  /* M3 Expressive Topbar Nav Pills & Graceful Dropdown Menu Choreography */
+  .nav-pill {
+    border-radius: 20px;
+    -webkit-tap-highlight-color: transparent;
+    transition:
+      border-radius 220ms var(--md-sys-motion-shape),
+      background-color 200ms var(--md-sys-motion-emphasized),
+      color 180ms var(--md-sys-motion-emphasized),
+      box-shadow 200ms var(--md-sys-motion-emphasized);
+  }
+  .nav-pill:active {
+    border-radius: 14px;
+    transition-duration: 130ms;
+  }
+  .nav-pill :global(.nav-pill-icon),
+  .nav-pill > span:not(.md3-ripple-wave) {
+    transition: transform 220ms var(--md-sys-motion-emphasized);
+  }
+  .nav-pill:active :global(.nav-pill-icon),
+  .nav-pill:active > span:not(.md3-ripple-wave) {
+    transform: scale(0.96);
+    transition-duration: 110ms;
+  }
+
+  /* Open dropdown trigger: soft tonal squircle morph + smooth chevron rotation */
+  .nav-dropdown[data-open="true"] > .nav-dropdown-trigger {
+    border-radius: 14px;
+    color: var(--md-sys-color-on-secondary-container);
+    background-color: color-mix(in srgb, var(--md-sys-color-secondary-container) 76%, transparent);
+  }
+  .nav-dropdown[data-pinned="true"] > .nav-dropdown-trigger {
+    background-color: var(--md-sys-color-secondary-container);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--md-sys-color-primary) 24%, transparent);
+  }
+  .nav-dropdown[data-open="true"] > .nav-dropdown-trigger.is-route-active {
+    background-color: var(--md-sys-color-secondary-container);
+  }
+  .nav-dropdown-trigger :global(.nav-dropdown-chevron) {
+    transition: transform 280ms var(--md-sys-motion-emphasized);
+  }
+  .nav-dropdown[data-open="true"] > .nav-dropdown-trigger :global(.nav-dropdown-chevron) {
+    transform: rotate(180deg);
+  }
+
+  /* Elevated vertical menu panel: swift tuck on exit (160ms), calm decelerated unfold on enter (300ms) */
+  .nav-dropdown-panel {
+    pointer-events: none;
+    visibility: hidden;
+    transition: visibility 0ms linear 170ms;
+  }
+  .nav-dropdown[data-open="true"] > .nav-dropdown-panel {
+    pointer-events: auto;
+    visibility: visible;
+    transition: visibility 0ms linear 0ms;
+  }
+
+  .nav-dropdown-surface {
+    transform-origin: 24px top;
+    opacity: 0;
+    transform: translate3d(0, -8px, 0) scale(0.96);
+    will-change: opacity, transform;
+    transition:
+      opacity 150ms cubic-bezier(0.3, 0, 0.8, 0.15),
+      transform 165ms cubic-bezier(0.3, 0, 0.8, 0.15);
+  }
+  .nav-dropdown[data-open="true"] > .nav-dropdown-panel > .nav-dropdown-surface {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    transition:
+      opacity 210ms var(--md-sys-motion-emphasized),
+      transform 300ms var(--md-sys-motion-decelerate);
+  }
+
+  /* Delicate staggered settle for dropdown items (zero delay on exit so dismissal stays crisp) */
+  .nav-dropdown-item {
+    opacity: 0;
+    transform: translate3d(0, -5px, 0);
+    transition:
+      opacity 120ms cubic-bezier(0.3, 0, 0.8, 0.15) 0ms,
+      transform 130ms cubic-bezier(0.3, 0, 0.8, 0.15) 0ms,
+      background-color 180ms var(--md-sys-motion-emphasized),
+      color 180ms var(--md-sys-motion-emphasized),
+      border-radius 220ms var(--md-sys-motion-shape);
+  }
+  .nav-dropdown[data-open="true"] .nav-dropdown-item {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+    transition:
+      opacity 220ms var(--md-sys-motion-emphasized) calc(var(--nav-stagger, 0) * 18ms + 20ms),
+      transform 280ms var(--md-sys-motion-decelerate) calc(var(--nav-stagger, 0) * 18ms + 15ms),
+      background-color 180ms var(--md-sys-motion-emphasized),
+      color 180ms var(--md-sys-motion-emphasized),
+      border-radius 220ms var(--md-sys-motion-shape);
+  }
+  .nav-dropdown-badge {
+    transition: transform 220ms var(--md-sys-motion-emphasized);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .nav-dropdown-item:hover .nav-dropdown-badge {
+      transform: scale(1.06);
+    }
+  }
+
   /* Material Design 3 Expressive Left Mobile Drawer Open / Close Choreography
      Exact mirror of DisplaySettingsSheet (right-side drawer) */
   .mobile-drawer-backdrop {
@@ -391,6 +510,14 @@ function getBadgeTone(key?: string, fallbackIdx = 0): string {
   }
 
   @media (prefers-reduced-motion: reduce) {
+    .nav-pill,
+    .nav-pill :global(.nav-pill-icon),
+    .nav-pill > span:not(.md3-ripple-wave),
+    .nav-dropdown-trigger :global(.nav-dropdown-chevron),
+    .nav-dropdown-panel,
+    .nav-dropdown-surface,
+    .nav-dropdown-item,
+    .nav-dropdown-badge,
     .mobile-drawer-backdrop,
     .mobile-drawer-panel,
     .mobile-drawer-badge,
@@ -415,6 +542,163 @@ function getBadgeTone(key?: string, fallbackIdx = 0): string {
     };
     onScroll();
     window.addEventListener('scroll', onScroll, { passive: true, signal });
+
+    // Desktop Topbar Dropdowns: unified hover-intent + click-pin + keyboard accessibility
+    const dropdowns = Array.from(topbar.querySelectorAll<HTMLElement>('.nav-dropdown'));
+    const closeTimers = new Map<HTMLElement, number>();
+
+    const cancelCloseTimer = (dd: HTMLElement) => {
+      const id = closeTimers.get(dd);
+      if (id !== undefined) {
+        window.clearTimeout(id);
+        closeTimers.delete(dd);
+      }
+    };
+
+    const setDropdownState = (dd: HTMLElement, open: boolean, pinned = false) => {
+      cancelCloseTimer(dd);
+      dd.dataset.open = open ? 'true' : 'false';
+      dd.dataset.pinned = open && pinned ? 'true' : 'false';
+      const trigger = dd.querySelector<HTMLButtonElement>(':scope > .nav-dropdown-trigger');
+      const panel = dd.querySelector<HTMLElement>(':scope > .nav-dropdown-panel');
+      trigger?.setAttribute('aria-expanded', open ? 'true' : 'false');
+      panel?.setAttribute('aria-hidden', open ? 'false' : 'true');
+    };
+
+    const closeAllDropdowns = (except?: HTMLElement) => {
+      dropdowns.forEach((dd) => {
+        if (dd !== except && dd.dataset.open === 'true') {
+          setDropdownState(dd, false, false);
+        }
+      });
+    };
+
+    dropdowns.forEach((dd) => {
+      const trigger = dd.querySelector<HTMLButtonElement>(':scope > .nav-dropdown-trigger');
+      const items = () => Array.from(dd.querySelectorAll<HTMLAnchorElement>('.nav-dropdown-item'));
+
+      dd.addEventListener(
+        'pointerenter',
+        (e) => {
+          if (e.pointerType !== 'mouse') return;
+          cancelCloseTimer(dd);
+          // Do not steal focus from another click-pinned menu on casual hover; hand off smoothly if only hover-open
+          const otherPinned = dropdowns.some((other) => other !== dd && other.dataset.pinned === 'true');
+          if (otherPinned) return;
+          closeAllDropdowns(dd);
+          if (dd.dataset.open !== 'true') {
+            setDropdownState(dd, true, false);
+          }
+        },
+        { signal }
+      );
+
+      dd.addEventListener(
+        'pointerleave',
+        (e) => {
+          if (e.pointerType !== 'mouse') return;
+          if (dd.dataset.pinned === 'true') return;
+          cancelCloseTimer(dd);
+          const id = window.setTimeout(() => {
+            closeTimers.delete(dd);
+            if (dd.dataset.pinned !== 'true') {
+              setDropdownState(dd, false, false);
+            }
+          }, 135);
+          closeTimers.set(dd, id);
+        },
+        { signal }
+      );
+
+      trigger?.addEventListener(
+        'click',
+        (e) => {
+          e.stopPropagation();
+          const isOpen = dd.dataset.open === 'true';
+          const isPinned = dd.dataset.pinned === 'true';
+          if (isOpen && isPinned) {
+            setDropdownState(dd, false, false);
+          } else {
+            closeAllDropdowns(dd);
+            setDropdownState(dd, true, true);
+          }
+        },
+        { signal }
+      );
+
+      trigger?.addEventListener(
+        'keydown',
+        (e) => {
+          if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            closeAllDropdowns(dd);
+            setDropdownState(dd, true, true);
+            items()[0]?.focus();
+          } else if (e.key === 'Escape' && dd.dataset.open === 'true') {
+            e.preventDefault();
+            setDropdownState(dd, false, false);
+            trigger.focus();
+          }
+        },
+        { signal }
+      );
+
+      dd.addEventListener(
+        'keydown',
+        (e) => {
+          if (dd.dataset.open !== 'true') return;
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            setDropdownState(dd, false, false);
+            trigger?.focus();
+            return;
+          }
+          if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            const list = items();
+            if (list.length === 0) return;
+            const cur = list.indexOf(document.activeElement as HTMLAnchorElement);
+            e.preventDefault();
+            const nextIdx =
+              e.key === 'ArrowDown'
+                ? (cur + 1 + list.length) % list.length
+                : (cur - 1 + list.length) % list.length;
+            list[nextIdx]?.focus();
+          }
+        },
+        { signal }
+      );
+
+      dd.addEventListener(
+        'focusout',
+        (e) => {
+          if (!dd.contains(e.relatedTarget as Node | null) && dd.dataset.open === 'true') {
+            setDropdownState(dd, false, false);
+          }
+        },
+        { signal }
+      );
+
+      dd.querySelectorAll<HTMLAnchorElement>('.nav-dropdown-item').forEach((link) => {
+        link.addEventListener(
+          'click',
+          () => {
+            setDropdownState(dd, false, false);
+          },
+          { signal }
+        );
+      });
+    });
+
+    document.addEventListener(
+      'pointerdown',
+      (e) => {
+        const target = e.target as Node | null;
+        if (!target || !dropdowns.some((dd) => dd.contains(target))) {
+          closeAllDropdowns();
+        }
+      },
+      { signal }
+    );
 
     const closeBtn = document.getElementById('mobile-menu-close');
     const overlay = document.getElementById('mobile-drawer-overlay');
@@ -480,11 +764,20 @@ function getBadgeTone(key?: string, fallbackIdx = 0): string {
       { signal }
     );
 
-    window.addEventListener('lumina:close-overlays', closeDrawer, { signal });
+    window.addEventListener(
+      'lumina:close-overlays',
+      () => {
+        closeAllDropdowns();
+        closeDrawer();
+      },
+      { signal }
+    );
 
     document.addEventListener(
       'astro:before-swap',
       () => {
+        closeTimers.forEach((id) => window.clearTimeout(id));
+        closeTimers.clear();
         ac.abort();
       },
       { once: true }

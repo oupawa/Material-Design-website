@@ -68,6 +68,12 @@ export const navBarConfig: {
           href: '/projects',
           icon: 'code',
         },
+        {
+          key: 'nav.rss',
+          label: 'RSS 订阅',
+          href: '/rss',
+          icon: 'rss',
+        },
       ],
     },
     {
@@ -92,12 +98,6 @@ export const navBarConfig: {
           label: '赞助支持',
           href: '/sponsor',
           icon: 'favorite',
-        },
-        {
-          key: 'nav.rss',
-          label: 'RSS 订阅',
-          href: '/rss',
-          icon: 'rss',
         },
       ],
     },

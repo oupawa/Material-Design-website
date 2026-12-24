@@ -1359,9 +1359,10 @@ function mountGlidingNavHoverIndicator(nav: HTMLElement): () => void {
   const moveTo = (item: HTMLElement) => {
     const target = item.matches('a, button') ? item : item.querySelector<HTMLElement>(':scope > button, :scope > a');
     if (!target) return;
-    // Skip gliding hover highlight right on top of an already-active route pill
-    if (target.dataset.navActive === 'true') {
+    // Yield cleanly to active route pills and expanded dropdown triggers (which own their tonal container)
+    if (target.dataset.navActive === 'true' || target.getAttribute('aria-expanded') === 'true') {
       indicator!.style.opacity = '0';
+      delete indicator!.dataset.pressed;
       visible = false;
       return;
     }
@@ -1391,7 +1392,12 @@ function mountGlidingNavHoverIndicator(nav: HTMLElement): () => void {
 
   const hide = () => {
     indicator!.style.opacity = '0';
+    delete indicator!.dataset.pressed;
     visible = false;
+  };
+
+  const clearPressed = () => {
+    delete indicator!.dataset.pressed;
   };
 
   const items = Array.from(nav.children).filter(
@@ -1399,22 +1405,52 @@ function mountGlidingNavHoverIndicator(nav: HTMLElement): () => void {
   );
   const listeners: Array<() => void> = [];
   for (const item of items) {
+    const trigger = item.matches('a, button') ? item : item.querySelector<HTMLElement>(':scope > button, :scope > a');
     const onEnter = () => moveTo(item);
+    const onDown = (e: PointerEvent) => {
+      if (e.button !== 0) return;
+      if (trigger && trigger.dataset.navActive !== 'true' && trigger.getAttribute('aria-expanded') !== 'true') {
+        moveTo(item);
+        indicator!.dataset.pressed = 'true';
+      }
+    };
     item.addEventListener('pointerenter', onEnter);
     item.addEventListener('focusin', onEnter);
+    trigger?.addEventListener('pointerdown', onDown);
     listeners.push(() => {
       item.removeEventListener('pointerenter', onEnter);
       item.removeEventListener('focusin', onEnter);
+      trigger?.removeEventListener('pointerdown', onDown);
     });
   }
-  nav.addEventListener('pointerleave', hide);
-  nav.addEventListener('focusout', (e) => {
-    if (!nav.contains(e.relatedTarget as Node | null)) hide();
+
+  const mo = new MutationObserver(() => {
+    const hovered = items.find((el) => el.matches(':hover'));
+    if (hovered) {
+      moveTo(hovered);
+    }
+  });
+  mo.observe(nav, {
+    subtree: true,
+    attributes: true,
+    attributeFilter: ['aria-expanded', 'data-open'],
   });
 
+  const onFocusOut = (e: FocusEvent) => {
+    if (!nav.contains(e.relatedTarget as Node | null)) hide();
+  };
+  nav.addEventListener('pointerleave', hide);
+  nav.addEventListener('focusout', onFocusOut);
+  window.addEventListener('pointerup', clearPressed, { passive: true });
+  window.addEventListener('pointercancel', clearPressed, { passive: true });
+
   return () => {
+    mo.disconnect();
     listeners.forEach((off) => off());
     nav.removeEventListener('pointerleave', hide);
+    nav.removeEventListener('focusout', onFocusOut);
+    window.removeEventListener('pointerup', clearPressed);
+    window.removeEventListener('pointercancel', clearPressed);
   };
 }
 

@@ -934,7 +934,14 @@ h1, h2, h3, .m3e-display {
       transform 240ms var(--md-sys-motion-emphasized),
       width 240ms var(--md-sys-motion-emphasized),
       height 200ms var(--md-sys-motion-emphasized),
+      border-radius 200ms var(--md-sys-motion-shape),
+      background-color 180ms var(--md-sys-motion-emphasized),
       opacity 160ms var(--md-sys-motion-emphasized);
+  }
+  .m3e-nav-group > .m3e-nav-indicator[data-pressed="true"] {
+    border-radius: 14px;
+    background-color: var(--md-sys-color-surface-container-highest);
+    transition-duration: 130ms;
   }
   .m3e-nav-group > .m3e-nav-indicator[data-instant="true"] {
     transition: none !important;
