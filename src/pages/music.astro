@@ -949,7 +949,7 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
 
     const renderQueue = (snap: MusicSnapshot) => {
       if (!queueListEl) return;
-      const sig = `${snap.activePlaylistId}|${snap.currentIdx}|${queueFilter}|${snap.tracksVersion}`;
+      const sig = `${snap.activePlaylistId}|${snap.currentIdx}|${queueFilter}|${snap.tracksVersion}|${snap.isLoadingPlaylist ? 1 : 0}`;
       if (sig === lastQueueSig) return;
       lastQueueSig = sig;
 
@@ -960,6 +960,14 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
 
       if (queueCountEl) {
         queueCountEl.textContent = kw ? `${filtered.length}/${snap.tracks.length}` : String(snap.tracks.length);
+      }
+
+      if (snap.tracks.length === 0) {
+        const emptyText = snap.isLoadingPlaylist
+          ? '正在同步网易云歌单...'
+          : '暂无曲目，请点击「刷新歌单」或导入新歌单';
+        queueListEl.innerHTML = `<div class="m3e-seg-item py-10 text-center text-xs text-on-surface-variant">${emptyText}</div>`;
+        return;
       }
 
       if (filtered.length === 0) {
@@ -1152,6 +1160,11 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
         }
         if (titleEl) titleEl.textContent = t.title;
         if (artistEl) artistEl.textContent = `${t.artist} · ${t.album}`;
+      } else {
+        if (titleEl) titleEl.textContent = snap.isLoadingPlaylist ? '正在同步歌单...' : '暂无曲目';
+        if (artistEl) {
+          artistEl.textContent = snap.isLoadingPlaylist ? 'NetEase Cloud Music' : '请点击刷新或导入歌单';
+        }
       }
       if (statusHintEl) statusHintEl.textContent = snap.statusHint;
 

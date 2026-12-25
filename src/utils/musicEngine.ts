@@ -255,7 +255,8 @@ export class SonettoMusicEngine {
     this.cfg = cfg;
     this.builtInPlaylists = Array.isArray(cfg.playlists) ? cfg.playlists : [];
     this.customPlaylists = this.readCustomPlaylists();
-    this.tracks = Array.isArray(cfg.fallbackTracks) ? [...cfg.fallbackTracks] : [];
+    this.tracks =
+      cfg.mode === 'local' && Array.isArray(cfg.fallbackTracks) ? [...cfg.fallbackTracks] : [];
     this.loadPrefs();
 
     this.audio = new Audio();
@@ -735,11 +736,12 @@ export class SonettoMusicEngine {
   }
 
   private bindThemeSyncListeners(): void {
+    let lastIsDark = document.documentElement.classList.contains('dark');
     window.addEventListener('lumina:prefs-changed', () => {
+      lastIsDark = document.documentElement.classList.contains('dark');
       this.emit();
     });
     if (typeof MutationObserver !== 'undefined') {
-      let lastIsDark = document.documentElement.classList.contains('dark');
       const mo = new MutationObserver(() => {
         const nextIsDark = document.documentElement.classList.contains('dark');
         if (nextIsDark !== lastIsDark) {
@@ -874,13 +876,9 @@ export class SonettoMusicEngine {
       return;
     }
 
-    this.statusHint = '歌单接口暂不可用，已使用备用列表';
+    this.statusHint = '歌单接口暂不可用，请点击刷新重试';
     if (this.tracks.length === 0) {
-      this.tracks = [...(this.cfg.fallbackTracks || [])];
       this.tracksVersion += 1;
-    }
-    if (this.tracks[0]) {
-      void this.refreshCoverPalette(this.tracks[0]);
     }
     this.emit();
   }
@@ -1100,7 +1098,7 @@ export class SonettoMusicEngine {
     }
     const t = this.getCurrentTrack();
     if (!t || !t.src) {
-      this.statusHint = '当前曲目无音频链接';
+      this.statusHint = this.tracks.length === 0 ? '暂无可播放曲目，请刷新或导入歌单' : '当前曲目无音频链接';
       this.emit();
       return;
     }

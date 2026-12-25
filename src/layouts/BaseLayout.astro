@@ -87,8 +87,7 @@ const jsonLd = article
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="canonical" href={canonicalURL} />
     <link rel="alternate" type="application/rss+xml" title={siteConfig.title} href="/rss.xml" />
-    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#faf8ff" />
-    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#121318" />
+    <meta id="site-theme-color" name="theme-color" content="#faf8fe" />
 
     <title>{fullTitle}</title>
     <meta name="description" content={description} />
@@ -163,52 +162,121 @@ const jsonLd = article
 
     <ClientRouter />
 
-    <!-- Anti-FOUC synchronous Material 3 Expressive (2025 Spec) token restorer -->
+    <!-- Anti-FOUC synchronous Material 3 Expressive (2025 Spec) token restorer
+         + ClientRouter swap guard so Dark Mode & Monet tokens never flash during navigation -->
     <script is:inline>
       (function restoreM3ExpressiveBeforePaint() {
-        try {
-          var raw = localStorage.getItem('lumina_m3e_tokens_v3');
-          var prefsRaw = localStorage.getItem('lumina_m3e_prefs_v3');
-          var root = document.documentElement;
-          var prefs = prefsRaw ? JSON.parse(prefsRaw) : null;
-          var mode = prefs && prefs.mode ? prefs.mode : 'system';
-          var isDark = mode === 'dark' || (mode === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
-          root.classList.toggle('dark', isDark);
+        function applyStoredThemeTo(root, doc) {
+          try {
+            var raw = localStorage.getItem('lumina_m3e_tokens_v3');
+            var prefsRaw = localStorage.getItem('lumina_m3e_prefs_v3');
+            var prefs = prefsRaw ? JSON.parse(prefsRaw) : null;
+            var mode = prefs && prefs.mode ? prefs.mode : 'system';
+            var isDark = mode === 'dark' || (mode === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+            root.classList.toggle('dark', isDark);
 
-          if (prefs) {
-            if (prefs.wallpaper) root.dataset.wallpaper = prefs.wallpaper;
-            if (prefs.sidebar) root.dataset.sidebar = prefs.sidebar;
-            if (prefs.font) root.dataset.font = prefs.font === 'rounded' ? 'rounded' : 'sans';
-            if (prefs.postLayout) root.dataset.postLayout = prefs.postLayout;
-            if (prefs.variant) root.dataset.variant = prefs.variant;
-            if (prefs.lang) root.lang = prefs.lang;
-            if (typeof prefs.roundness === 'number') {
-              var effRond = prefs.font === 'rounded' ? Math.max(85, prefs.roundness) : prefs.roundness;
-              root.style.setProperty('--md-font-rond', String(effRond));
-            }
-            if (typeof prefs.wallpaperDim === 'number') {
-              root.style.setProperty('--md-wallpaper-scrim', prefs.wallpaperDim + '%');
-            }
-            if (typeof prefs.wallpaperBlur === 'number') {
-              root.style.setProperty('--md-wallpaper-blur', prefs.wallpaperBlur + 'px');
-            }
-            if (typeof prefs.wallpaperPosX === 'number') {
-              root.style.setProperty('--md-wallpaper-pos-x', prefs.wallpaperPosX + '%');
-            }
-            if (typeof prefs.wallpaperPosY === 'number') {
-              root.style.setProperty('--md-wallpaper-pos-y', prefs.wallpaperPosY + '%');
-            }
-          }
-
-          if (raw) {
-            var cached = JSON.parse(raw);
-            if (cached && cached.tokens && cached.isDark === isDark) {
-              for (var key in cached.tokens) {
-                root.style.setProperty(key, cached.tokens[key]);
+            if (prefs) {
+              if (prefs.wallpaper) root.dataset.wallpaper = prefs.wallpaper;
+              if (prefs.sidebar) root.dataset.sidebar = prefs.sidebar;
+              if (prefs.font) root.dataset.font = prefs.font === 'rounded' ? 'rounded' : 'sans';
+              if (prefs.postLayout) root.dataset.postLayout = prefs.postLayout;
+              if (prefs.variant) root.dataset.variant = prefs.variant;
+              if (prefs.lang) root.lang = prefs.lang;
+              if (typeof prefs.roundness === 'number') {
+                var effRond = prefs.font === 'rounded' ? Math.max(85, prefs.roundness) : prefs.roundness;
+                root.style.setProperty('--md-font-rond', String(effRond));
+              }
+              if (typeof prefs.wallpaperDim === 'number') {
+                root.style.setProperty('--md-wallpaper-scrim', prefs.wallpaperDim + '%');
+              }
+              if (typeof prefs.wallpaperBlur === 'number') {
+                root.style.setProperty('--md-wallpaper-blur', prefs.wallpaperBlur + 'px');
+              }
+              if (typeof prefs.wallpaperPosX === 'number') {
+                root.style.setProperty('--md-wallpaper-pos-x', prefs.wallpaperPosX + '%');
+              }
+              if (typeof prefs.wallpaperPosY === 'number') {
+                root.style.setProperty('--md-wallpaper-pos-y', prefs.wallpaperPosY + '%');
               }
             }
-          }
-        } catch (e) {}
+
+            var surfaceHex = isDark ? '#0d0e12' : '#faf8fe';
+            if (raw) {
+              var cached = JSON.parse(raw);
+              if (cached && cached.tokens && cached.isDark === isDark) {
+                for (var key in cached.tokens) {
+                  root.style.setProperty(key, cached.tokens[key]);
+                }
+                if (cached.tokens['--md-sys-color-surface']) {
+                  surfaceHex = cached.tokens['--md-sys-color-surface'];
+                }
+              }
+            }
+            var meta = (doc || document).getElementById('site-theme-color');
+            if (meta) meta.setAttribute('content', surfaceHex);
+          } catch (e) {}
+        }
+
+        applyStoredThemeTo(document.documentElement, document);
+
+        if (!window.__SONETTO_THEME_SWAP_GUARD__) {
+          window.__SONETTO_THEME_SWAP_GUARD__ = true;
+          document.addEventListener('astro:before-swap', function (ev) {
+            try {
+              var newDoc = ev && ev.newDocument;
+              if (!newDoc || !newDoc.documentElement) return;
+              var curRoot = document.documentElement;
+              var nextRoot = newDoc.documentElement;
+
+              // Preserve live dark mode, layout datasets, and all inline --md-* tokens BEFORE DOM swap
+              nextRoot.classList.toggle('dark', curRoot.classList.contains('dark'));
+              if (curRoot.lang) nextRoot.lang = curRoot.lang;
+
+              var copyAttrs = [
+                'data-wallpaper',
+                'data-sidebar',
+                'data-font',
+                'data-post-layout',
+                'data-variant',
+                'data-color-spec',
+                'data-music-open',
+                'data-music-fullscreen',
+                'data-immersive',
+              ];
+              for (var i = 0; i < copyAttrs.length; i++) {
+                var val = curRoot.getAttribute(copyAttrs[i]);
+                if (val !== null) nextRoot.setAttribute(copyAttrs[i], val);
+              }
+
+              for (var j = 0; j < curRoot.style.length; j++) {
+                var prop = curRoot.style[j];
+                if (prop && prop.indexOf('--md-') === 0) {
+                  nextRoot.style.setProperty(prop, curRoot.style.getPropertyValue(prop));
+                }
+              }
+
+              var activeBg = typeof window.__SONETTO_ACTIVE_BG__ === 'string' ? window.__SONETTO_ACTIVE_BG__ : '';
+              if (activeBg && /^(https?:\/\/|\/|data:image\/)/i.test(activeBg)) {
+                var nextBgImg = newDoc.getElementById('global-wallpaper-img');
+                if (nextBgImg) nextBgImg.setAttribute('src', activeBg);
+                var nextHeroImg = newDoc.getElementById('hero-banner-img');
+                if (nextHeroImg) nextHeroImg.setAttribute('src', activeBg);
+              }
+
+              var curMeta = document.getElementById('site-theme-color');
+              var nextMeta = newDoc.getElementById('site-theme-color');
+              if (curMeta && nextMeta) {
+                nextMeta.setAttribute('content', curMeta.getAttribute('content') || '#faf8fe');
+              }
+            } catch (e) {}
+          });
+
+          document.addEventListener('astro:after-swap', function () {
+            if (!document.documentElement.style.getPropertyValue('--md-sys-color-surface')) {
+              applyStoredThemeTo(document.documentElement, document);
+            }
+          });
+        }
       })();
     </script>
 

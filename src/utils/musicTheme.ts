@@ -162,14 +162,30 @@ export async function extractCoverPalette(coverUrl: string, fallbackKey: string)
   }
 }
 
+const scopedTokensCache = new Map<string, Record<string, string>>();
+const ambientTonesCache = new Map<string, { c1: string; c2: string; c3: string; base: string }>();
+
 export function buildCoverM3Tokens(seedHex: string, isDark: boolean): Record<string, string> {
-  return generateM3TokensFromHex(seedHex, isDark, 'tonalSpot', 0);
+  const key = `${seedHex.toLowerCase()}|${isDark ? 1 : 0}`;
+  const hit = scopedTokensCache.get(key);
+  if (hit) return hit;
+  const tokens = generateM3TokensFromHex(seedHex, isDark, 'tonalSpot', 0);
+  if (scopedTokensCache.size >= 64) {
+    const oldest = scopedTokensCache.keys().next().value;
+    if (oldest) scopedTokensCache.delete(oldest);
+  }
+  scopedTokensCache.set(key, tokens);
+  return tokens;
 }
 
 export function buildAmbientTones(
   palette: CoverPalette,
   isDark: boolean
 ): { c1: string; c2: string; c3: string; base: string } {
+  const key = `${palette.seedHex}|${palette.ambientColors.join(',')}|${isDark ? 1 : 0}`;
+  const hit = ambientTonesCache.get(key);
+  if (hit) return hit;
+
   const tone = isDark ? 24 : 84;
   const baseTone = isDark ? 10 : 94;
   const chromaCap = isDark ? 42 : 34;
@@ -180,12 +196,18 @@ export function buildAmbientTones(
   };
 
   const seedHct = Hct.fromInt(argbFromHex(palette.seedHex));
-  return {
+  const result = {
     c1: adjust(palette.ambientColors[0], isDark ? 4 : -2),
     c2: adjust(palette.ambientColors[1], isDark ? -2 : 2),
     c3: adjust(palette.ambientColors[2], isDark ? 2 : -4),
     base: hexFromArgb(Hct.from(seedHct.hue, isDark ? 16 : 12, baseTone).toInt()),
   };
+  if (ambientTonesCache.size >= 64) {
+    const oldest = ambientTonesCache.keys().next().value;
+    if (oldest) ambientTonesCache.delete(oldest);
+  }
+  ambientTonesCache.set(key, result);
+  return result;
 }
 
 export function applyScopedTokens(el: HTMLElement | null, tokens: Record<string, string> | null): void {

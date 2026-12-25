@@ -1035,6 +1035,14 @@ const initialLabel =
         countBadge.textContent = kw ? `${filtered.length}/${snap.tracks.length}` : `${snap.tracks.length} 首`;
       }
 
+      if (snap.tracks.length === 0) {
+        const emptyText = snap.isLoadingPlaylist
+          ? '正在同步歌单...'
+          : '暂无曲目，请前往 Netease Music(雾 刷新或导入';
+        rowsContainer.innerHTML = `<div class="py-5 text-center text-xs text-on-surface-variant">${emptyText}</div>`;
+        return;
+      }
+
       if (filtered.length === 0) {
         rowsContainer.innerHTML = `<div class="py-5 text-center text-xs text-on-surface-variant">未匹配到相关歌曲</div>`;
         return;
@@ -1088,9 +1096,17 @@ const initialLabel =
 
     const renderFsQueue = (snap: MusicSnapshot) => {
       if (!fsQueueScroller) return;
-      const sig = `${snap.activePlaylistId}|${snap.currentIdx}|${snap.tracksVersion}`;
+      const sig = `${snap.activePlaylistId}|${snap.currentIdx}|${snap.tracksVersion}|${snap.isLoadingPlaylist ? 1 : 0}`;
       if (sig === lastQueueSignature) return;
       lastQueueSignature = sig;
+
+      if (snap.tracks.length === 0) {
+        const emptyText = snap.isLoadingPlaylist
+          ? '正在同步网易云歌单...'
+          : '暂无曲目，请前往 Netease Music(雾 刷新或导入';
+        fsQueueScroller.innerHTML = `<div class="py-12 text-center text-xs text-on-surface-variant">${emptyText}</div>`;
+        return;
+      }
 
       fsQueueScroller.innerHTML = snap.tracks
         .map((t, idx) => {
@@ -1172,6 +1188,14 @@ const initialLabel =
         if (fsTitleEl) fsTitleEl.textContent = t.title;
         if (fsArtistEl) fsArtistEl.textContent = `${t.artist} · ${t.album}`;
         if (pillToggle) pillToggle.title = snap.isPlaying ? `正在播放：${t.title}` : `音乐播放器 · ${t.title}`;
+      } else {
+        const emptyTitle = snap.isLoadingPlaylist ? '网易云歌单加载中...' : '暂无曲目';
+        const emptyArtist = snap.isLoadingPlaylist ? 'NetEase Cloud Music' : '前往 Netease Music(雾 刷新或导入';
+        if (titleEl) titleEl.textContent = emptyTitle;
+        if (artistEl) artistEl.textContent = emptyArtist;
+        if (fsTitleEl) fsTitleEl.textContent = emptyTitle;
+        if (fsArtistEl) fsArtistEl.textContent = emptyArtist;
+        if (pillToggle) pillToggle.title = '音乐播放器';
       }
 
       if (statusHintEl) statusHintEl.textContent = snap.statusHint;
@@ -1268,10 +1292,12 @@ const initialLabel =
         setLyricDisplay(activeLine.primary, secondary, snap.isPlaying);
       } else if (t) {
         setLyricDisplay(`♪ ${t.title}`, t.artist, snap.isPlaying);
+      } else {
+        setLyricDisplay(snap.isLoadingPlaylist ? '正在同步歌单...' : 'Tranquil Repose', '', false);
       }
 
       // Playlist rows & tabs (only rebuild DOM when list/index/filter actually changes)
-      const plSig = `${snap.activePlaylistId}|${snap.currentIdx}|${filterQuery}|${snap.playlists.length}|${snap.tracksVersion}`;
+      const plSig = `${snap.activePlaylistId}|${snap.currentIdx}|${filterQuery}|${snap.playlists.length}|${snap.tracksVersion}|${snap.isLoadingPlaylist ? 1 : 0}`;
       if (plSig !== lastPlaylistSignature) {
         lastPlaylistSignature = plSig;
         renderMiniPlaylists(snap);

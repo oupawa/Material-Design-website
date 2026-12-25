@@ -893,6 +893,8 @@ export function getCurrentWallpaperUrl(): string {
 
 let lastColorKey = '';
 let lastTokens: Record<string, string> | null = null;
+const m3TokenMemo = new Map<string, Record<string, string>>();
+let themeSwitchRaf = 0;
 let lastLangApplied = '';
 let lastFaviconKey = '';
 let lastFaviconDataUrl = '';
@@ -982,117 +984,145 @@ function updateDynamicMonetFavicon(bgHex: string, fgHex: string): void {
   });
 }
 
-export function applyPrefs(prefs: UserPrefs, persist = true, options?: { silent?: boolean }): void {
+export function applyPrefs(
+  prefs: UserPrefs,
+  persist = true,
+  options?: { silent?: boolean; themeOnly?: boolean }
+): void {
   const root = document.documentElement;
+  const wasDark = root.classList.contains('dark');
   const isDark = resolveIsDark(prefs.mode);
+  const darkFlipped = isDark !== wasDark;
   const normalizedFont: FontPreset = prefs.font === 'rounded' ? 'rounded' : 'sans';
-
-  root.classList.toggle('dark', isDark);
-  root.dataset.wallpaper = prefs.wallpaper;
-  root.dataset.sidebar = prefs.sidebar;
-  root.dataset.font = normalizedFont;
-  root.dataset.postLayout = prefs.postLayout;
-  root.dataset.colorSpec = '2025';
-  root.dataset.variant = prefs.variant;
-
-  // Google Sans Flex variable ROND axis (when font === 'rounded', push higher)
   const effectiveRond = normalizedFont === 'rounded' ? Math.max(85, prefs.roundness) : prefs.roundness;
-  root.style.setProperty('--md-font-rond', String(effectiveRond));
 
-  // Wallpaper image, scrim dimness, blur & focal framing position
-  const dim = Math.max(0, Math.min(90, Number.isFinite(prefs.wallpaperDim) ? prefs.wallpaperDim : 50));
-  const blur = Math.max(0, Math.min(24, Number.isFinite(prefs.wallpaperBlur) ? prefs.wallpaperBlur : 0));
-  const posX = Math.max(0, Math.min(100, Number.isFinite(prefs.wallpaperPosX) ? prefs.wallpaperPosX : 50));
-  const posY = Math.max(0, Math.min(100, Number.isFinite(prefs.wallpaperPosY) ? prefs.wallpaperPosY : 50));
-  root.style.setProperty('--md-wallpaper-scrim', `${dim}%`);
-  root.style.setProperty('--md-wallpaper-blur', `${blur}px`);
-  root.style.setProperty('--md-wallpaper-pos-x', `${posX}%`);
-  root.style.setProperty('--md-wallpaper-pos-y', `${posY}%`);
-
-  if (prefs.wallpaperImage === '__reverse1999__' || !prefs.wallpaperImage) {
-    setRenderedWallpaperElements(getOrPickReverse1999Wallpaper(false), prefs);
-    // Sync full official Reverse: 1999 catalog (all landscape & portrait wallpapers) into localStorage.
-    // On a first-ever visit that painted from the 15-item SSR seed, seamlessly upgrade once the full pool arrives.
-    void loadLiveR1999Pool(false).then((pool) => {
-      const win = getRandomBgWindow();
-      const latest = loadPrefs();
-      if (
-        win.__SONETTO_R1999_FROM_SEED__ &&
-        pool.isLive &&
-        pool.total > galleryConfig.reverse1999.fallbackWallpapers.length &&
-        !latest.wallpaperLocked &&
-        (latest.wallpaperImage === '__reverse1999__' || !latest.wallpaperImage)
-      ) {
-        const device: 'pc' | 'mobile' = isMobileViewport() ? 'mobile' : 'pc';
-        const upgradedUrl = pickFromR1999Pool(pool, device, win.__SONETTO_R1999_BG__);
-        win.__SONETTO_R1999_BG__ = upgradedUrl;
-        win.__SONETTO_R1999_DEVICE__ = device;
-        win.__SONETTO_R1999_FROM_SEED__ = false;
-        win.__SONETTO_ACTIVE_BG__ = upgradedUrl;
-        setRenderedWallpaperElements(upgradedUrl, latest);
-        if (latest.profileBgImage === '__wallpaper__') {
-          setRenderedProfileBgElements(upgradedUrl, latest.profileBgPosY ?? 50);
-        }
-        window.dispatchEvent(new CustomEvent('lumina:wallpaper-resolved', { detail: { url: upgradedUrl } }));
-      }
-    });
-  } else if (prefs.wallpaperImage === '__random__') {
-    const win = getRandomBgWindow();
-    const device: 'pc' | 'mobile' = isMobileViewport() ? 'mobile' : 'pc';
-    const activeSourceId = getActiveRandomWallpaperApi(prefs.wallpaperRandomSource).id;
-    if (
-      win.__SONETTO_RANDOM_BG__ &&
-      win.__SONETTO_RANDOM_DEVICE__ === device &&
-      win.__SONETTO_RANDOM_SOURCE__ === activeSourceId
-    ) {
-      setRenderedWallpaperElements(win.__SONETTO_RANDOM_BG__, prefs);
-    } else {
-      fetchConcreteRandomWallpaper(false, activeSourceId).then((resolvedUrl) => {
-        const latest = loadPrefs();
-        if (latest.wallpaperImage === '__random__') {
-          setRenderedWallpaperElements(resolvedUrl, latest);
-          if (latest.profileBgImage === '__wallpaper__') {
-            setRenderedProfileBgElements(resolvedUrl, latest.profileBgPosY ?? 50);
-          }
-          window.dispatchEvent(new CustomEvent('lumina:wallpaper-resolved', { detail: { url: resolvedUrl } }));
-        }
-      });
+  // Suppress staggered CSS transitions during Dark/Light switches so every surface repaints in 1 frame
+  if (darkFlipped) {
+    if (themeSwitchRaf) {
+      cancelAnimationFrame(themeSwitchRaf);
+      themeSwitchRaf = 0;
     }
-  } else {
-    setRenderedWallpaperElements(resolveWallpaperUrl(prefs.wallpaperImage), prefs);
+    root.classList.add('md3-theme-switching');
   }
 
-  // Profile card header background image & vertical framing
-  const profilePosY = Math.max(0, Math.min(100, Number.isFinite(prefs.profileBgPosY) ? prefs.profileBgPosY : 50));
-  root.style.setProperty('--md-profile-bg-pos-y', `${profilePosY}%`);
-  setRenderedProfileBgElements(resolveProfileBgUrl(prefs.profileBgImage), profilePosY);
+  root.classList.toggle('dark', isDark);
 
   const colorKey = `${prefs.seedHex}|${isDark ? 1 : 0}|${prefs.variant}|${prefs.contrast}`;
   let tokens = lastTokens;
   if (colorKey !== lastColorKey || !tokens) {
-    tokens = generateM3TokensFromHex(prefs.seedHex, isDark, prefs.variant, prefs.contrast);
+    const cachedTokens = m3TokenMemo.get(colorKey);
+    if (cachedTokens) {
+      tokens = cachedTokens;
+    } else {
+      tokens = generateM3TokensFromHex(prefs.seedHex, isDark, prefs.variant, prefs.contrast);
+      if (m3TokenMemo.size >= 24) {
+        const oldestKey = m3TokenMemo.keys().next().value;
+        if (oldestKey) m3TokenMemo.delete(oldestKey);
+      }
+      m3TokenMemo.set(colorKey, tokens);
+    }
     applyM3TokensToRoot(tokens);
     lastColorKey = colorKey;
     lastTokens = tokens;
   }
 
-  if (!options?.silent && tokens) {
-    const bgHex = tokens['--md-sys-color-primary-container'];
-    const fgHex = tokens['--md-sys-color-on-primary-container'];
-    if (bgHex && fgHex) {
-      updateDynamicMonetFavicon(bgHex, fgHex);
-    }
+  const themeMeta = document.getElementById('site-theme-color');
+  if (themeMeta) {
+    themeMeta.setAttribute(
+      'content',
+      tokens?.['--md-sys-color-surface'] || (isDark ? '#0d0e12' : '#faf8fe')
+    );
   }
 
-  document.querySelectorAll<HTMLElement>('.post-feed').forEach((feed) => {
-    if (feed.dataset.layout !== prefs.postLayout) {
-      feed.dataset.layout = prefs.postLayout;
-    }
-  });
+  if (!options?.themeOnly) {
+    root.dataset.wallpaper = prefs.wallpaper;
+    root.dataset.sidebar = prefs.sidebar;
+    root.dataset.font = normalizedFont;
+    root.dataset.postLayout = prefs.postLayout;
+    root.dataset.colorSpec = '2025';
+    root.dataset.variant = prefs.variant;
 
-  if (prefs.lang !== lastLangApplied) {
-    applyLanguage(prefs.lang);
-    lastLangApplied = prefs.lang;
+    // Google Sans Flex variable ROND axis (when font === 'rounded', push higher)
+    root.style.setProperty('--md-font-rond', String(effectiveRond));
+
+    // Wallpaper image, scrim dimness, blur & focal framing position
+    const dim = Math.max(0, Math.min(90, Number.isFinite(prefs.wallpaperDim) ? prefs.wallpaperDim : 50));
+    const blur = Math.max(0, Math.min(24, Number.isFinite(prefs.wallpaperBlur) ? prefs.wallpaperBlur : 0));
+    const posX = Math.max(0, Math.min(100, Number.isFinite(prefs.wallpaperPosX) ? prefs.wallpaperPosX : 50));
+    const posY = Math.max(0, Math.min(100, Number.isFinite(prefs.wallpaperPosY) ? prefs.wallpaperPosY : 50));
+    root.style.setProperty('--md-wallpaper-scrim', `${dim}%`);
+    root.style.setProperty('--md-wallpaper-blur', `${blur}px`);
+    root.style.setProperty('--md-wallpaper-pos-x', `${posX}%`);
+    root.style.setProperty('--md-wallpaper-pos-y', `${posY}%`);
+
+    if (prefs.wallpaperImage === '__reverse1999__' || !prefs.wallpaperImage) {
+      setRenderedWallpaperElements(getOrPickReverse1999Wallpaper(false), prefs);
+      // Sync full official Reverse: 1999 catalog (all landscape & portrait wallpapers) into localStorage.
+      // On a first-ever visit that painted from the 15-item SSR seed, seamlessly upgrade once the full pool arrives.
+      void loadLiveR1999Pool(false).then((pool) => {
+        const win = getRandomBgWindow();
+        const latest = loadPrefs();
+        if (
+          win.__SONETTO_R1999_FROM_SEED__ &&
+          pool.isLive &&
+          pool.total > galleryConfig.reverse1999.fallbackWallpapers.length &&
+          !latest.wallpaperLocked &&
+          (latest.wallpaperImage === '__reverse1999__' || !latest.wallpaperImage)
+        ) {
+          const device: 'pc' | 'mobile' = isMobileViewport() ? 'mobile' : 'pc';
+          const upgradedUrl = pickFromR1999Pool(pool, device, win.__SONETTO_R1999_BG__);
+          win.__SONETTO_R1999_BG__ = upgradedUrl;
+          win.__SONETTO_R1999_DEVICE__ = device;
+          win.__SONETTO_R1999_FROM_SEED__ = false;
+          win.__SONETTO_ACTIVE_BG__ = upgradedUrl;
+          setRenderedWallpaperElements(upgradedUrl, latest);
+          if (latest.profileBgImage === '__wallpaper__') {
+            setRenderedProfileBgElements(upgradedUrl, latest.profileBgPosY ?? 50);
+          }
+          window.dispatchEvent(new CustomEvent('lumina:wallpaper-resolved', { detail: { url: upgradedUrl } }));
+        }
+      });
+    } else if (prefs.wallpaperImage === '__random__') {
+      const win = getRandomBgWindow();
+      const device: 'pc' | 'mobile' = isMobileViewport() ? 'mobile' : 'pc';
+      const activeSourceId = getActiveRandomWallpaperApi(prefs.wallpaperRandomSource).id;
+      if (
+        win.__SONETTO_RANDOM_BG__ &&
+        win.__SONETTO_RANDOM_DEVICE__ === device &&
+        win.__SONETTO_RANDOM_SOURCE__ === activeSourceId
+      ) {
+        setRenderedWallpaperElements(win.__SONETTO_RANDOM_BG__, prefs);
+      } else {
+        fetchConcreteRandomWallpaper(false, activeSourceId).then((resolvedUrl) => {
+          const latest = loadPrefs();
+          if (latest.wallpaperImage === '__random__') {
+            setRenderedWallpaperElements(resolvedUrl, latest);
+            if (latest.profileBgImage === '__wallpaper__') {
+              setRenderedProfileBgElements(resolvedUrl, latest.profileBgPosY ?? 50);
+            }
+            window.dispatchEvent(new CustomEvent('lumina:wallpaper-resolved', { detail: { url: resolvedUrl } }));
+          }
+        });
+      }
+    } else {
+      setRenderedWallpaperElements(resolveWallpaperUrl(prefs.wallpaperImage), prefs);
+    }
+
+    // Profile card header background image & vertical framing
+    const profilePosY = Math.max(0, Math.min(100, Number.isFinite(prefs.profileBgPosY) ? prefs.profileBgPosY : 50));
+    root.style.setProperty('--md-profile-bg-pos-y', `${profilePosY}%`);
+    setRenderedProfileBgElements(resolveProfileBgUrl(prefs.profileBgImage), profilePosY);
+
+    document.querySelectorAll<HTMLElement>('.post-feed').forEach((feed) => {
+      if (feed.dataset.layout !== prefs.postLayout) {
+        feed.dataset.layout = prefs.postLayout;
+      }
+    });
+
+    if (prefs.lang !== lastLangApplied) {
+      applyLanguage(prefs.lang);
+      lastLangApplied = prefs.lang;
+    }
   }
 
   if (persist) {
@@ -1117,8 +1147,29 @@ export function applyPrefs(prefs: UserPrefs, persist = true, options?: { silent?
     }
   }
 
+  // Dispatch synchronously BEFORE clearing md3-theme-switching so scoped views (like /music) update in the same frame
   if (!options?.silent) {
     window.dispatchEvent(new CustomEvent('lumina:prefs-changed', { detail: { prefs, isDark, tokens } }));
+  }
+
+  if (darkFlipped) {
+    void root.offsetHeight;
+    themeSwitchRaf = requestAnimationFrame(() => {
+      themeSwitchRaf = 0;
+      root.classList.remove('md3-theme-switching');
+    });
+  }
+
+  if (!options?.silent && tokens) {
+    const bgHex = tokens['--md-sys-color-primary-container'];
+    const fgHex = tokens['--md-sys-color-on-primary-container'];
+    if (bgHex && fgHex) {
+      if (darkFlipped) {
+        window.setTimeout(() => updateDynamicMonetFavicon(bgHex, fgHex), 0);
+      } else {
+        updateDynamicMonetFavicon(bgHex, fgHex);
+      }
+    }
   }
 }
 
@@ -1138,7 +1189,9 @@ export function updatePrefs(partial: Partial<UserPrefs>): UserPrefs {
   if (partial.hue !== undefined && partial.seedHex === undefined) {
     next.seedHex = hueToSeedHex(partial.hue);
   }
-  applyPrefs(next, true);
+  const keys = Object.keys(partial);
+  const themeOnly = keys.length > 0 && keys.every((k) => k === 'mode');
+  applyPrefs(next, true, { themeOnly });
   return next;
 }
 
@@ -1665,7 +1718,7 @@ export function initLuminaRuntime(): void {
     window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
       const latest = loadPrefs();
       if (latest.mode === 'system') {
-        applyPrefs(latest, true);
+        applyPrefs(latest, true, { themeOnly: true });
       }
     });
 

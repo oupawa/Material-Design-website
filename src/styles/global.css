@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 @import "./fonts.css";
 @plugin "@tailwindcss/typography";
 
@@ -227,9 +228,16 @@ body {
   background-color: var(--md-sys-color-surface);
   color: var(--md-sys-color-on-surface);
   letter-spacing: -0.004em;
-  transition: background-color 280ms var(--md-sys-motion-emphasized),
-              color 280ms var(--md-sys-motion-emphasized);
   overflow-x: clip;
+}
+
+/* Atomic single-frame Dark/Light switch so cards, translucent blur layers,
+   topbar, and segmented lists repaint together without staggered lag */
+html.md3-theme-switching,
+html.md3-theme-switching *,
+html.md3-theme-switching *::before,
+html.md3-theme-switching *::after {
+  transition: none !important;
 }
 
 button,

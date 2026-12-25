@@ -10,7 +10,6 @@ export interface MusicTrack {
   src?: string;
   lrc?: string;
   songId?: string;
-  synthPreset?: 'lofi' | 'starlight' | 'rainy' | 'aurora';
 }
 
 export type MusicServer = 'netease' | 'tencent' | 'kugou' | 'baidu' | 'kuwo';
@@ -42,7 +41,7 @@ export interface MusicConfig {
   meting: MetingConfig;
   /** Curated multi-playlist list managed via src/data/playlists.json & /admin */
   playlists: MusicPlaylistSource[];
-  /** Local fallback tracks when mode === 'local' or remote APIs are unreachable */
+  /** Optional local tracks when mode === 'local' */
   tracks: MusicTrack[];
 }
 
@@ -87,24 +86,5 @@ export const musicConfig: MusicConfig = {
     ],
   },
   playlists: curatedPlaylists.length > 0 ? curatedPlaylists : [primaryPlaylist],
-  tracks: [
-    {
-      id: 'material-dawn',
-      title: 'Material Dawn (Offline Fallback)',
-      artist: 'Sonetto Ambient',
-      album: 'Tranquil Repose',
-      duration: 184,
-      cover: '/images/cover-m3.jpg',
-      synthPreset: 'lofi',
-    },
-    {
-      id: 'cloudflare-drift',
-      title: 'Edge Horizon (Offline Fallback)',
-      artist: 'Sonetto Ambient',
-      album: 'Tranquil Repose',
-      duration: 212,
-      cover: '/images/cover-edge.jpg',
-      synthPreset: 'starlight',
-    },
-  ],
+  tracks: [],
 };

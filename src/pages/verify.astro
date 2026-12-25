@@ -436,6 +436,7 @@ import { siteConfig } from '../config';
         themeToggle?.addEventListener('click', () => {
           const root = document.documentElement;
           const nextDark = !root.classList.contains('dark');
+          root.classList.add('md3-theme-switching');
           root.classList.toggle('dark', nextDark);
 
           // Remove cached opposite-mode inline M3 color tokens so light/dark CSS tokens switch immediately
@@ -463,6 +464,8 @@ import { siteConfig } from '../config';
             prefs.mode = nextDark ? 'dark' : 'light';
             localStorage.setItem('lumina_m3e_prefs_v3', JSON.stringify(prefs));
           } catch {}
+          void root.offsetHeight;
+          requestAnimationFrame(() => root.classList.remove('md3-theme-switching'));
           if (siteKey && window.turnstile && !isVerified && !isSubmitting) {
             renderWidget();
           }

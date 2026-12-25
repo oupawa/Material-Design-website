@@ -1586,12 +1586,16 @@ import { wallpaperConfig } from '../config';
       getApi()?.unlockPageScroll?.('settings-sheet', 260);
     };
 
+    const syncUIIfOpen = () => {
+      if (backdrop.dataset.open === 'true') syncUI();
+    };
+
     window.addEventListener('lumina:open-settings', openSheet, { signal });
     window.addEventListener('lumina:close-overlays', closeSheet, { signal });
-    window.addEventListener('lumina:prefs-changed', syncUI, { signal });
-    window.addEventListener('lumina:wallpaper-resolved', syncUI, { signal });
-    window.addEventListener('lumina:r1999-pool-synced', syncUI, { signal });
-    window.addEventListener('lumina:focal-updated', syncUI, { signal });
+    window.addEventListener('lumina:prefs-changed', syncUIIfOpen, { signal });
+    window.addEventListener('lumina:wallpaper-resolved', syncUIIfOpen, { signal });
+    window.addEventListener('lumina:r1999-pool-synced', syncUIIfOpen, { signal });
+    window.addEventListener('lumina:focal-updated', syncUIIfOpen, { signal });
 
     document.addEventListener(
       'astro:before-swap',

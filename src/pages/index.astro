@@ -3,7 +3,6 @@ import BaseLayout from '../layouts/BaseLayout.astro';
 import SidebarLeft from '../components/SidebarLeft.astro';
 import SidebarRight from '../components/SidebarRight.astro';
 import PostCard from '../components/PostCard.astro';
-import HomeNowBento from '../components/HomeNowBento.astro';
 import Icon from '../components/Icon.astro';
 import ExpressiveShape from '../components/ExpressiveShape.astro';
 import { getCategoriesMap, getPublishedPosts } from '../utils/posts';
@@ -154,9 +153,6 @@ const categories = getCategoriesMap(posts);
       <SidebarLeft posts={posts} />
 
       <section class="layout-main-col min-w-0">
-        <!-- Live "Now" Bento Strip (Latest Moment · Watching Anime · Music) -->
-        <HomeNowBento />
-
         <!-- Quick Filter Chips + M3 Expressive Connected Layout Group (desktop/tablet only) -->
         <div class="mb-4 flex items-center justify-between gap-2.5 rounded-[22px] bg-surface-container p-2 sm:mb-5 sm:flex-wrap sm:gap-3 sm:rounded-[28px] sm:p-3">
           <div class="m3e-chip-group no-scrollbar flex min-w-0 flex-nowrap items-center gap-1.5 overflow-x-auto sm:flex-wrap" id="home-category-chips">
