@@ -787,6 +787,31 @@ import { wallpaperConfig } from '../config';
               <M3Slider id="mascot-scale-slider" min={60} max={160} step={1} value={100} ariaLabel="3D 模型大小" />
             </div>
 
+            <!-- Model Free Placement Position -->
+            <div class="space-y-2 border-t border-outline-variant/40 pt-3">
+              <div class="flex items-center justify-between gap-2 text-xs text-on-surface-variant">
+                <span class="font-semibold">模型位置</span>
+                <div class="flex items-center gap-2">
+                  <span id="mascot-pos-label" class="text-[11px] font-semibold text-on-surface-variant">默认左下</span>
+                  <button
+                    id="reset-mascot-pos-btn"
+                    type="button"
+                    class="cursor-pointer text-[11px] font-bold text-primary transition-opacity hover:opacity-80"
+                  >
+                    重置
+                  </button>
+                </div>
+              </div>
+              <button
+                id="mascot-move-mode-btn"
+                type="button"
+                class="md3-btn md3-btn-tonal h-9 w-full px-3 text-xs"
+              >
+                <Icon name="open_with" size={15} />
+                <span id="mascot-move-mode-label">自由拖动调整位置</span>
+              </button>
+            </div>
+
             <!-- Camera Framing -->
             <div class="space-y-1.5">
               <span class="block text-xs font-semibold text-on-surface-variant">镜头视角</span>
@@ -1217,6 +1242,10 @@ import { wallpaperConfig } from '../config';
     const mascotScaleSlider = document.getElementById('mascot-scale-slider') as HTMLInputElement | null;
     const mascotScaleLabel = document.getElementById('mascot-scale-label');
     const resetMascotScaleBtn = document.getElementById('reset-mascot-scale-btn');
+    const mascotPosLabel = document.getElementById('mascot-pos-label');
+    const resetMascotPosBtn = document.getElementById('reset-mascot-pos-btn');
+    const mascotMoveModeBtn = document.getElementById('mascot-move-mode-btn');
+    const mascotMoveModeLabel = document.getElementById('mascot-move-mode-label');
     const mascotStatusBadge = document.getElementById('settings-mascot-status');
     const mascotPowerGroup = document.getElementById('settings-mascot-power-group');
     const mascotExpWrap = document.getElementById('settings-mascot-exp-wrap');
@@ -1642,6 +1671,16 @@ import { wallpaperConfig } from '../config';
         syncM3Slider(mascotScaleSlider);
       }
       if (mascotScaleLabel) mascotScaleLabel.textContent = `${mascotScaleVal}%`;
+      if (mascotPosLabel) {
+        const hasCustomPos =
+          typeof prefs.mascotPosX === 'number' &&
+          Number.isFinite(prefs.mascotPosX) &&
+          typeof prefs.mascotPosY === 'number' &&
+          Number.isFinite(prefs.mascotPosY);
+        mascotPosLabel.textContent = hasCustomPos
+          ? `${Math.round(prefs.mascotPosX * 100)}%, ${Math.round(prefs.mascotPosY * 100)}%`
+          : '默认左下';
+      }
 
       const groups = [
         'mode',
@@ -1680,12 +1719,17 @@ import { wallpaperConfig } from '../config';
           isOpen?: boolean;
           hasLoadedModel?: boolean;
           isLoading?: boolean;
+          moveMode?: boolean;
           cloudAvailable?: boolean;
           cloudReason?: string;
           expressions?: Array<{ id: string; label: string }>;
           activeExpressionId?: string | null;
         }
       >).__SONETTO_MASCOT_STATE__;
+
+      if (mascotMoveModeLabel) {
+        mascotMoveModeLabel.textContent = state?.moveMode ? '完成位置调整' : '自由拖动调整位置';
+      }
 
       if (mascotStatusBadge) {
         mascotStatusBadge.textContent = state?.isLoading
@@ -2196,6 +2240,33 @@ import { wallpaperConfig } from '../config';
       () => {
         getApi()?.updatePrefs({ mascotScale: 100 });
         window.dispatchEvent(new CustomEvent('lumina:mascot-command', { detail: { action: 'resize', scale: 100 } }));
+      },
+      { signal }
+    );
+
+    resetMascotPosBtn?.addEventListener(
+      'click',
+      () => {
+        getApi()?.updatePrefs({ mascotPosX: null, mascotPosY: null });
+        window.dispatchEvent(new CustomEvent('lumina:mascot-command', { detail: { action: 'reset-position' } }));
+      },
+      { signal }
+    );
+
+    mascotMoveModeBtn?.addEventListener(
+      'click',
+      () => {
+        const state = (window as unknown as Record<string, { moveMode?: boolean; isOpen?: boolean }>)
+          .__SONETTO_MASCOT_STATE__;
+        const nextMove = !state?.moveMode;
+        if (nextMove && !state?.isOpen) {
+          getApi()?.updatePrefs({ mascotAutoShow: true });
+          window.dispatchEvent(new CustomEvent('lumina:mascot-command', { detail: { action: 'toggle-open', open: true } }));
+        }
+        window.dispatchEvent(new CustomEvent('lumina:mascot-command', { detail: { action: 'set-move-mode', active: nextMove } }));
+        if (nextMove) {
+          closeSheet();
+        }
       },
       { signal }
     );

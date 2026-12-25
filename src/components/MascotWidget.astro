@@ -18,24 +18,27 @@ const serializedConfig = JSON.stringify({
     transition:persist="lumina-3d-mascot"
     data-mascot-config={serializedConfig}
     data-open="false"
-    class="mascot-root pointer-events-none fixed bottom-[5.25rem] left-3 z-[44] lg:bottom-5 lg:left-5"
+    data-move-mode="false"
+    data-dragging="false"
+    class="mascot-root pointer-events-none fixed left-0 top-0 z-[44]"
   >
-    <!-- Expanded 3D Mascot Floating Stage -->
+    <!-- Floating 3D Mascot Stage Shell -->
     <div
       id="mascot-stage-shell"
       data-open="false"
       aria-hidden="true"
-      class="mascot-stage-shell relative flex flex-col items-start justify-end"
+      class="mascot-stage-shell relative"
     >
-      <!-- M3 Expressive Voice Subtitle Card (adapts cleanly to ZH / EN / Bilingual on Desktop & Mobile) -->
+      <!-- M3 Expressive Voice Subtitle Card (smartly flips above/below & clamps inside viewport) -->
       <aside
         id="mascot-subtitle-card"
         data-visible="false"
         data-sub-lang={mascotConfig.defaultSubtitleLang}
+        data-sub-v="above"
         role="status"
         aria-live="polite"
         aria-atomic="true"
-        class="mascot-subtitle-card mb-2 self-start rounded-[20px] bg-surface-container-high/94 px-3.5 py-2.5 text-on-surface shadow-xl ring-1 ring-outline-variant/45 backdrop-blur-md sm:mb-2.5 sm:px-4 sm:py-3"
+        class="mascot-subtitle-card rounded-[20px] bg-surface-container-high/94 px-3.5 py-2.5 text-on-surface shadow-xl ring-1 ring-outline-variant/45 backdrop-blur-md sm:px-4 sm:py-3"
       >
         <div class="mb-1.5 flex items-center justify-between gap-2">
           <div class="flex min-w-0 items-center gap-1.5">
@@ -85,6 +88,30 @@ const serializedConfig = JSON.stringify({
           class="relative z-10 block h-full w-full cursor-pointer touch-none overscroll-contain active:cursor-grabbing"
           aria-label="3D 模型交互舞台，点击切换表情与台词"
         />
+
+        <!-- Subtle Hover Drag Handle (desktop quick-move without entering settings) -->
+        <button
+          id="mascot-drag-handle"
+          type="button"
+          class="mascot-drag-handle absolute bottom-2 left-1/2 z-20 flex h-7 -translate-x-1/2 items-center gap-1 rounded-full bg-surface-container-high/88 px-2.5 text-[11px] font-bold text-on-surface shadow-md ring-1 ring-outline-variant/50 backdrop-blur-md"
+          aria-label="按住拖动更改模型位置"
+          title="按住拖动更改模型位置"
+        >
+          <Icon name="open_with" size={13} class="text-primary" />
+          <span>拖动</span>
+        </button>
+
+        <!-- Full-Stage Drag Shield (active only in Move Mode so 1-finger touch/mouse drags cleanly) -->
+        <div
+          id="mascot-drag-shield"
+          aria-hidden="true"
+          class="mascot-drag-shield absolute inset-0 z-30 hidden cursor-grab touch-none items-center justify-center rounded-[24px] bg-primary/8 active:cursor-grabbing sm:rounded-[28px]"
+        >
+          <span class="pointer-events-none inline-flex items-center gap-1.5 rounded-full bg-surface-container-high/94 px-3 py-1.5 text-xs font-extrabold text-primary shadow-lg ring-1 ring-primary/35 backdrop-blur-md">
+            <Icon name="open_with" size={15} />
+            <span>按住任意拖动</span>
+          </span>
+        </div>
 
         <!-- Local Preview / Waiting Card (shown only when no cloud model exists) -->
         <div
@@ -141,6 +168,30 @@ const serializedConfig = JSON.stringify({
           </div>
         </div>
       </div>
+
+      <!-- Floating Move-Mode Confirm Bar (visible only while adjusting position) -->
+      <div
+        id="mascot-move-bar"
+        data-bar-v="above"
+        class="mascot-move-bar hidden items-center gap-1.5 rounded-full bg-surface-container-high/95 p-1.5 shadow-xl ring-1 ring-outline-variant/50 backdrop-blur-md"
+      >
+        <button
+          id="mascot-move-reset-btn"
+          type="button"
+          class="md3-btn md3-btn-tonal h-8 px-3 text-[11px]"
+        >
+          <Icon name="restart_alt" size={14} />
+          <span>重置</span>
+        </button>
+        <button
+          id="mascot-move-done-btn"
+          type="button"
+          class="md3-btn md3-btn-filled md3-ripple h-8 px-3.5 text-[11px]"
+        >
+          <Icon name="check" size={14} />
+          <span>完成</span>
+        </button>
+      </div>
     </div>
   </div>
 )}
@@ -161,6 +212,7 @@ const serializedConfig = JSON.stringify({
     isOpen: boolean;
     hasLoadedModel: boolean;
     isLoading: boolean;
+    moveMode: boolean;
     cloudAvailable: boolean;
     cloudReason: string;
     expressions: MascotExpressionInfo[];
@@ -173,7 +225,18 @@ const serializedConfig = JSON.stringify({
     | { action: 'auto-probe' }
     | { action: 'toggle-open'; open?: boolean }
     | { action: 'set-expression'; id: string | null }
+    | { action: 'set-move-mode'; active?: boolean }
+    | { action: 'reset-position' }
     | { action: 'resize'; scale?: number };
+
+  interface MascotPrefsSlice {
+    mascotAutoShow?: boolean;
+    mascotScale?: number;
+    mascotFraming?: MascotFraming;
+    mascotSubtitleLang?: MascotSubtitleLang;
+    mascotPosX?: number | null;
+    mascotPosY?: number | null;
+  }
 
   function initMascotWidget() {
     const root = document.getElementById('lumina-mascot-root');
@@ -192,6 +255,12 @@ const serializedConfig = JSON.stringify({
     const subEnEl = document.getElementById('mascot-sub-en');
     const subCloseBtn = document.getElementById('mascot-sub-close');
 
+    const dragHandle = document.getElementById('mascot-drag-handle');
+    const dragShield = document.getElementById('mascot-drag-shield');
+    const moveBar = document.getElementById('mascot-move-bar');
+    const moveResetBtn = document.getElementById('mascot-move-reset-btn');
+    const moveDoneBtn = document.getElementById('mascot-move-done-btn');
+
     const setupPanel = document.getElementById('mascot-setup-panel');
     const setupTitle = document.getElementById('mascot-setup-title');
     const setupMessage = document.getElementById('mascot-setup-message');
@@ -208,6 +277,7 @@ const serializedConfig = JSON.stringify({
     let stageVisible = false;
     let isLoading = false;
     let hasLoadedModel = false;
+    let moveMode = false;
     let cloudAvailable = false;
     let cloudReason = '';
     let engine: MmdMascotEngine | null = null;
@@ -219,16 +289,15 @@ const serializedConfig = JSON.stringify({
     let pointerDownPos: { x: number; y: number } | null = null;
     let lastAutoProbeAt = 0;
 
+    // Normalized position in safe movable bounds (0..1); null = default bottom-left (0, 1)
+    let posX: number | null = null;
+    let posY: number | null = null;
+    let curLeftPx = 20;
+    let curTopPx = 200;
+
     let currentDialogueIndex = -1;
     let subtitleTimer: number | null = null;
     let subtitleHovering = false;
-
-    interface MascotPrefsSlice {
-      mascotAutoShow?: boolean;
-      mascotScale?: number;
-      mascotFraming?: MascotFraming;
-      mascotSubtitleLang?: MascotSubtitleLang;
-    }
 
     const getLumina = () =>
       (window as unknown as Record<
@@ -252,12 +321,121 @@ const serializedConfig = JSON.stringify({
       }
     };
 
+    const getSafeBounds = () => {
+      const vw = document.documentElement.clientWidth || window.innerWidth;
+      const vh = window.innerHeight;
+      const isDesktop = vw >= 1024;
+      const padLeft = isDesktop ? 20 : 12;
+      const padRight = isDesktop ? 20 : 12;
+      const padTop = isDesktop ? 72 : 64;
+      const padBottom = isDesktop ? 20 : 84;
+      const w = viewport ? viewport.offsetWidth || (isDesktop ? 248 : 156) : isDesktop ? 248 : 156;
+      const h = viewport ? viewport.offsetHeight || (isDesktop ? 328 : 206) : isDesktop ? 328 : 206;
+      const minX = padLeft;
+      const maxX = Math.max(padLeft, vw - w - padRight);
+      const minY = padTop;
+      const maxY = Math.max(padTop, vh - h - padBottom);
+      return { vw, vh, w, h, padLeft, padRight, padTop, padBottom, minX, maxX, minY, maxY };
+    };
+
+    const positionOverlaysSmartly = () => {
+      const { vw, vh, w, h, padTop, padBottom } = getSafeBounds();
+      const edgePad = 12;
+
+      if (subtitleCard) {
+        const subW = subtitleCard.offsetWidth || Math.min(vw - 24, 360);
+        const subH = subtitleCard.offsetHeight || 160;
+        const spaceAbove = curTopPx - padTop;
+        const spaceBelow = vh - (curTopPx + h) - padBottom;
+        const placeBelow = spaceAbove < subH + 14 && spaceBelow > spaceAbove;
+        subtitleCard.dataset.subV = placeBelow ? 'below' : 'above';
+
+        const centerOnRightHalf = curLeftPx + w * 0.5 > vw * 0.5;
+        const preferredLeft = centerOnRightHalf ? curLeftPx + w - subW : curLeftPx;
+        const maxSubLeft = Math.max(edgePad, vw - subW - edgePad);
+        const clampedLeft = Math.max(edgePad, Math.min(maxSubLeft, preferredLeft));
+        subtitleCard.style.setProperty('--sub-x', `${Math.round(clampedLeft - curLeftPx)}px`);
+      }
+
+      if (moveBar) {
+        const barW = moveBar.offsetWidth || 164;
+        const barH = moveBar.offsetHeight || 44;
+        const spaceAbove = curTopPx - padTop;
+        const spaceBelow = vh - (curTopPx + h) - padBottom;
+        const placeBelow = spaceAbove < barH + 14 && spaceBelow >= barH + 8;
+        moveBar.dataset.barV = placeBelow ? 'below' : 'above';
+
+        const preferredLeft = curLeftPx + (w - barW) * 0.5;
+        const maxBarLeft = Math.max(edgePad, vw - barW - edgePad);
+        const clampedLeft = Math.max(edgePad, Math.min(maxBarLeft, preferredLeft));
+        moveBar.style.setProperty('--bar-x', `${Math.round(clampedLeft - curLeftPx)}px`);
+      }
+    };
+
+    const applyStagePosition = (explicitLeft?: number, explicitTop?: number) => {
+      const b = getSafeBounds();
+      if (typeof explicitLeft === 'number' && typeof explicitTop === 'number') {
+        curLeftPx = Math.max(b.minX, Math.min(b.maxX, explicitLeft));
+        curTopPx = Math.max(b.minY, Math.min(b.maxY, explicitTop));
+      } else {
+        const nx = posX !== null ? Math.max(0, Math.min(1, posX)) : 0;
+        const ny = posY !== null ? Math.max(0, Math.min(1, posY)) : 1;
+        curLeftPx = b.minX + nx * (b.maxX - b.minX);
+        curTopPx = b.minY + ny * (b.maxY - b.minY);
+      }
+      root.style.transform = `translate3d(${Math.round(curLeftPx)}px, ${Math.round(curTopPx)}px, 0)`;
+      positionOverlaysSmartly();
+    };
+
+    const persistCurrentPosition = () => {
+      const b = getSafeBounds();
+      const nx = b.maxX > b.minX ? Number(((curLeftPx - b.minX) / (b.maxX - b.minX)).toFixed(4)) : 0;
+      const ny = b.maxY > b.minY ? Number(((curTopPx - b.minY) / (b.maxY - b.minY)).toFixed(4)) : 1;
+      posX = Math.max(0, Math.min(1, nx));
+      posY = Math.max(0, Math.min(1, ny));
+      const api = getLumina();
+      if (api?.updatePrefs) {
+        api.updatePrefs({ mascotPosX: posX, mascotPosY: posY });
+      } else {
+        try {
+          const raw = localStorage.getItem('lumina_m3e_prefs_v3');
+          const parsed = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+          parsed.mascotPosX = posX;
+          parsed.mascotPosY = posY;
+          localStorage.setItem('lumina_m3e_prefs_v3', JSON.stringify(parsed));
+        } catch {}
+      }
+    };
+
+    const setMoveMode = (active: boolean) => {
+      moveMode = Boolean(active && isOpen);
+      root.dataset.moveMode = moveMode ? 'true' : 'false';
+      if (dragShield) {
+        dragShield.classList.toggle('hidden', !moveMode);
+        dragShield.classList.toggle('flex', moveMode);
+      }
+      if (moveBar) {
+        moveBar.classList.toggle('hidden', !moveMode);
+        moveBar.classList.toggle('flex', moveMode);
+      }
+      if (moveMode) {
+        hideSubtitle();
+        requestAnimationFrame(() => positionOverlaysSmartly());
+      }
+      publishState();
+    };
+
     const applyStageVisibility = (visible: boolean) => {
       stageVisible = visible;
       root.dataset.open = visible ? 'true' : 'false';
       if (stageShell) {
         stageShell.dataset.open = visible ? 'true' : 'false';
         stageShell.setAttribute('aria-hidden', visible ? 'false' : 'true');
+      }
+      if (visible) {
+        applyStagePosition();
+      } else if (moveMode) {
+        setMoveMode(false);
       }
     };
 
@@ -266,6 +444,7 @@ const serializedConfig = JSON.stringify({
         isOpen,
         hasLoadedModel,
         isLoading,
+        moveMode,
         cloudAvailable,
         cloudReason,
         expressions: [...expressions],
@@ -313,7 +492,7 @@ const serializedConfig = JSON.stringify({
     };
 
     const renderSubtitleLine = (index: number, forceShow = true) => {
-      if (!subtitleCard || dialogues.length === 0) return;
+      if (!subtitleCard || dialogues.length === 0 || moveMode) return;
       const safeIdx = ((index % dialogues.length) + dialogues.length) % dialogues.length;
       const line = dialogues[safeIdx];
       currentDialogueIndex = safeIdx;
@@ -326,14 +505,15 @@ const serializedConfig = JSON.stringify({
       const scrollWrap = subtitleCard.querySelector<HTMLElement>('.mascot-sub-scroll');
       if (scrollWrap) scrollWrap.scrollTop = 0;
 
-      if (forceShow && isOpen && hasLoadedModel) {
+      if (forceShow && isOpen && stageVisible && hasLoadedModel) {
         subtitleCard.dataset.visible = 'true';
+        requestAnimationFrame(() => positionOverlaysSmartly());
         scheduleSubtitleAutoHide(line);
       }
     };
 
     const showNextDialogue = () => {
-      if (dialogues.length === 0 || !isOpen || !hasLoadedModel) return;
+      if (dialogues.length === 0 || !isOpen || !stageVisible || !hasLoadedModel || moveMode) return;
       const nextIdx =
         currentDialogueIndex < 0 ? pickInitialDialogueIndex() : (currentDialogueIndex + 1) % dialogues.length;
       renderSubtitleLine(nextIdx, true);
@@ -345,6 +525,21 @@ const serializedConfig = JSON.stringify({
         if (prefs && typeof prefs.mascotScale === 'number' && Number.isFinite(prefs.mascotScale)) {
           const scale = Math.max(60, Math.min(160, prefs.mascotScale));
           document.documentElement.style.setProperty('--md-mascot-scale', String(scale / 100));
+        }
+
+        if (prefs) {
+          if (
+            typeof prefs.mascotPosX === 'number' &&
+            Number.isFinite(prefs.mascotPosX) &&
+            typeof prefs.mascotPosY === 'number' &&
+            Number.isFinite(prefs.mascotPosY)
+          ) {
+            posX = Math.max(0, Math.min(1, prefs.mascotPosX));
+            posY = Math.max(0, Math.min(1, prefs.mascotPosY));
+          } else if (prefs.mascotPosX === null || prefs.mascotPosY === null) {
+            posX = null;
+            posY = null;
+          }
         }
 
         const nextFraming = prefs?.mascotFraming;
@@ -363,12 +558,13 @@ const serializedConfig = JSON.stringify({
         ) {
           subtitleLang = nextSubLang;
           if (subtitleCard) subtitleCard.dataset.subLang = subtitleLang;
-          if (isOpen && stageVisible && hasLoadedModel && dialogues.length > 0) {
+          if (isOpen && stageVisible && hasLoadedModel && dialogues.length > 0 && !moveMode) {
             const idx = currentDialogueIndex >= 0 ? currentDialogueIndex : pickInitialDialogueIndex();
             renderSubtitleLine(idx, true);
           }
         }
 
+        applyStagePosition();
         if (stageVisible && engine) {
           requestAnimationFrame(() => engine?.resize());
         }
@@ -399,8 +595,11 @@ const serializedConfig = JSON.stringify({
           if (isOpen) {
             applyStageVisibility(true);
             engine?.resume();
-            requestAnimationFrame(() => engine?.resize());
-            if (dialogues.length > 0) {
+            requestAnimationFrame(() => {
+              applyStagePosition();
+              engine?.resize();
+            });
+            if (dialogues.length > 0 && !moveMode) {
               renderSubtitleLine(pickInitialDialogueIndex(), true);
             }
           } else {
@@ -539,6 +738,7 @@ const serializedConfig = JSON.stringify({
     const setOpen = (open: boolean, autoProbe = true) => {
       isOpen = open;
       if (!open) {
+        setMoveMode(false);
         hideSubtitle();
         applyStageVisibility(false);
         engine?.pause();
@@ -546,8 +746,11 @@ const serializedConfig = JSON.stringify({
         syncPanels('ready');
         applyStageVisibility(true);
         engine?.resume();
-        requestAnimationFrame(() => engine?.resize());
-        if (dialogues.length > 0) {
+        requestAnimationFrame(() => {
+          applyStagePosition();
+          engine?.resize();
+        });
+        if (dialogues.length > 0 && !moveMode) {
           const idx = currentDialogueIndex >= 0 ? currentDialogueIndex : pickInitialDialogueIndex();
           renderSubtitleLine(idx, true);
         }
@@ -556,6 +759,71 @@ const serializedConfig = JSON.stringify({
       }
       publishState();
     };
+
+    // Free drag-to-move engine shared by hover drag handle & full-stage Move Mode shield
+    let draggingStage = false;
+    let dragStartX = 0;
+    let dragStartY = 0;
+    let dragOriginLeft = 0;
+    let dragOriginTop = 0;
+    let activeDragTarget: HTMLElement | null = null;
+    let activePointerId = -1;
+
+    const beginStageDrag = (target: HTMLElement, e: PointerEvent) => {
+      if (e.button !== 0 && e.pointerType === 'mouse') return;
+      e.preventDefault();
+      e.stopPropagation();
+      draggingStage = true;
+      activeDragTarget = target;
+      activePointerId = e.pointerId;
+      dragStartX = e.clientX;
+      dragStartY = e.clientY;
+      dragOriginLeft = curLeftPx;
+      dragOriginTop = curTopPx;
+      root.dataset.dragging = 'true';
+      try {
+        target.setPointerCapture(e.pointerId);
+      } catch {}
+    };
+
+    const updateStageDrag = (e: PointerEvent) => {
+      if (!draggingStage || e.pointerId !== activePointerId) return;
+      e.preventDefault();
+      const nextLeft = dragOriginLeft + (e.clientX - dragStartX);
+      const nextTop = dragOriginTop + (e.clientY - dragStartY);
+      applyStagePosition(nextLeft, nextTop);
+    };
+
+    const endStageDrag = (e: PointerEvent) => {
+      if (!draggingStage || e.pointerId !== activePointerId) return;
+      draggingStage = false;
+      root.dataset.dragging = 'false';
+      try {
+        activeDragTarget?.releasePointerCapture(e.pointerId);
+      } catch {}
+      activeDragTarget = null;
+      activePointerId = -1;
+      persistCurrentPosition();
+    };
+
+    for (const handleEl of [dragHandle, dragShield]) {
+      if (!handleEl) continue;
+      handleEl.addEventListener('pointerdown', (e) => beginStageDrag(handleEl, e));
+      handleEl.addEventListener('pointermove', updateStageDrag);
+      handleEl.addEventListener('pointerup', endStageDrag);
+      handleEl.addEventListener('pointercancel', endStageDrag);
+    }
+
+    moveResetBtn?.addEventListener('click', () => {
+      posX = null;
+      posY = null;
+      applyStagePosition();
+      getLumina()?.updatePrefs?.({ mascotPosX: null, mascotPosY: null });
+    });
+
+    moveDoneBtn?.addEventListener('click', () => {
+      setMoveMode(false);
+    });
 
     // Subtitle card interactions
     subCloseBtn?.addEventListener('click', (e) => {
@@ -615,10 +883,11 @@ const serializedConfig = JSON.stringify({
 
     // Tap canvas (without orbit drag): cycle facial expression AND advance Marsha's bilingual subtitle
     canvas?.addEventListener('pointerdown', (e) => {
+      if (moveMode || draggingStage) return;
       pointerDownPos = { x: e.clientX, y: e.clientY };
     });
     canvas?.addEventListener('pointerup', (e) => {
-      if (!pointerDownPos || !hasLoadedModel) return;
+      if (!pointerDownPos || !hasLoadedModel || moveMode || draggingStage) return;
       const dist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
       pointerDownPos = null;
       if (dist < 6) {
@@ -649,15 +918,26 @@ const serializedConfig = JSON.stringify({
         activeExpressionId = detail.id || null;
         engine?.setExpression(activeExpressionId);
         publishState();
+      } else if (detail.action === 'set-move-mode') {
+        setMoveMode(typeof detail.active === 'boolean' ? detail.active : !moveMode);
+      } else if (detail.action === 'reset-position') {
+        posX = null;
+        posY = null;
+        applyStagePosition();
       } else if (detail.action === 'resize') {
         if (typeof detail.scale === 'number') {
           const clamped = Math.max(60, Math.min(160, detail.scale));
           document.documentElement.style.setProperty('--md-mascot-scale', String(clamped / 100));
         }
-        if (isOpen && engine) {
-          requestAnimationFrame(() => engine?.resize());
-        }
+        requestAnimationFrame(() => {
+          applyStagePosition();
+          if (stageVisible && engine) engine.resize();
+        });
       }
+    });
+
+    window.addEventListener('lumina:close-overlays', () => {
+      if (moveMode) setMoveMode(false);
     });
 
     // Global theme & preference sync
@@ -669,6 +949,7 @@ const serializedConfig = JSON.stringify({
 
     if (viewport && typeof ResizeObserver !== 'undefined') {
       const ro = new ResizeObserver(() => {
+        applyStagePosition();
         if (stageVisible && engine) {
           engine.resize();
         }
@@ -686,6 +967,7 @@ const serializedConfig = JSON.stringify({
     });
 
     window.addEventListener('resize', () => {
+      applyStagePosition();
       if (stageVisible && engine) engine.resize();
     });
 
@@ -717,6 +999,13 @@ const serializedConfig = JSON.stringify({
 </script>
 
 <style>
+  .mascot-root {
+    will-change: transform;
+  }
+  .mascot-root[data-dragging="true"] {
+    user-select: none;
+  }
+
   :global(html[data-immersive="true"]) .mascot-root,
   :global(html[data-music-fullscreen="true"]) .mascot-root,
   :global(html[data-reader-bar="true"]) .mascot-root {
@@ -726,10 +1015,8 @@ const serializedConfig = JSON.stringify({
   }
 
   .mascot-stage-shell {
-    position: absolute;
-    bottom: 0;
-    left: 0;
-    transform-origin: bottom left;
+    position: relative;
+    transform-origin: center bottom;
     will-change: opacity, transform;
   }
   .mascot-stage-shell[data-open="false"] {
@@ -762,11 +1049,16 @@ const serializedConfig = JSON.stringify({
     height: clamp(156px, calc(206px * var(--md-mascot-scale, 1)), min(286px, 38vh));
     transition:
       width 180ms var(--md-sys-motion-shape),
-      height 180ms var(--md-sys-motion-shape);
+      height 180ms var(--md-sys-motion-shape),
+      box-shadow 180ms var(--md-sys-motion-emphasized);
   }
   .mascot-viewport[data-mode="setup"] {
     min-width: min(244px, calc(100vw - 24px));
     min-height: 244px;
+  }
+  .mascot-root[data-move-mode="true"] .mascot-viewport {
+    outline: 2px dashed var(--md-sys-color-primary);
+    outline-offset: 2px;
   }
 
   @media (min-width: 640px) {
@@ -787,24 +1079,81 @@ const serializedConfig = JSON.stringify({
     transition: none !important;
   }
 
-  /* M3 Expressive 3-Mode Bilingual Subtitle Card */
+  /* Whisper-Subtle Desktop Hover Drag Handle (hidden at rest, appears smoothly on hover) */
+  .mascot-drag-handle {
+    opacity: 0;
+    pointer-events: none;
+    cursor: grab;
+    touch-action: none;
+    transition:
+      opacity 180ms var(--md-sys-motion-emphasized),
+      background-color 180ms var(--md-sys-motion-emphasized);
+  }
+  .mascot-drag-handle:active {
+    cursor: grabbing;
+  }
+  .mascot-root[data-move-mode="true"] .mascot-drag-handle,
+  .mascot-viewport[data-mode="setup"] .mascot-drag-handle {
+    display: none;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .mascot-viewport[data-mode="ready"]:hover .mascot-drag-handle,
+    .mascot-root[data-dragging="true"] .mascot-drag-handle {
+      opacity: 0.92;
+      pointer-events: auto;
+    }
+  }
+
+  /* Floating Move-Mode Confirm Bar */
+  .mascot-move-bar {
+    position: absolute;
+    left: 0;
+    z-index: 35;
+    pointer-events: auto;
+    white-space: nowrap;
+    transform: translate3d(var(--bar-x, 0px), 0, 0);
+  }
+  .mascot-move-bar[data-bar-v="above"] {
+    bottom: calc(100% + 10px);
+    top: auto;
+  }
+  .mascot-move-bar[data-bar-v="below"] {
+    top: calc(100% + 10px);
+    bottom: auto;
+  }
+
+  /* M3 Expressive 3-Mode Bilingual Subtitle Card (auto-flips above/below & clamps horizontally) */
   .mascot-subtitle-card {
+    position: absolute;
+    left: 0;
+    z-index: 25;
     width: min(calc(100vw - 24px), 366px);
     max-width: calc(100vw - 24px);
     opacity: 0;
-    transform: translate3d(0, 8px, 0) scale(0.97);
+    transform: translate3d(var(--sub-x, 0px), 8px, 0) scale(0.97);
     visibility: hidden;
     pointer-events: none;
-    transform-origin: bottom left;
+    transform-origin: bottom center;
     transition:
       opacity 200ms var(--md-sys-motion-emphasized),
       transform 240ms var(--md-sys-motion-emphasized),
       width 220ms var(--md-sys-motion-shape),
       visibility 0ms linear 220ms;
   }
+  .mascot-subtitle-card[data-sub-v="above"] {
+    bottom: calc(100% + 10px);
+    top: auto;
+    transform-origin: bottom center;
+  }
+  .mascot-subtitle-card[data-sub-v="below"] {
+    top: calc(100% + 10px);
+    bottom: auto;
+    transform-origin: top center;
+    transform: translate3d(var(--sub-x, 0px), -8px, 0) scale(0.97);
+  }
   .mascot-subtitle-card[data-visible="true"] {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: translate3d(var(--sub-x, 0px), 0, 0) scale(1);
     visibility: visible;
     pointer-events: auto;
     transition:
@@ -812,6 +1161,9 @@ const serializedConfig = JSON.stringify({
       transform 260ms var(--md-sys-motion-emphasized),
       width 220ms var(--md-sys-motion-shape),
       visibility 0ms linear 0ms;
+  }
+  .mascot-root[data-dragging="true"] .mascot-subtitle-card {
+    transition: none !important;
   }
 
   @media (min-width: 640px) {
@@ -890,7 +1242,8 @@ const serializedConfig = JSON.stringify({
   @media (prefers-reduced-motion: reduce) {
     .mascot-stage-shell,
     .mascot-viewport,
-    .mascot-subtitle-card {
+    .mascot-subtitle-card,
+    .mascot-drag-handle {
       transition-duration: 0.01ms !important;
     }
   }

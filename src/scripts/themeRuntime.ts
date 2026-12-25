@@ -56,6 +56,8 @@ export interface UserPrefs {
   mascotScale: number; // 60..160 % scale for 3D mascot viewport
   mascotFraming: 'upper' | 'full' | 'closeup'; // camera framing preset
   mascotSubtitleLang: 'zh' | 'en' | 'both'; // subtitle display mode (Chinese, English, or Bilingual)
+  mascotPosX: number | null; // 0..1 normalized horizontal placement (null = default bottom-left)
+  mascotPosY: number | null; // 0..1 normalized vertical placement (null = default bottom-left)
 }
 
 // Bumped to v3 so users immediately receive the high-legibility SPEC_2025 palette
@@ -94,6 +96,8 @@ export function getDefaultPrefs(): UserPrefs {
     mascotScale: 100,
     mascotFraming: 'upper',
     mascotSubtitleLang: 'both',
+    mascotPosX: null,
+    mascotPosY: null,
   };
 }
 
@@ -1228,7 +1232,9 @@ export function updatePrefs(partial: Partial<UserPrefs>): UserPrefs {
         k === 'mascotScale' ||
         k === 'mascotFraming' ||
         k === 'mascotAutoShow' ||
-        k === 'mascotSubtitleLang'
+        k === 'mascotSubtitleLang' ||
+        k === 'mascotPosX' ||
+        k === 'mascotPosY'
     );
   applyPrefs(next, true, { themeOnly, mascotOnly });
   return next;
