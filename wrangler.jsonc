@@ -29,6 +29,12 @@
       "id": "74cea310b54b4576ae13ca3471e7f5fd"
     }
   ],
+  "r2_buckets": [
+    {
+      "binding": "MODEL_R2",
+      "bucket_name": "sonetto-model-base"
+    }
+  ],
   "observability": {
     "enabled": true
   }

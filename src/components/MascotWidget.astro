@@ -175,6 +175,7 @@ const serializedConfig = JSON.stringify({
     hasLoadedModel: boolean;
     isLoading: boolean;
     cloudAvailable: boolean;
+    cloudReason: string;
     expressions: MascotExpressionInfo[];
     activeExpressionId: string | null;
     modelName: string;
@@ -220,6 +221,7 @@ const serializedConfig = JSON.stringify({
     let isLoading = false;
     let hasLoadedModel = false;
     let cloudAvailable = false;
+    let cloudReason = '';
     let engine: MmdMascotEngine | null = null;
     let framing: MascotFraming = cfg.defaultFraming || 'upper';
     let subtitleLang: MascotSubtitleLang = cfg.defaultSubtitleLang || 'both';
@@ -254,6 +256,7 @@ const serializedConfig = JSON.stringify({
         hasLoadedModel,
         isLoading,
         cloudAvailable,
+        cloudReason,
         expressions: [...expressions],
         activeExpressionId,
         modelName,
@@ -400,25 +403,34 @@ const serializedConfig = JSON.stringify({
       const localUrl = (cfg.localDevModelUrl || '').trim();
       if (localUrl) {
         cloudAvailable = true;
+        cloudReason = '';
         return { modelUrl: localUrl, modelName: '3D 模型' };
       }
       try {
         const res = await fetch(cfg.statusEndpoint || '/api/model-asset/status', {
+          cache: 'no-store',
           headers: { Accept: 'application/json' },
         });
         if (res.ok && (res.headers.get('content-type') || '').includes('application/json')) {
           const data = (await res.json()) as {
             ok?: boolean;
             available?: boolean;
+            reason?: string;
             modelUrl?: string;
             modelName?: string;
           };
           if (data.ok && data.available && data.modelUrl) {
             cloudAvailable = true;
+            cloudReason = '';
             return { modelUrl: data.modelUrl, modelName: data.modelName || '3D 模型' };
           }
+          cloudReason = data.reason || 'model_missing';
+        } else {
+          cloudReason = 'endpoint_unavailable';
         }
-      } catch {}
+      } catch {
+        cloudReason = 'network_error';
+      }
       cloudAvailable = false;
       return { modelUrl: '', modelName: '' };
     };

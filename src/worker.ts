@@ -85,6 +85,7 @@ interface Env {
   SITE_KV?: KVNamespaceLike;
   SPONSORS_KV?: KVNamespaceLike;
   MODEL_R2?: R2BucketLike;
+  'sonetto-model-base'?: R2BucketLike;
   MODEL_ASSET_ENTRY?: string;
   AFDIAN_USER_ID?: string;
   AFDIAN_TOKEN?: string;
@@ -1652,8 +1653,9 @@ async function handleAdminRoute(request: Request, env: Env, url: URL): Promise<R
 
   // 12. GET & DELETE /api/admin/model — inspect or clear private Cloudflare R2 3D model
   if (path === '/api/admin/model') {
+    const modelBucket = getModelR2Bucket(env);
     if (request.method === 'GET') {
-      if (!env.MODEL_R2) {
+      if (!modelBucket) {
         return jsonResponse({
           ok: true,
           r2Bound: false,
@@ -1675,11 +1677,11 @@ async function handleAdminRoute(request: Request, env: Env, url: URL): Promise<R
     }
 
     if (request.method === 'DELETE') {
-      if (!env.MODEL_R2) {
+      if (!modelBucket) {
         return jsonResponse({ error: '尚未在 Cloudflare 绑定 R2 存储桶（变量名：MODEL_R2）' }, 503);
       }
       try {
-        const deletedCount = await deleteR2PrefixObjects(env.MODEL_R2, 'mmd/', new Set());
+        const deletedCount = await deleteR2PrefixObjects(modelBucket, 'mmd/', new Set());
         return jsonResponse({ ok: true, deletedCount });
       } catch (err) {
         return jsonResponse(
@@ -1694,15 +1696,16 @@ async function handleAdminRoute(request: Request, env: Env, url: URL): Promise<R
 
   // 13. PUT /api/admin/model/file?key=mmd/... — upload a single extracted model/texture file to R2
   if (path === '/api/admin/model/file') {
+    const modelBucket = getModelR2Bucket(env);
     if (request.method !== 'PUT' && request.method !== 'POST') {
       return jsonResponse({ error: 'Method Not Allowed' }, 405);
     }
-    if (!env.MODEL_R2) {
+    if (!modelBucket) {
       return jsonResponse({ error: '尚未在 Cloudflare 绑定 R2 存储桶（变量名：MODEL_R2）' }, 503);
     }
     const rawKey = url.searchParams.get('key') || '';
     const key = normalizeModelR2Key(rawKey, true);
-    if (!key) {
+    if (!key || !key.startsWith('mmd/')) {
       return jsonResponse({ error: '非法文件路径或不支持的文件扩展名' }, 400);
     }
     const contentLen = Number(request.headers.get('Content-Length') || '0');
@@ -1717,7 +1720,7 @@ async function handleAdminRoute(request: Request, env: Env, url: URL): Promise<R
       if (buf.byteLength > MAX_MODEL_FILE_BYTES) {
         return jsonResponse({ error: `单文件体积超出限制（最大 ${Math.round(MAX_MODEL_FILE_BYTES / 1024 / 1024)} MB）` }, 413);
       }
-      await env.MODEL_R2.put(key, buf, {
+      await modelBucket.put(key, buf, {
         httpMetadata: { contentType: guessModelAssetContentType(key) },
       });
       return jsonResponse({ ok: true, key, size: buf.byteLength });
@@ -1731,10 +1734,11 @@ async function handleAdminRoute(request: Request, env: Env, url: URL): Promise<R
 
   // 14. POST /api/admin/model/manifest — atomically activate uploaded model & clean up stale files
   if (path === '/api/admin/model/manifest') {
+    const modelBucket = getModelR2Bucket(env);
     if (request.method !== 'POST') {
       return jsonResponse({ error: 'Method Not Allowed' }, 405);
     }
-    if (!env.MODEL_R2) {
+    if (!modelBucket) {
       return jsonResponse({ error: '尚未在 Cloudflare 绑定 R2 存储桶（变量名：MODEL_R2）' }, 503);
     }
     let body: {
@@ -1750,10 +1754,10 @@ async function handleAdminRoute(request: Request, env: Env, url: URL): Promise<R
 
     const entryKey = normalizeModelR2Key(typeof body.entryKey === 'string' ? body.entryKey : '', true);
     if (!entryKey || !/\.(pmx|pmd)$/i.test(entryKey)) {
-      return jsonResponse({ error: '入口模型路径无效，必须为 mmd/ 下的 .pmx 或 .pmd 文件' }, 400);
+      return jsonResponse({ error: '入口模型路径无效，必须为 .pmx 或 .pmd 文件' }, 400);
     }
 
-    const entryHead = await env.MODEL_R2.head(entryKey);
+    const entryHead = await modelBucket.head(entryKey);
     if (!entryHead) {
       return jsonResponse({ error: '入口模型文件尚未上传到 R2，请重试' }, 400);
     }
@@ -1790,7 +1794,7 @@ async function handleAdminRoute(request: Request, env: Env, url: URL): Promise<R
     };
 
     try {
-      await env.MODEL_R2.put(MODEL_R2_MANIFEST_KEY, JSON.stringify(manifest), {
+      await modelBucket.put(MODEL_R2_MANIFEST_KEY, JSON.stringify(manifest), {
         httpMetadata: { contentType: 'application/json; charset=utf-8' },
       });
     } catch (err) {
@@ -1802,7 +1806,7 @@ async function handleAdminRoute(request: Request, env: Env, url: URL): Promise<R
 
     let cleanedCount = 0;
     try {
-      cleanedCount = await deleteR2PrefixObjects(env.MODEL_R2, 'mmd/', keepKeys);
+      cleanedCount = await deleteR2PrefixObjects(modelBucket, 'mmd/', keepKeys);
     } catch {
       // Non-fatal: active manifest already points to the new versioned folder
     }
@@ -4740,6 +4744,10 @@ async function deleteR2PrefixObjects(
   return deleted;
 }
 
+function getModelR2Bucket(env: Env): R2BucketLike | undefined {
+  return env.MODEL_R2 || env['sonetto-model-base'];
+}
+
 async function resolveActiveModelStatus(env: Env): Promise<{
   available: boolean;
   reason?: string;
@@ -4750,28 +4758,53 @@ async function resolveActiveModelStatus(env: Env): Promise<{
 }> {
   const fallbackEntry =
     normalizeModelR2Key(env.MODEL_ASSET_ENTRY?.trim() || DEFAULT_MODEL_R2_ENTRY, true) || DEFAULT_MODEL_R2_ENTRY;
-  if (!env.MODEL_R2) {
+  const bucket = getModelR2Bucket(env);
+  if (!bucket) {
     return { available: false, reason: 'r2_unbound', entryKey: fallbackEntry, modelName: '', modelUrl: '', manifest: null };
   }
   try {
-    const manifest = await readModelR2Manifest(env.MODEL_R2);
+    const manifest = await readModelR2Manifest(bucket);
     const entryKey = manifest?.entryKey || fallbackEntry;
-    const head = await env.MODEL_R2.head(entryKey);
-    if (!head) {
+    const head = await bucket.head(entryKey);
+    if (head) {
       return {
-        available: false,
-        reason: 'model_missing',
+        available: true,
         entryKey,
-        modelName: manifest?.modelName || '',
-        modelUrl: '',
+        modelName: manifest?.modelName || entryKey.split('/').pop()?.replace(/\.(pmx|pmd)$/i, '') || '3D 模型',
+        modelUrl: buildModelAssetUrl(entryKey),
         manifest,
       };
     }
+
+    // Fallback: auto-discover any .pmx / .pmd uploaded anywhere in the R2 bucket
+    const listed = await bucket.list({ limit: 500 });
+    const discovered = listed.objects
+      .map((o) => o.key)
+      .filter((k) => /\.(pmx|pmd)$/i.test(k) && Boolean(normalizeModelR2Key(k, true)))
+      .sort((a, b) => {
+        const aPmx = a.toLowerCase().endsWith('.pmx') ? 0 : 1;
+        const bPmx = b.toLowerCase().endsWith('.pmx') ? 0 : 1;
+        if (aPmx !== bPmx) return aPmx - bPmx;
+        return a.split('/').length - b.split('/').length;
+      })[0];
+
+    if (discovered) {
+      const cleanName = discovered.split('/').pop()?.replace(/\.(pmx|pmd)$/i, '') || '3D 模型';
+      return {
+        available: true,
+        entryKey: discovered,
+        modelName: cleanName,
+        modelUrl: buildModelAssetUrl(discovered),
+        manifest,
+      };
+    }
+
     return {
-      available: true,
+      available: false,
+      reason: 'model_missing',
       entryKey,
-      modelName: manifest?.modelName || '3D 模型',
-      modelUrl: buildModelAssetUrl(entryKey),
+      modelName: manifest?.modelName || '',
+      modelUrl: '',
       manifest,
     };
   } catch {
@@ -4809,7 +4842,7 @@ function normalizeModelR2Key(rawPath: string, alreadyDecoded = false): string | 
   ) {
     return null;
   }
-  if (!normalized.startsWith('mmd/') || !ALLOWED_MODEL_ASSET_EXT_RE.test(normalized)) {
+  if (!ALLOWED_MODEL_ASSET_EXT_RE.test(normalized)) {
     return null;
   }
   return normalized;
@@ -4862,11 +4895,12 @@ async function handleModelAssetRoute(request: Request, env: Env, url: URL): Prom
     return jsonResponse(
       { ok: true, available: true, modelUrl: resolved.modelUrl, modelName: resolved.modelName },
       200,
-      'private, max-age=30'
+      'no-store'
     );
   }
 
-  if (!env.MODEL_R2) {
+  const bucket = getModelR2Bucket(env);
+  if (!bucket) {
     return jsonResponse({ ok: false, error: 'Private model storage not configured' }, 404, 'no-store');
   }
 
@@ -4885,7 +4919,7 @@ async function handleModelAssetRoute(request: Request, env: Env, url: URL): Prom
 
   try {
     if (request.method === 'HEAD') {
-      const head = await env.MODEL_R2.head(key);
+      const head = await bucket.head(key);
       if (!head) return new Response(null, { status: 404, headers: { 'Cache-Control': 'no-store' } });
       return new Response(null, {
         status: 200,
@@ -4899,7 +4933,7 @@ async function handleModelAssetRoute(request: Request, env: Env, url: URL): Prom
       });
     }
 
-    const obj = await env.MODEL_R2.get(key);
+    const obj = await bucket.get(key);
     if (!obj) {
       return jsonResponse({ ok: false, error: 'Asset not found' }, 404, 'no-store');
     }

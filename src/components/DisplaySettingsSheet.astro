@@ -1681,6 +1681,7 @@ import { wallpaperConfig } from '../config';
           hasLoadedModel?: boolean;
           isLoading?: boolean;
           cloudAvailable?: boolean;
+          cloudReason?: string;
           expressions?: Array<{ id: string; label: string }>;
           activeExpressionId?: string | null;
         }
@@ -1694,10 +1695,14 @@ import { wallpaperConfig } from '../config';
               ? '展示中'
               : '已关闭'
             : state?.isOpen
-              ? '待导入'
+              ? state?.cloudReason === 'r2_unbound'
+                ? '未绑定 R2'
+                : '待导入'
               : state?.cloudAvailable
                 ? '云端就绪'
-                : '未开启';
+                : state?.cloudReason === 'r2_unbound'
+                  ? '未绑定 R2'
+                  : '未开启';
       }
       if (mascotPowerGroup) {
         const isOpen = Boolean(state?.isOpen);
