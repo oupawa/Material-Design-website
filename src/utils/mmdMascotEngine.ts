@@ -41,7 +41,8 @@ interface TrackedBone {
 
 function findBone(bones: Bone[], patterns: string[]): Bone | null {
   for (const p of patterns) {
-    const exact = bones.find((b) => b.name === p);
+    const lower = p.toLowerCase();
+    const exact = bones.find((b) => b.name === p || b.name.toLowerCase() === lower);
     if (exact) return exact;
   }
   for (const p of patterns) {
@@ -198,10 +199,15 @@ export class MmdMascotEngine {
       if (rect.width <= 0 || rect.height <= 0) return;
       const cx = rect.left + rect.width * 0.5;
       const cy = rect.top + rect.height * 0.32;
-      const nx = (e.clientX - cx) / Math.max(260, window.innerWidth * 0.45);
-      const ny = (e.clientY - cy) / Math.max(220, window.innerHeight * 0.45);
-      this.pointerTargetX = Math.max(-1, Math.min(1, nx));
-      this.pointerTargetY = Math.max(-1, Math.min(1, ny));
+      const dx = e.clientX - cx;
+      const dy = e.clientY - cy;
+      // Asymmetric directional spans so tracking feels balanced in all 4 directions from bottom-left dock
+      const spanX = dx >= 0 ? Math.max(240, (window.innerWidth - cx) * 0.62) : Math.max(110, cx * 0.85);
+      const spanY = dy >= 0 ? Math.max(120, (window.innerHeight - cy) * 0.85) : Math.max(220, cy * 0.72);
+      const rawX = Math.max(-1, Math.min(1, dx / spanX));
+      const rawY = Math.max(-1, Math.min(1, dy / spanY));
+      this.pointerTargetX = Math.sign(rawX) * Math.pow(Math.abs(rawX), 0.85);
+      this.pointerTargetY = Math.sign(rawY) * Math.pow(Math.abs(rawY), 0.85);
     };
     this.onWindowBlurBound = () => {
       this.pointerTargetX = 0;
@@ -210,6 +216,7 @@ export class MmdMascotEngine {
 
     window.addEventListener('pointermove', this.onPointerMoveBound, { passive: true });
     window.addEventListener('blur', this.onWindowBlurBound);
+    document.documentElement.addEventListener('pointerleave', this.onWindowBlurBound);
 
     this.engine.runRenderLoop(() => {
       if (this.paused || this.disposed) return;
@@ -314,18 +321,18 @@ export class MmdMascotEngine {
         this.trackedBones[key] = { bone, baseRot: cur };
       };
 
-      capture('upperBody', ['上半身']);
-      capture('upperBody2', ['上半身2']);
-      capture('neck', ['首']);
-      capture('head', ['頭', '头']);
-      capture('leftShoulder', ['左肩']);
-      capture('rightShoulder', ['右肩']);
-      capture('leftArm', ['左腕']);
-      capture('rightArm', ['右腕']);
-      capture('leftElbow', ['左ひじ', '左肘']);
-      capture('rightElbow', ['右ひじ', '右肘']);
-      capture('leftEye', ['左目', '左眼']);
-      capture('rightEye', ['右目', '右眼']);
+      capture('upperBody', ['上半身', 'upper body', 'spine']);
+      capture('upperBody2', ['上半身2', 'upper body2', 'chest']);
+      capture('neck', ['首', '脖子', '颈', 'neck']);
+      capture('head', ['頭', '头', 'head']);
+      capture('leftShoulder', ['左肩', 'left shoulder', 'shoulder_l']);
+      capture('rightShoulder', ['右肩', 'right shoulder', 'shoulder_r']);
+      capture('leftArm', ['左腕', 'left arm', 'arm_l']);
+      capture('rightArm', ['右腕', 'right arm', 'arm_r']);
+      capture('leftElbow', ['左ひじ', '左肘', 'left elbow', 'elbow_l']);
+      capture('rightElbow', ['右ひじ', '右肘', 'right elbow', 'elbow_r']);
+      capture('leftEye', ['左目', '左眼', 'left eye', 'eye_l']);
+      capture('rightEye', ['右目', '右眼', 'right eye', 'eye_r']);
     }
 
     this.camera.lowerRadiusLimit = Math.max(1.5, this.modelBounds.height * 0.28);
@@ -520,17 +527,17 @@ export class MmdMascotEngine {
     if (!this.container) return;
 
     this.elapsedSec += dt;
-    const smoothFactor = 1 - Math.exp(-dt * 6.5);
+    const smoothFactor = 1 - Math.exp(-dt * 8.5);
     this.pointerSmoothX += (this.pointerTargetX - this.pointerSmoothX) * smoothFactor;
     this.pointerSmoothY += (this.pointerTargetY - this.pointerSmoothY) * smoothFactor;
 
     if (this.tapBoost > 0) {
-      this.tapBoost = Math.max(0, this.tapBoost - dt * 1.45);
+      this.tapBoost = Math.max(0, this.tapBoost - dt * 1.55);
     }
 
     const breath = this.reducedMotion ? 0 : Math.sin(this.elapsedSec * 1.55);
     const sway = this.reducedMotion ? 0 : Math.sin(this.elapsedSec * 0.72);
-    const tapNod = Math.sin(this.tapBoost * Math.PI) * 0.14;
+    const tapNod = Math.sin(this.tapBoost * Math.PI) * 0.12;
 
     // Natural relaxed posture (reduces stiff MMD A-pose arms smoothly to natural resting hang)
     this.applyBoneOffset('leftShoulder', 0, 0, -0.05 + breath * 0.012);
@@ -540,17 +547,19 @@ export class MmdMascotEngine {
     this.applyBoneOffset('leftElbow', 0, 0.14, -0.08);
     this.applyBoneOffset('rightElbow', 0, -0.14, 0.08);
 
-    // Subtle breathing on upper body
-    this.applyBoneOffset('upperBody', breath * 0.014, sway * 0.018, sway * 0.009);
-    this.applyBoneOffset('upperBody2', breath * 0.018, this.pointerSmoothX * 0.05, 0);
+    // Subtle breathing + gentle upper-torso follow toward cursor (Babylon LH: -ry turns right, +rx tilts up)
+    const lookYaw = this.reducedMotion ? 0 : -this.pointerSmoothX * 0.48;
+    const lookPitch = this.reducedMotion ? 0 : -this.pointerSmoothY * 0.30 - tapNod;
+    const lookRoll = this.reducedMotion ? 0 : -this.pointerSmoothX * 0.085;
 
-    // Smooth cursor Look-At on neck, head & eyes
-    const lookYaw = this.reducedMotion ? 0 : -this.pointerSmoothX * 0.24;
-    const lookPitch = this.reducedMotion ? 0 : this.pointerSmoothY * 0.15 + tapNod;
-    this.applyBoneOffset('neck', lookPitch * 0.42, lookYaw * 0.42, 0);
-    this.applyBoneOffset('head', lookPitch * 0.58, lookYaw * 0.58, -this.pointerSmoothX * 0.045);
-    this.applyBoneOffset('leftEye', lookPitch * 0.25, lookYaw * 0.35, 0);
-    this.applyBoneOffset('rightEye', lookPitch * 0.25, lookYaw * 0.35, 0);
+    this.applyBoneOffset('upperBody', breath * 0.014, sway * 0.016, sway * 0.008);
+    this.applyBoneOffset('upperBody2', breath * 0.018 + lookPitch * 0.12, lookYaw * 0.20, lookRoll * 0.25);
+
+    // Expressive cursor Look-At across neck, head & eyes
+    this.applyBoneOffset('neck', lookPitch * 0.42, lookYaw * 0.42, lookRoll * 0.35);
+    this.applyBoneOffset('head', lookPitch * 0.58, lookYaw * 0.58, lookRoll * 0.65);
+    this.applyBoneOffset('leftEye', lookPitch * 0.30, lookYaw * 0.42, 0);
+    this.applyBoneOffset('rightEye', lookPitch * 0.30, lookYaw * 0.42, 0);
 
     // Natural randomized blinking (skipped when an explicit eye expression is selected)
     let blinkWeight = 0;
@@ -657,6 +666,7 @@ export class MmdMascotEngine {
     this.disposed = true;
     window.removeEventListener('pointermove', this.onPointerMoveBound);
     window.removeEventListener('blur', this.onWindowBlurBound);
+    document.documentElement.removeEventListener('pointerleave', this.onWindowBlurBound);
     this.canvas.removeEventListener('wheel', this.onCanvasWheelBound);
     this.clearCurrentModel();
     this.scene.dispose();
