@@ -52,7 +52,7 @@ export interface UserPrefs {
   sidebar: SidebarLayoutMode;
   font: FontPreset;
   lang: LanguageCode;
-  mascotDock: boolean; // desktop bottom-left 3D mascot dock visibility
+  mascotAutoShow: boolean; // auto-show 3D model when cloud asset is configured
   mascotScale: number; // 60..160 % scale for 3D mascot viewport
   mascotFraming: 'upper' | 'full' | 'closeup'; // camera framing preset
 }
@@ -89,7 +89,7 @@ export function getDefaultPrefs(): UserPrefs {
     sidebar: siteConfig.layout.defaultSidebarLayout,
     font: siteConfig.layout.defaultFont,
     lang: siteConfig.lang,
-    mascotDock: true,
+    mascotAutoShow: false,
     mascotScale: 100,
     mascotFraming: 'upper',
   };

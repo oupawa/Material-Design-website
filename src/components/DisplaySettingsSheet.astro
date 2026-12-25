@@ -760,13 +760,13 @@ import { wallpaperConfig } from '../config';
                 id="settings-mascot-status"
                 class="rounded-full bg-surface-container-highest px-2.5 py-0.5 text-[10px] font-bold text-on-surface-variant"
               >
-                未展开
+                未开启
               </span>
             </div>
 
-            <div class="md3-segmented grid w-full grid-cols-2" data-setting-group="mascotDock">
-              <button type="button" data-value="true">显示入口</button>
-              <button type="button" data-value="false">隐藏入口</button>
+            <div class="md3-segmented grid w-full grid-cols-2" id="settings-mascot-power-group">
+              <button type="button" data-mascot-power="open">开启展示</button>
+              <button type="button" data-mascot-power="close">关闭展示</button>
             </div>
 
             <!-- Model Scale Slider (60% - 160%) -->
@@ -803,15 +803,8 @@ import { wallpaperConfig } from '../config';
               <div id="settings-mascot-exp-list" class="flex flex-wrap gap-1.5" />
             </div>
 
-            <!-- Actions: Open/Collapse, Local ZIP, Cloud Check -->
-            <div class="flex flex-wrap items-center gap-2 border-t border-outline-variant/40 pt-3">
-              <button
-                id="settings-mascot-toggle-open-btn"
-                type="button"
-                class="md3-btn md3-btn-tonal h-9 flex-1 px-3 text-xs"
-              >
-                <span id="settings-mascot-toggle-open-label">展开舞台</span>
-              </button>
+            <!-- Actions: Local ZIP & Cloud Check -->
+            <div class="flex items-center gap-2 border-t border-outline-variant/40 pt-3">
               <label class="md3-btn md3-btn-filled md3-ripple h-9 flex-1 cursor-pointer px-3 text-xs">
                 <Icon name="upload" size={14} />
                 <span>导入 .zip</span>
@@ -825,11 +818,10 @@ import { wallpaperConfig } from '../config';
               <button
                 id="settings-mascot-cloud-btn"
                 type="button"
-                class="md3-icon-btn h-9 w-9 shrink-0"
-                title="检测云端模型"
-                aria-label="检测云端模型"
+                class="md3-btn md3-btn-tonal h-9 flex-1 px-3 text-xs"
               >
-                <Icon name="restart_alt" size={16} />
+                <Icon name="restart_alt" size={14} />
+                <span>检测云端</span>
               </button>
             </div>
           </section>
@@ -1221,10 +1213,9 @@ import { wallpaperConfig } from '../config';
     const mascotScaleLabel = document.getElementById('mascot-scale-label');
     const resetMascotScaleBtn = document.getElementById('reset-mascot-scale-btn');
     const mascotStatusBadge = document.getElementById('settings-mascot-status');
+    const mascotPowerGroup = document.getElementById('settings-mascot-power-group');
     const mascotExpWrap = document.getElementById('settings-mascot-exp-wrap');
     const mascotExpList = document.getElementById('settings-mascot-exp-list');
-    const mascotToggleOpenBtn = document.getElementById('settings-mascot-toggle-open-btn');
-    const mascotToggleOpenLabel = document.getElementById('settings-mascot-toggle-open-label');
     const mascotZipInput = document.getElementById('settings-mascot-zip-input') as HTMLInputElement | null;
     const mascotCloudBtn = document.getElementById('settings-mascot-cloud-btn');
     const toggleAutoFocusBtn = document.getElementById('toggle-auto-focus-btn');
@@ -1648,15 +1639,13 @@ import { wallpaperConfig } from '../config';
       }
       if (mascotScaleLabel) mascotScaleLabel.textContent = `${mascotScaleVal}%`;
 
-      const groups = ['mode', 'variant', 'contrast', 'wallpaper', 'postLayout', 'sidebar', 'font', 'lang', 'mascotDock', 'mascotFraming'] as const;
+      const groups = ['mode', 'variant', 'contrast', 'wallpaper', 'postLayout', 'sidebar', 'font', 'lang', 'mascotFraming'] as const;
       for (const group of groups) {
         document.querySelectorAll<HTMLElement>(`[data-setting-group="${group}"] [data-value]`).forEach((btn) => {
           const val =
-            group === 'mascotDock'
-              ? String(prefs.mascotDock !== false)
-              : group === 'mascotFraming'
-                ? String(prefs.mascotFraming || 'upper')
-                : String(prefs[group]);
+            group === 'mascotFraming'
+              ? String(prefs.mascotFraming || 'upper')
+              : String(prefs[group]);
           const active = String(btn.dataset.value) === val;
           btn.classList.toggle('active', active);
           btn.setAttribute('aria-pressed', active ? 'true' : 'false');
@@ -1685,13 +1674,19 @@ import { wallpaperConfig } from '../config';
           : state?.hasLoadedModel
             ? state.isOpen
               ? '展示中'
-              : '已暂停'
+              : '已关闭'
             : state?.isOpen
               ? '待导入'
-              : '未展开';
+              : '未开启';
       }
-      if (mascotToggleOpenLabel) {
-        mascotToggleOpenLabel.textContent = state?.isOpen ? '收起舞台' : '展开舞台';
+      if (mascotPowerGroup) {
+        const isOpen = Boolean(state?.isOpen);
+        mascotPowerGroup.querySelectorAll<HTMLElement>('[data-mascot-power]').forEach((btn) => {
+          const active = (btn.dataset.mascotPower === 'open') === isOpen;
+          btn.classList.toggle('active', active);
+          btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+          btn.dataset.selected = active ? 'true' : 'false';
+        });
       }
 
       const exps = Array.isArray(state?.expressions) ? state.expressions : [];
@@ -2143,8 +2138,6 @@ import { wallpaperConfig } from '../config';
           if (val === undefined) return;
           if (key === 'contrast') {
             getApi()?.updatePrefs({ contrast: Number(val) });
-          } else if (key === 'mascotDock') {
-            getApi()?.updatePrefs({ mascotDock: val === 'true' });
           } else {
             getApi()?.updatePrefs({ [key]: val });
           }
@@ -2181,25 +2174,22 @@ import { wallpaperConfig } from '../config';
       { signal }
     );
 
-    mascotToggleOpenBtn?.addEventListener(
-      'click',
-      () => {
-        const curPrefs = getApi()?.loadPrefs();
-        if (curPrefs && curPrefs.mascotDock === false) {
-          getApi()?.updatePrefs({ mascotDock: true });
-        }
-        window.dispatchEvent(new CustomEvent('lumina:mascot-command', { detail: { action: 'toggle-open' } }));
-      },
-      { signal }
-    );
+    mascotPowerGroup?.querySelectorAll<HTMLButtonElement>('[data-mascot-power]').forEach((btn) => {
+      btn.addEventListener(
+        'click',
+        () => {
+          const open = btn.dataset.mascotPower === 'open';
+          getApi()?.updatePrefs({ mascotAutoShow: open });
+          window.dispatchEvent(new CustomEvent('lumina:mascot-command', { detail: { action: 'toggle-open', open } }));
+        },
+        { signal }
+      );
+    });
 
     mascotCloudBtn?.addEventListener(
       'click',
       () => {
-        const curPrefs = getApi()?.loadPrefs();
-        if (curPrefs && curPrefs.mascotDock === false) {
-          getApi()?.updatePrefs({ mascotDock: true });
-        }
+        getApi()?.updatePrefs({ mascotAutoShow: true });
         window.dispatchEvent(new CustomEvent('lumina:mascot-command', { detail: { action: 'load-cloud' } }));
       },
       { signal }
@@ -2210,10 +2200,6 @@ import { wallpaperConfig } from '../config';
       () => {
         const file = mascotZipInput.files?.[0];
         if (file) {
-          const curPrefs = getApi()?.loadPrefs();
-          if (curPrefs && curPrefs.mascotDock === false) {
-            getApi()?.updatePrefs({ mascotDock: true });
-          }
           window.dispatchEvent(new CustomEvent('lumina:mascot-command', { detail: { action: 'load-zip', file } }));
         }
         mascotZipInput.value = '';

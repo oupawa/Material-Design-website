@@ -1,6 +1,5 @@
 ---
 import Icon from './Icon.astro';
-import ExpressiveShape from './ExpressiveShape.astro';
 import M3LoadingIndicator from './M3LoadingIndicator.astro';
 import { mascotConfig, siteConfig } from '../config';
 
@@ -19,8 +18,7 @@ const serializedConfig = JSON.stringify({
     transition:persist="lumina-3d-mascot"
     data-mascot-config={serializedConfig}
     data-open="false"
-    data-visible="true"
-    class="mascot-root fixed bottom-5 left-5 z-[44] hidden lg:block"
+    class="mascot-root pointer-events-none fixed bottom-5 left-5 z-[44] hidden lg:block"
   >
     <!-- Expanded 3D Mascot Floating Stage -->
     <div
@@ -133,26 +131,6 @@ const serializedConfig = JSON.stringify({
         </div>
       </div>
     </div>
-
-    <!-- Compact M3 Expressive Bottom-Left Dock FAB (48×48, symmetrical twin of Music FAB) -->
-    <button
-      id="mascot-dock-toggle"
-      type="button"
-      data-open="false"
-      class="mascot-dock-fab md3-ripple relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden bg-surface-container-high text-on-surface shadow-lg ring-1 ring-outline-variant/50"
-      aria-label="展开或收起 3D 模型"
-      aria-expanded="false"
-      title="展开 3D 模型"
-    >
-      <span class="relative flex h-9 w-9 shrink-0 items-center justify-center">
-        <ExpressiveShape
-          variant="soft-burst"
-          size={36}
-          class="mascot-fab-shape h-9 w-9 text-tertiary-container transition-transform duration-300"
-        />
-        <Icon name="auto_awesome" size={16} class="absolute text-on-tertiary-container" />
-      </span>
-    </button>
   </div>
 )}
 
@@ -192,7 +170,6 @@ const serializedConfig = JSON.stringify({
     const viewport = document.getElementById('mascot-viewport');
     const halo = document.getElementById('mascot-halo');
     const canvas = document.getElementById('mascot-canvas') as HTMLCanvasElement | null;
-    const dockToggle = document.getElementById('mascot-dock-toggle');
     const speechPill = document.getElementById('mascot-speech-pill');
 
     const loadingPanel = document.getElementById('mascot-loading-panel');
@@ -223,10 +200,11 @@ const serializedConfig = JSON.stringify({
         string,
         {
           loadPrefs?: () => {
-            mascotDock?: boolean;
+            mascotAutoShow?: boolean;
             mascotScale?: number;
             mascotFraming?: MascotFraming;
           };
+          updatePrefs?: (patch: Record<string, unknown>) => void;
           showSnackbar?: (m: string) => void;
         }
       >).__LUMINA__;
@@ -247,12 +225,6 @@ const serializedConfig = JSON.stringify({
     const syncFromPrefs = () => {
       try {
         const prefs = getLumina()?.loadPrefs?.();
-        const showDock = prefs ? prefs.mascotDock !== false : true;
-        root.dataset.visible = showDock ? 'true' : 'false';
-        if (!showDock && isOpen) {
-          setOpen(false);
-        }
-
         const scale = Math.max(60, Math.min(160, Number.isFinite(prefs?.mascotScale) ? Number(prefs!.mascotScale) : 100));
         document.documentElement.style.setProperty('--md-mascot-scale', String(scale / 100));
 
@@ -314,12 +286,14 @@ const serializedConfig = JSON.stringify({
       return engine;
     };
 
-    const probeAndLoadCloudModel = async (manualRetry = false) => {
+    const probeAndLoadCloudModel = async (manualRetry = false, silentIfMissing = false) => {
       if (isLoading) return;
       isLoading = true;
       publishState();
-      if (loadingPct) loadingPct.textContent = '0%';
-      syncPanels('loading');
+      if (!silentIfMissing) {
+        if (loadingPct) loadingPct.textContent = '0%';
+        syncPanels('loading');
+      }
 
       try {
         let modelUrl = (cfg.localDevModelUrl || '').trim();
@@ -342,15 +316,22 @@ const serializedConfig = JSON.stringify({
         }
 
         if (!modelUrl) {
+          if (silentIfMissing) {
+            return;
+          }
           syncPanels('setup', '3D 模型展示', '拖入或选择本地 .zip 模型包即可预览');
           if (manualRetry) getLumina()?.showSnackbar?.('未检测到云端模型，可选择本地 .zip 预览');
           return;
         }
 
+        if (!isOpen) setOpen(true, false);
+        if (loadingPct) loadingPct.textContent = '0%';
+        syncPanels('loading');
         const eng = await ensureEngine();
         eng.resume();
         await eng.loadFromUrl(modelUrl, '3D 模型');
       } catch (err) {
+        if (silentIfMissing) return;
         const msg = err instanceof Error ? err.message : '模型加载失败';
         syncPanels('setup', '模型加载异常', `${msg}，请重试或选择本地 .zip`);
       } finally {
@@ -387,11 +368,6 @@ const serializedConfig = JSON.stringify({
         stageShell.dataset.open = open ? 'true' : 'false';
         stageShell.setAttribute('aria-hidden', open ? 'false' : 'true');
       }
-      if (dockToggle) {
-        dockToggle.dataset.open = open ? 'true' : 'false';
-        dockToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
-        dockToggle.title = open ? '收起 3D 模型' : '展开 3D 模型';
-      }
       if (!open) {
         engine?.pause();
       } else if (hasLoadedModel) {
@@ -405,8 +381,10 @@ const serializedConfig = JSON.stringify({
     };
 
     // Controls bindings
-    dockToggle?.addEventListener('click', () => setOpen(!isOpen));
-    setupCloseBtn?.addEventListener('click', () => setOpen(false));
+    setupCloseBtn?.addEventListener('click', () => {
+      getLumina()?.updatePrefs?.({ mascotAutoShow: false });
+      setOpen(false);
+    });
     retryR2Btn?.addEventListener('click', () => void probeAndLoadCloudModel(true));
     openSettingsBtn?.addEventListener('click', () => {
       window.dispatchEvent(new CustomEvent('lumina:open-settings', { detail: { section: 'mascot' } }));
@@ -514,6 +492,11 @@ const serializedConfig = JSON.stringify({
 
     syncFromPrefs();
     publishState();
+
+    // Silently restore cloud-hosted 3D model on page load only when user enabled auto-show
+    if (getLumina()?.loadPrefs?.()?.mascotAutoShow === true && window.innerWidth >= 1024) {
+      void probeAndLoadCloudModel(false, true);
+    }
   }
 
   if (document.readyState !== 'loading') {
@@ -523,10 +506,6 @@ const serializedConfig = JSON.stringify({
 </script>
 
 <style>
-  .mascot-root[data-visible="false"] {
-    display: none !important;
-  }
-
   :global(html[data-immersive="true"]) .mascot-root,
   :global(html[data-music-fullscreen="true"]) .mascot-root {
     opacity: 0 !important;
@@ -536,7 +515,7 @@ const serializedConfig = JSON.stringify({
 
   .mascot-stage-shell {
     position: absolute;
-    bottom: 3.75rem;
+    bottom: 0;
     left: 0;
     transform-origin: bottom left;
     will-change: opacity, transform;
@@ -590,31 +569,5 @@ const serializedConfig = JSON.stringify({
       opacity 200ms var(--md-sys-motion-emphasized),
       transform 260ms var(--md-sys-motion-emphasized),
       visibility 0ms linear 0ms;
-  }
-
-  .mascot-dock-fab {
-    border-radius: 16px;
-    cursor: pointer;
-    transition:
-      border-radius 220ms var(--md-sys-motion-shape),
-      background-color 200ms var(--md-sys-motion-emphasized),
-      transform 200ms var(--md-sys-motion-shape);
-  }
-  .mascot-dock-fab:active {
-    transform: scale(0.94);
-    border-radius: 12px;
-  }
-  .mascot-dock-fab[data-open="true"] {
-    border-radius: 24px;
-    background-color: var(--md-sys-color-tertiary-container);
-  }
-  @media (hover: hover) and (pointer: fine) {
-    .mascot-dock-fab:hover {
-      border-radius: 24px;
-      background-color: var(--md-sys-color-surface-container-highest);
-    }
-    .mascot-dock-fab[data-open="true"]:hover {
-      background-color: var(--md-sys-color-tertiary-container);
-    }
   }
 </style>
