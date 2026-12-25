@@ -53,6 +53,8 @@ export interface UserPrefs {
   font: FontPreset;
   lang: LanguageCode;
   mascotDock: boolean; // desktop bottom-left 3D mascot dock visibility
+  mascotScale: number; // 60..160 % scale for 3D mascot viewport
+  mascotFraming: 'upper' | 'full' | 'closeup'; // camera framing preset
 }
 
 // Bumped to v3 so users immediately receive the high-legibility SPEC_2025 palette
@@ -88,6 +90,8 @@ export function getDefaultPrefs(): UserPrefs {
     font: siteConfig.layout.defaultFont,
     lang: siteConfig.lang,
     mascotDock: true,
+    mascotScale: 100,
+    mascotFraming: 'upper',
   };
 }
 
@@ -1046,6 +1050,8 @@ export function applyPrefs(
 
     // Google Sans Flex variable ROND axis (when font === 'rounded', push higher)
     root.style.setProperty('--md-font-rond', String(effectiveRond));
+    const mascotScale = Math.max(60, Math.min(160, Number.isFinite(prefs.mascotScale) ? prefs.mascotScale : 100));
+    root.style.setProperty('--md-mascot-scale', String(mascotScale / 100));
 
     // Wallpaper image, scrim dimness, blur & focal framing position
     const dim = Math.max(0, Math.min(90, Number.isFinite(prefs.wallpaperDim) ? prefs.wallpaperDim : 50));

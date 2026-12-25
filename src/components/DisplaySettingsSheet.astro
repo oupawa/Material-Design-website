@@ -745,19 +745,92 @@ import { wallpaperConfig } from '../config';
             </div>
           </section>
 
-          <!-- Desktop Bottom-Left 3D Mascot Dock -->
-          <section class="m3e-seg-item hidden space-y-3 p-4 lg:block">
-            <div class="flex items-center gap-3">
-              <span class="m3e-icon-badge tone-mix-pt h-8 w-8">
-                <Icon name="auto_awesome" size={16} />
+          <!-- Desktop Bottom-Left 3D Model Showcase Settings -->
+          <section id="mascot-settings-section" class="m3e-seg-item hidden space-y-3.5 p-4 lg:block">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-3">
+                <span class="m3e-icon-badge tone-mix-pt h-8 w-8">
+                  <Icon name="auto_awesome" size={16} />
+                </span>
+                <h3 class="text-xs font-bold tracking-wide text-on-surface">
+                  3D 模型展示
+                </h3>
+              </div>
+              <span
+                id="settings-mascot-status"
+                class="rounded-full bg-surface-container-highest px-2.5 py-0.5 text-[10px] font-bold text-on-surface-variant"
+              >
+                未展开
               </span>
-              <h3 class="text-xs font-bold tracking-wide text-on-surface">
-                左下角 3D 看板娘
-              </h3>
             </div>
+
             <div class="md3-segmented grid w-full grid-cols-2" data-setting-group="mascotDock">
-              <button type="button" data-value="true">显示</button>
-              <button type="button" data-value="false">隐藏</button>
+              <button type="button" data-value="true">显示入口</button>
+              <button type="button" data-value="false">隐藏入口</button>
+            </div>
+
+            <!-- Model Scale Slider (60% - 160%) -->
+            <div class="space-y-1.5 border-t border-outline-variant/40 pt-3">
+              <div class="flex items-center justify-between gap-2 text-xs text-on-surface-variant">
+                <span class="font-semibold">模型大小</span>
+                <div class="flex items-center gap-2">
+                  <span id="mascot-scale-label" class="m3e-tabular font-mono font-bold text-primary">100%</span>
+                  <button
+                    id="reset-mascot-scale-btn"
+                    type="button"
+                    class="cursor-pointer text-[11px] font-bold text-primary transition-opacity hover:opacity-80"
+                  >
+                    重置
+                  </button>
+                </div>
+              </div>
+              <M3Slider id="mascot-scale-slider" min={60} max={160} step={5} value={100} ariaLabel="3D 模型大小" />
+            </div>
+
+            <!-- Camera Framing -->
+            <div class="space-y-1.5">
+              <span class="block text-xs font-semibold text-on-surface-variant">镜头视角</span>
+              <div class="md3-segmented grid w-full grid-cols-3" data-setting-group="mascotFraming">
+                <button type="button" data-value="upper">半身</button>
+                <button type="button" data-value="full">全身</button>
+                <button type="button" data-value="closeup">近景</button>
+              </div>
+            </div>
+
+            <!-- Dynamic Model Expressions (auto-populated once model loads) -->
+            <div id="settings-mascot-exp-wrap" class="hidden space-y-1.5 border-t border-outline-variant/40 pt-3">
+              <span class="block text-xs font-semibold text-on-surface-variant">表情切换</span>
+              <div id="settings-mascot-exp-list" class="flex flex-wrap gap-1.5" />
+            </div>
+
+            <!-- Actions: Open/Collapse, Local ZIP, Cloud Check -->
+            <div class="flex flex-wrap items-center gap-2 border-t border-outline-variant/40 pt-3">
+              <button
+                id="settings-mascot-toggle-open-btn"
+                type="button"
+                class="md3-btn md3-btn-tonal h-9 flex-1 px-3 text-xs"
+              >
+                <span id="settings-mascot-toggle-open-label">展开舞台</span>
+              </button>
+              <label class="md3-btn md3-btn-filled md3-ripple h-9 flex-1 cursor-pointer px-3 text-xs">
+                <Icon name="upload" size={14} />
+                <span>导入 .zip</span>
+                <input
+                  id="settings-mascot-zip-input"
+                  type="file"
+                  accept=".zip,application/zip"
+                  class="hidden"
+                />
+              </label>
+              <button
+                id="settings-mascot-cloud-btn"
+                type="button"
+                class="md3-icon-btn h-9 w-9 shrink-0"
+                title="检测云端模型"
+                aria-label="检测云端模型"
+              >
+                <Icon name="restart_alt" size={16} />
+              </button>
             </div>
           </section>
 
@@ -1143,6 +1216,17 @@ import { wallpaperConfig } from '../config';
     const bgPosXLabel = document.getElementById('bg-pos-x-label');
     const bgPosYSlider = document.getElementById('bg-pos-y-slider') as HTMLInputElement | null;
     const bgPosYLabel = document.getElementById('bg-pos-y-label');
+    const mascotSettingsSection = document.getElementById('mascot-settings-section');
+    const mascotScaleSlider = document.getElementById('mascot-scale-slider') as HTMLInputElement | null;
+    const mascotScaleLabel = document.getElementById('mascot-scale-label');
+    const resetMascotScaleBtn = document.getElementById('reset-mascot-scale-btn');
+    const mascotStatusBadge = document.getElementById('settings-mascot-status');
+    const mascotExpWrap = document.getElementById('settings-mascot-exp-wrap');
+    const mascotExpList = document.getElementById('settings-mascot-exp-list');
+    const mascotToggleOpenBtn = document.getElementById('settings-mascot-toggle-open-btn');
+    const mascotToggleOpenLabel = document.getElementById('settings-mascot-toggle-open-label');
+    const mascotZipInput = document.getElementById('settings-mascot-zip-input') as HTMLInputElement | null;
+    const mascotCloudBtn = document.getElementById('settings-mascot-cloud-btn');
     const toggleAutoFocusBtn = document.getElementById('toggle-auto-focus-btn');
     const autoFocusLabel = document.getElementById('auto-focus-label');
     const resetBgPosBtn = document.getElementById('reset-bg-pos-btn');
@@ -1557,15 +1641,73 @@ import { wallpaperConfig } from '../config';
         btn.classList.toggle('active', isMatch);
       });
 
-      const groups = ['mode', 'variant', 'contrast', 'wallpaper', 'postLayout', 'sidebar', 'font', 'lang', 'mascotDock'] as const;
+      const mascotScaleVal = Number.isFinite(prefs.mascotScale) ? Math.round(prefs.mascotScale) : 100;
+      if (mascotScaleSlider) {
+        mascotScaleSlider.value = String(mascotScaleVal);
+        syncM3Slider(mascotScaleSlider);
+      }
+      if (mascotScaleLabel) mascotScaleLabel.textContent = `${mascotScaleVal}%`;
+
+      const groups = ['mode', 'variant', 'contrast', 'wallpaper', 'postLayout', 'sidebar', 'font', 'lang', 'mascotDock', 'mascotFraming'] as const;
       for (const group of groups) {
         document.querySelectorAll<HTMLElement>(`[data-setting-group="${group}"] [data-value]`).forEach((btn) => {
-          const val = group === 'mascotDock' ? String(prefs.mascotDock !== false) : String(prefs[group]);
+          const val =
+            group === 'mascotDock'
+              ? String(prefs.mascotDock !== false)
+              : group === 'mascotFraming'
+                ? String(prefs.mascotFraming || 'upper')
+                : String(prefs[group]);
           const active = String(btn.dataset.value) === val;
           btn.classList.toggle('active', active);
           btn.setAttribute('aria-pressed', active ? 'true' : 'false');
           btn.dataset.selected = active ? 'true' : 'false';
         });
+      }
+
+      syncMascotSettingsState();
+    };
+
+    const syncMascotSettingsState = () => {
+      const state = (window as unknown as Record<
+        string,
+        {
+          isOpen?: boolean;
+          hasLoadedModel?: boolean;
+          isLoading?: boolean;
+          expressions?: Array<{ id: string; label: string }>;
+          activeExpressionId?: string | null;
+        }
+      >).__SONETTO_MASCOT_STATE__;
+
+      if (mascotStatusBadge) {
+        mascotStatusBadge.textContent = state?.isLoading
+          ? '加载中'
+          : state?.hasLoadedModel
+            ? state.isOpen
+              ? '展示中'
+              : '已暂停'
+            : state?.isOpen
+              ? '待导入'
+              : '未展开';
+      }
+      if (mascotToggleOpenLabel) {
+        mascotToggleOpenLabel.textContent = state?.isOpen ? '收起舞台' : '展开舞台';
+      }
+
+      const exps = Array.isArray(state?.expressions) ? state.expressions : [];
+      if (mascotExpWrap && mascotExpList) {
+        const showExps = Boolean(state?.hasLoadedModel && exps.length > 0);
+        mascotExpWrap.classList.toggle('hidden', !showExps);
+        if (showExps) {
+          const activeId = state?.activeExpressionId || null;
+          const items = [{ id: '', label: '默认' }, ...exps];
+          mascotExpList.innerHTML = items
+            .map((it) => {
+              const isAct = (it.id || null) === activeId;
+              return `<button type="button" data-mascot-exp-id="${escHtml(it.id)}" class="md3-chip h-7 px-2.5 text-[11px] ${isAct ? 'active' : ''}">${escHtml(it.label)}</button>`;
+            })
+            .join('');
+        }
       }
     };
 
@@ -1583,6 +1725,11 @@ import { wallpaperConfig } from '../config';
         setDisclosureOpen(profileBgSection, true);
         window.setTimeout(() => {
           profileBgSection.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }, 160);
+      } else if (detail?.section === 'mascot' && mascotSettingsSection) {
+        switchSettingsTab('layout');
+        window.setTimeout(() => {
+          mascotSettingsSection.scrollIntoView({ behavior: 'smooth', block: 'center' });
         }, 160);
       } else if (detail?.section === 'wallpaper-tune') {
         switchSettingsTab('wallpaper');
@@ -1613,6 +1760,9 @@ import { wallpaperConfig } from '../config';
     window.addEventListener('lumina:wallpaper-resolved', syncUIIfOpen, { signal });
     window.addEventListener('lumina:r1999-pool-synced', syncUIIfOpen, { signal });
     window.addEventListener('lumina:focal-updated', syncUIIfOpen, { signal });
+    window.addEventListener('lumina:mascot-state', () => {
+      if (backdrop.dataset.open === 'true') syncMascotSettingsState();
+    }, { signal });
 
     document.addEventListener(
       'astro:before-swap',
@@ -2005,6 +2155,82 @@ import { wallpaperConfig } from '../config';
     resetBtn?.addEventListener('click', () => {
       getApi()?.resetPrefs();
     });
+
+    // 3D Model Showcase Settings Controls
+    bindSmoothM3Slider(
+      mascotScaleSlider,
+      (scale) => {
+        document.documentElement.classList.add('md3-mascot-resizing');
+        document.documentElement.style.setProperty('--md-mascot-scale', String(scale / 100));
+        if (mascotScaleLabel) mascotScaleLabel.textContent = `${scale}%`;
+        window.dispatchEvent(new CustomEvent('lumina:mascot-command', { detail: { action: 'resize', scale } }));
+      },
+      (mascotScale) => {
+        document.documentElement.classList.remove('md3-mascot-resizing');
+        getApi()?.updatePrefs({ mascotScale });
+        window.dispatchEvent(new CustomEvent('lumina:mascot-command', { detail: { action: 'resize', scale: mascotScale } }));
+      }
+    );
+
+    resetMascotScaleBtn?.addEventListener(
+      'click',
+      () => {
+        getApi()?.updatePrefs({ mascotScale: 100 });
+        window.dispatchEvent(new CustomEvent('lumina:mascot-command', { detail: { action: 'resize', scale: 100 } }));
+      },
+      { signal }
+    );
+
+    mascotToggleOpenBtn?.addEventListener(
+      'click',
+      () => {
+        const curPrefs = getApi()?.loadPrefs();
+        if (curPrefs && curPrefs.mascotDock === false) {
+          getApi()?.updatePrefs({ mascotDock: true });
+        }
+        window.dispatchEvent(new CustomEvent('lumina:mascot-command', { detail: { action: 'toggle-open' } }));
+      },
+      { signal }
+    );
+
+    mascotCloudBtn?.addEventListener(
+      'click',
+      () => {
+        const curPrefs = getApi()?.loadPrefs();
+        if (curPrefs && curPrefs.mascotDock === false) {
+          getApi()?.updatePrefs({ mascotDock: true });
+        }
+        window.dispatchEvent(new CustomEvent('lumina:mascot-command', { detail: { action: 'load-cloud' } }));
+      },
+      { signal }
+    );
+
+    mascotZipInput?.addEventListener(
+      'change',
+      () => {
+        const file = mascotZipInput.files?.[0];
+        if (file) {
+          const curPrefs = getApi()?.loadPrefs();
+          if (curPrefs && curPrefs.mascotDock === false) {
+            getApi()?.updatePrefs({ mascotDock: true });
+          }
+          window.dispatchEvent(new CustomEvent('lumina:mascot-command', { detail: { action: 'load-zip', file } }));
+        }
+        mascotZipInput.value = '';
+      },
+      { signal }
+    );
+
+    mascotExpList?.addEventListener(
+      'click',
+      (e) => {
+        const btn = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>('[data-mascot-exp-id]');
+        if (!btn) return;
+        const id = btn.dataset.mascotExpId || null;
+        window.dispatchEvent(new CustomEvent('lumina:mascot-command', { detail: { action: 'set-expression', id } }));
+      },
+      { signal }
+    );
 
     // Profile Card Header Background Controls
     document.querySelectorAll<HTMLElement>('.profile-bg-preset-btn').forEach((btn) => {

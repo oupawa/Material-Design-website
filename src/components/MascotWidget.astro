@@ -19,7 +19,6 @@ const serializedConfig = JSON.stringify({
     transition:persist="lumina-3d-mascot"
     data-mascot-config={serializedConfig}
     data-open="false"
-    data-expanded="false"
     data-visible="true"
     class="mascot-root fixed bottom-5 left-5 z-[44] hidden lg:block"
   >
@@ -27,7 +26,6 @@ const serializedConfig = JSON.stringify({
     <div
       id="mascot-stage-shell"
       data-open="false"
-      data-expanded="false"
       aria-hidden="true"
       class="mascot-stage-shell relative flex flex-col justify-end"
     >
@@ -56,7 +54,7 @@ const serializedConfig = JSON.stringify({
         <canvas
           id="mascot-canvas"
           class="relative z-10 block h-full w-full cursor-grab touch-none active:cursor-grabbing"
-          aria-label="3D 看板娘交互舞台（拖动旋转视角，点击互动）"
+          aria-label="3D 模型交互舞台"
         />
 
         <!-- State 1: Loading Overlay -->
@@ -66,31 +64,28 @@ const serializedConfig = JSON.stringify({
         >
           <M3LoadingIndicator size="sm" contained label="正在加载 3D 模型" />
           <div class="space-y-1">
-            <p class="text-xs font-extrabold text-on-surface">正在加载 3D 看板娘...</p>
+            <p class="text-xs font-extrabold text-on-surface">正在加载 3D 模型...</p>
             <p id="mascot-loading-pct" class="m3e-tabular font-mono text-[11px] font-semibold text-primary">0%</p>
           </div>
         </div>
 
-        <!-- State 2: R2 Waiting / Private Local Preview Card -->
+        <!-- State 2: Local Preview / Waiting Card -->
         <div
           id="mascot-setup-panel"
           class="hidden absolute inset-0 z-20 flex-col justify-between rounded-[28px] bg-surface-container-high/95 p-4 text-on-surface shadow-2xl ring-1 ring-outline-variant/45 backdrop-blur-md"
         >
-          <div class="flex items-start justify-between gap-2">
+          <div class="flex items-center justify-between gap-2">
             <div class="flex items-center gap-2.5">
               <span class="m3e-icon-badge tone-primary h-9 w-9">
                 <Icon name="auto_awesome" size={18} />
               </span>
-              <div class="min-w-0">
-                <p class="truncate text-xs font-extrabold text-on-surface">{mascotConfig.credits.character}</p>
-                <p id="mascot-setup-subtitle" class="truncate text-[11px] text-on-surface-variant">私有 R2 托管待就绪</p>
-              </div>
+              <span id="mascot-setup-title" class="truncate text-xs font-extrabold text-on-surface">3D 模型展示</span>
             </div>
             <button
               id="mascot-setup-close"
               type="button"
               class="md3-icon-btn h-8 w-8 shrink-0"
-              aria-label="收起看板娘"
+              aria-label="收起模型舞台"
               title="收起"
             >
               <Icon name="close" size={18} />
@@ -103,11 +98,11 @@ const serializedConfig = JSON.stringify({
           >
             <Icon name="upload" size={24} class="text-primary" />
             <p id="mascot-setup-message" class="text-[11px] leading-relaxed text-on-surface-variant">
-              获授权并上传至 Cloudflare 私有 R2 后将自动加载；现在也可在本地拖入 <code class="font-mono text-primary">.zip</code> 直接在浏览器内存预览（不上传服务器）。
+              拖入或选择本地 <code class="font-mono text-primary">.zip</code> 模型包即可预览
             </p>
             <label class="md3-btn md3-btn-filled md3-ripple h-9 cursor-pointer px-4 text-xs">
               <Icon name="upload" size={15} />
-              <span>选择本地 .zip 预览</span>
+              <span>选择本地 .zip</span>
               <input
                 id="mascot-zip-input"
                 type="file"
@@ -124,140 +119,18 @@ const serializedConfig = JSON.stringify({
               class="md3-btn md3-btn-tonal h-8 px-3 text-[11px]"
             >
               <Icon name="restart_alt" size={14} />
-              <span>检测云端模型</span>
+              <span>检测云端</span>
             </button>
             <button
-              id="mascot-setup-credits-btn"
+              id="mascot-open-settings-btn"
               type="button"
               class="md3-btn md3-btn-text h-8 px-2.5 text-[11px]"
             >
-              <Icon name="info" size={14} />
-              <span>借物表</span>
+              <Icon name="tune" size={14} />
+              <span>外观设置</span>
             </button>
           </div>
         </div>
-      </div>
-
-      <!-- Compact M3 Expressive Floating Action Pill (shown when model is loaded) -->
-      <div
-        id="mascot-controls-bar"
-        class="mascot-controls-bar hidden mt-1.5 items-center gap-1 self-start rounded-full bg-surface-container-high/92 p-1 text-on-surface shadow-lg ring-1 ring-outline-variant/45 backdrop-blur-md"
-      >
-        <button
-          id="mascot-framing-btn"
-          type="button"
-          class="md3-chip h-8 border-0 bg-surface-container px-2.5 text-[11px] font-bold"
-          title="切换视角（半身 / 全身 / 近景）"
-        >
-          <span id="mascot-framing-label">半身</span>
-        </button>
-
-        <button
-          id="mascot-exp-btn"
-          type="button"
-          class="md3-chip hidden h-8 border-0 bg-surface-container px-2.5 text-[11px] font-bold"
-          title="切换模型表情"
-        >
-          <span id="mascot-exp-label">表情</span>
-        </button>
-
-        <button
-          id="mascot-size-btn"
-          type="button"
-          class="md3-icon-btn h-8 w-8"
-          aria-label="切换舞台尺寸"
-          title="放大 / 还原尺寸"
-        >
-          <Icon name="fullscreen" size={16} />
-        </button>
-
-        <label
-          class="md3-icon-btn h-8 w-8 cursor-pointer"
-          aria-label="切换本地压缩包预览"
-          title="加载本地 .zip 预览"
-        >
-          <Icon name="upload" size={16} />
-          <input
-            id="mascot-toolbar-zip-input"
-            type="file"
-            accept=".zip,application/zip"
-            class="hidden"
-          />
-        </label>
-
-        <button
-          id="mascot-credits-btn"
-          type="button"
-          class="md3-icon-btn h-8 w-8"
-          aria-label="查看模型借物表与版权声明"
-          aria-expanded="false"
-          title="借物表 / Credits"
-        >
-          <Icon name="info" size={16} />
-        </button>
-
-        <button
-          id="mascot-collapse-btn"
-          type="button"
-          class="md3-icon-btn h-8 w-8"
-          aria-label="收起 3D 看板娘"
-          title="收起并暂停渲染"
-        >
-          <Icon name="expand_more" size={18} />
-        </button>
-      </div>
-
-      <!-- M3 Expressive Credits / 借物表 Popover -->
-      <div
-        id="mascot-credits-popover"
-        data-open="false"
-        aria-hidden="true"
-        role="dialog"
-        aria-label="3D 模型借物表与规约"
-        class="mascot-credits-popover absolute bottom-12 left-0 z-30 w-[296px] rounded-[24px] bg-surface-container-high/98 p-4 text-on-surface shadow-2xl ring-1 ring-outline-variant/50 backdrop-blur-xl"
-      >
-        <div class="mb-2.5 flex items-center justify-between gap-2">
-          <div class="flex items-center gap-2">
-            <span class="m3e-icon-badge tone-tertiary h-8 w-8">
-              <Icon name="badge" size={16} />
-            </span>
-            <span class="text-xs font-extrabold text-on-surface">模型借物表 · Credits</span>
-          </div>
-          <button id="mascot-credits-close" type="button" class="md3-icon-btn h-7 w-7" aria-label="关闭借物表">
-            <Icon name="close" size={16} />
-          </button>
-        </div>
-
-        <div class="m3e-seg-group surface-mid text-[11px]">
-          <div class="m3e-seg-item flex items-center justify-between gap-2 px-3 py-2">
-            <span class="text-on-surface-variant">角色 / 原作</span>
-            <span class="truncate font-bold text-on-surface">{mascotConfig.credits.character}</span>
-          </div>
-          <div class="m3e-seg-item flex items-center justify-between gap-2 px-3 py-2">
-            <span class="text-on-surface-variant">版权归属</span>
-            <span class="truncate font-bold text-on-surface">{mascotConfig.credits.copyright}</span>
-          </div>
-          <div class="m3e-seg-item flex items-center justify-between gap-2 px-3 py-2">
-            <span class="text-on-surface-variant">模型制作</span>
-            <a
-              href={mascotConfig.credits.authorUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              class="inline-flex items-center gap-1 font-bold text-primary hover:underline"
-            >
-              <span>@{mascotConfig.credits.author}</span>
-              <Icon name="open_in_new" size={12} />
-            </a>
-          </div>
-          <div class="m3e-seg-item flex items-center justify-between gap-2 px-3 py-2">
-            <span class="text-on-surface-variant">物理绑定</span>
-            <span class="truncate font-bold text-on-surface">{mascotConfig.credits.physicsRig}</span>
-          </div>
-        </div>
-
-        <p class="mt-2.5 rounded-2xl bg-surface-container px-3 py-2 text-[10px] leading-relaxed text-on-surface-variant">
-          {mascotConfig.credits.notice}
-        </p>
       </div>
     </div>
 
@@ -267,9 +140,9 @@ const serializedConfig = JSON.stringify({
       type="button"
       data-open="false"
       class="mascot-dock-fab md3-ripple relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden bg-surface-container-high text-on-surface shadow-lg ring-1 ring-outline-variant/50"
-      aria-label="展开或收起 3D 看板娘"
+      aria-label="展开或收起 3D 模型"
       aria-expanded="false"
-      title="展开 3D 看板娘"
+      title="展开 3D 模型"
     >
       <span class="relative flex h-9 w-9 shrink-0 items-center justify-center">
         <ExpressiveShape
@@ -293,12 +166,21 @@ const serializedConfig = JSON.stringify({
     greetings: string[];
   }
 
-  const FRAMING_ORDER: MascotFraming[] = ['upper', 'full', 'closeup'];
-  const FRAMING_LABELS: Record<MascotFraming, string> = {
-    upper: '半身',
-    full: '全身',
-    closeup: '近景',
-  };
+  interface MascotPublicState {
+    isOpen: boolean;
+    hasLoadedModel: boolean;
+    isLoading: boolean;
+    expressions: MascotExpressionInfo[];
+    activeExpressionId: string | null;
+    modelName: string;
+  }
+
+  type MascotCommandDetail =
+    | { action: 'load-zip'; file: File }
+    | { action: 'load-cloud' }
+    | { action: 'toggle-open'; open?: boolean }
+    | { action: 'set-expression'; id: string | null }
+    | { action: 'resize'; scale?: number };
 
   function initMascotWidget() {
     const root = document.getElementById('lumina-mascot-root');
@@ -316,51 +198,75 @@ const serializedConfig = JSON.stringify({
     const loadingPanel = document.getElementById('mascot-loading-panel');
     const loadingPct = document.getElementById('mascot-loading-pct');
     const setupPanel = document.getElementById('mascot-setup-panel');
-    const setupSubtitle = document.getElementById('mascot-setup-subtitle');
+    const setupTitle = document.getElementById('mascot-setup-title');
     const setupMessage = document.getElementById('mascot-setup-message');
     const setupCloseBtn = document.getElementById('mascot-setup-close');
     const dropzone = document.getElementById('mascot-dropzone');
     const zipInput = document.getElementById('mascot-zip-input') as HTMLInputElement | null;
-    const toolbarZipInput = document.getElementById('mascot-toolbar-zip-input') as HTMLInputElement | null;
     const retryR2Btn = document.getElementById('mascot-retry-r2-btn');
-    const setupCreditsBtn = document.getElementById('mascot-setup-credits-btn');
-
-    const controlsBar = document.getElementById('mascot-controls-bar');
-    const framingBtn = document.getElementById('mascot-framing-btn');
-    const framingLabel = document.getElementById('mascot-framing-label');
-    const expBtn = document.getElementById('mascot-exp-btn');
-    const expLabel = document.getElementById('mascot-exp-label');
-    const sizeBtn = document.getElementById('mascot-size-btn');
-    const creditsBtn = document.getElementById('mascot-credits-btn');
-    const collapseBtn = document.getElementById('mascot-collapse-btn');
-
-    const creditsPopover = document.getElementById('mascot-credits-popover');
-    const creditsCloseBtn = document.getElementById('mascot-credits-close');
+    const openSettingsBtn = document.getElementById('mascot-open-settings-btn');
 
     let isOpen = false;
-    let isExpanded = false;
     let isLoading = false;
     let hasLoadedModel = false;
     let engine: MmdMascotEngine | null = null;
     let framing: MascotFraming = cfg.defaultFraming || 'upper';
     let expressions: MascotExpressionInfo[] = [];
-    let expIdx = -1; // -1 = neutral
+    let activeExpressionId: string | null = null;
+    let modelName = '';
     let greetingIdx = 0;
     let speechTimer: number | null = null;
     let pointerDownPos: { x: number; y: number } | null = null;
 
-    const showSnackbar = (msg: string) => {
-      (window as unknown as Record<string, { showSnackbar?: (m: string) => void }>).__LUMINA__?.showSnackbar?.(msg);
+    const getLumina = () =>
+      (window as unknown as Record<
+        string,
+        {
+          loadPrefs?: () => {
+            mascotDock?: boolean;
+            mascotScale?: number;
+            mascotFraming?: MascotFraming;
+          };
+          showSnackbar?: (m: string) => void;
+        }
+      >).__LUMINA__;
+
+    const publishState = () => {
+      const state: MascotPublicState = {
+        isOpen,
+        hasLoadedModel,
+        isLoading,
+        expressions: [...expressions],
+        activeExpressionId,
+        modelName,
+      };
+      (window as unknown as Record<string, unknown>).__SONETTO_MASCOT_STATE__ = state;
+      window.dispatchEvent(new CustomEvent('lumina:mascot-state', { detail: state }));
     };
 
-    const syncDockVisibilityFromPrefs = () => {
+    const syncFromPrefs = () => {
       try {
-        const api = (window as unknown as Record<string, { loadPrefs?: () => { mascotDock?: boolean } }>).__LUMINA__;
-        const prefs = api?.loadPrefs?.();
+        const prefs = getLumina()?.loadPrefs?.();
         const showDock = prefs ? prefs.mascotDock !== false : true;
         root.dataset.visible = showDock ? 'true' : 'false';
         if (!showDock && isOpen) {
           setOpen(false);
+        }
+
+        const scale = Math.max(60, Math.min(160, Number.isFinite(prefs?.mascotScale) ? Number(prefs!.mascotScale) : 100));
+        document.documentElement.style.setProperty('--md-mascot-scale', String(scale / 100));
+
+        const nextFraming = prefs?.mascotFraming;
+        if (
+          (nextFraming === 'upper' || nextFraming === 'full' || nextFraming === 'closeup') &&
+          nextFraming !== framing
+        ) {
+          framing = nextFraming;
+          engine?.setFraming(framing);
+        }
+
+        if (isOpen && engine) {
+          requestAnimationFrame(() => engine?.resize());
         }
       } catch {}
     };
@@ -373,25 +279,16 @@ const serializedConfig = JSON.stringify({
       speechTimer = window.setTimeout(() => {
         speechPill.dataset.visible = 'false';
         speechTimer = null;
-      }, 3600);
+      }, 3200);
     };
 
-    const setCreditsOpen = (open: boolean) => {
-      if (!creditsPopover) return;
-      creditsPopover.dataset.open = open ? 'true' : 'false';
-      creditsPopover.setAttribute('aria-hidden', open ? 'false' : 'true');
-      creditsBtn?.setAttribute('aria-expanded', open ? 'true' : 'false');
-    };
-
-    const syncPanels = (mode: 'loading' | 'setup' | 'ready', subtitle?: string, msg?: string) => {
+    const syncPanels = (mode: 'loading' | 'setup' | 'ready', title?: string, msg?: string) => {
       loadingPanel?.classList.toggle('hidden', mode !== 'loading');
       loadingPanel?.classList.toggle('flex', mode === 'loading');
       setupPanel?.classList.toggle('hidden', mode !== 'setup');
       setupPanel?.classList.toggle('flex', mode === 'setup');
-      controlsBar?.classList.toggle('hidden', mode !== 'ready');
-      controlsBar?.classList.toggle('flex', mode === 'ready');
       halo?.classList.toggle('hidden', mode !== 'ready');
-      if (subtitle && setupSubtitle) setupSubtitle.textContent = subtitle;
+      if (title && setupTitle) setupTitle.textContent = title;
       if (msg && setupMessage) setupMessage.textContent = msg;
     };
 
@@ -405,15 +302,12 @@ const serializedConfig = JSON.stringify({
         },
         onModelReady: (info) => {
           hasLoadedModel = true;
+          modelName = info.name;
           expressions = info.expressions;
-          expIdx = -1;
-          if (expBtn && expLabel) {
-            expBtn.classList.toggle('hidden', expressions.length === 0);
-            expLabel.textContent = '表情';
-          }
-          if (framingLabel) framingLabel.textContent = FRAMING_LABELS[framing];
+          activeExpressionId = null;
           syncPanels('ready');
-          showSpeech(`${info.name} 已就绪`);
+          publishState();
+          requestAnimationFrame(() => engine?.resize());
         },
       });
       engine.setFraming(framing);
@@ -423,13 +317,12 @@ const serializedConfig = JSON.stringify({
     const probeAndLoadCloudModel = async (manualRetry = false) => {
       if (isLoading) return;
       isLoading = true;
+      publishState();
       if (loadingPct) loadingPct.textContent = '0%';
       syncPanels('loading');
 
       try {
         let modelUrl = (cfg.localDevModelUrl || '').trim();
-        let reason = '';
-
         if (!modelUrl) {
           try {
             const res = await fetch(cfg.statusEndpoint || '/api/model-asset/status', {
@@ -440,43 +333,37 @@ const serializedConfig = JSON.stringify({
                 ok?: boolean;
                 available?: boolean;
                 modelUrl?: string;
-                reason?: string;
               };
               if (data.ok && data.available && data.modelUrl) {
                 modelUrl = data.modelUrl;
-              } else {
-                reason = data.reason || 'r2_unbound';
               }
             }
-          } catch {
-            reason = 'preview_offline';
-          }
+          } catch {}
         }
 
         if (!modelUrl) {
-          const subtitle = reason === 'model_missing' ? '私有 R2 尚未上传模型' : '私有 R2 托管待就绪';
-          const msg =
-            '获作者授权并上传至 Cloudflare 私有 R2 后会自动加载；现在也可直接选择或拖入本地 .zip 压缩包在浏览器内存实时预览（不上传服务器）。';
-          syncPanels('setup', subtitle, msg);
-          if (manualRetry) showSnackbar('未检测到云端私有模型，可使用本地 .zip 预览');
+          syncPanels('setup', '3D 模型展示', '拖入或选择本地 .zip 模型包即可预览');
+          if (manualRetry) getLumina()?.showSnackbar?.('未检测到云端模型，可选择本地 .zip 预览');
           return;
         }
 
         const eng = await ensureEngine();
         eng.resume();
-        await eng.loadFromUrl(modelUrl, '玛尔莎');
+        await eng.loadFromUrl(modelUrl, '3D 模型');
       } catch (err) {
-        const msg = err instanceof Error ? err.message : '3D 模型加载失败';
-        syncPanels('setup', '模型加载异常', `${msg}。可点击重试，或选择本地 .zip 压缩包预览。`);
+        const msg = err instanceof Error ? err.message : '模型加载失败';
+        syncPanels('setup', '模型加载异常', `${msg}，请重试或选择本地 .zip`);
       } finally {
         isLoading = false;
+        publishState();
       }
     };
 
     const loadLocalZip = async (file: File) => {
       if (!file || isLoading) return;
+      if (!isOpen) setOpen(true, false);
       isLoading = true;
-      setCreditsOpen(false);
+      publishState();
       if (loadingPct) loadingPct.textContent = '10%';
       syncPanels('loading');
       try {
@@ -485,14 +372,15 @@ const serializedConfig = JSON.stringify({
         await eng.loadFromZipFile(file);
       } catch (err) {
         const msg = err instanceof Error ? err.message : '压缩包解析失败';
-        syncPanels('setup', '本地预览失败', `${msg}。请确认压缩包内包含 .pmx 与 textures/ 贴图。`);
-        showSnackbar(msg);
+        syncPanels('setup', '本地预览失败', `${msg}，请确认包含 .pmx 与贴图`);
+        getLumina()?.showSnackbar?.(msg);
       } finally {
         isLoading = false;
+        publishState();
       }
     };
 
-    const setOpen = (open: boolean) => {
+    const setOpen = (open: boolean, autoProbe = true) => {
       isOpen = open;
       root.dataset.open = open ? 'true' : 'false';
       if (stageShell) {
@@ -502,72 +390,33 @@ const serializedConfig = JSON.stringify({
       if (dockToggle) {
         dockToggle.dataset.open = open ? 'true' : 'false';
         dockToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
-        dockToggle.title = open ? '收起 3D 看板娘' : '展开 3D 看板娘';
+        dockToggle.title = open ? '收起 3D 模型' : '展开 3D 模型';
       }
       if (!open) {
-        setCreditsOpen(false);
         engine?.pause();
-      } else {
-        if (hasLoadedModel) {
-          syncPanels('ready');
-          engine?.resume();
-          requestAnimationFrame(() => engine?.resize());
-        } else {
-          void probeAndLoadCloudModel(false);
-        }
+      } else if (hasLoadedModel) {
+        syncPanels('ready');
+        engine?.resume();
+        requestAnimationFrame(() => engine?.resize());
+      } else if (autoProbe) {
+        void probeAndLoadCloudModel(false);
       }
+      publishState();
     };
 
     // Controls bindings
     dockToggle?.addEventListener('click', () => setOpen(!isOpen));
-    collapseBtn?.addEventListener('click', () => setOpen(false));
     setupCloseBtn?.addEventListener('click', () => setOpen(false));
     retryR2Btn?.addEventListener('click', () => void probeAndLoadCloudModel(true));
-
-    framingBtn?.addEventListener('click', () => {
-      framing = FRAMING_ORDER[(FRAMING_ORDER.indexOf(framing) + 1) % FRAMING_ORDER.length];
-      if (framingLabel) framingLabel.textContent = FRAMING_LABELS[framing];
-      engine?.setFraming(framing);
+    openSettingsBtn?.addEventListener('click', () => {
+      window.dispatchEvent(new CustomEvent('lumina:open-settings', { detail: { section: 'mascot' } }));
     });
 
-    expBtn?.addEventListener('click', () => {
-      if (expressions.length === 0) return;
-      expIdx += 1;
-      if (expIdx >= expressions.length) {
-        expIdx = -1;
-        engine?.setExpression(null);
-        if (expLabel) expLabel.textContent = '表情';
-      } else {
-        const exp = expressions[expIdx];
-        engine?.setExpression(exp.id);
-        if (expLabel) expLabel.textContent = exp.label;
-      }
+    zipInput?.addEventListener('change', () => {
+      const file = zipInput.files?.[0];
+      if (file) void loadLocalZip(file);
+      zipInput.value = '';
     });
-
-    sizeBtn?.addEventListener('click', () => {
-      isExpanded = !isExpanded;
-      root.dataset.expanded = isExpanded ? 'true' : 'false';
-      if (stageShell) stageShell.dataset.expanded = isExpanded ? 'true' : 'false';
-      window.setTimeout(() => engine?.resize(), 260);
-    });
-
-    const toggleCredits = () => {
-      const next = creditsPopover?.dataset.open !== 'true';
-      setCreditsOpen(next);
-    };
-    creditsBtn?.addEventListener('click', toggleCredits);
-    setupCreditsBtn?.addEventListener('click', toggleCredits);
-    creditsCloseBtn?.addEventListener('click', () => setCreditsOpen(false));
-
-    const bindZipInput = (input: HTMLInputElement | null) => {
-      input?.addEventListener('change', () => {
-        const file = input.files?.[0];
-        if (file) void loadLocalZip(file);
-        input.value = '';
-      });
-    };
-    bindZipInput(zipInput);
-    bindZipInput(toolbarZipInput);
 
     // Drag & drop local .zip directly onto stage/setup panel
     const onDragOver = (e: DragEvent) => {
@@ -584,7 +433,7 @@ const serializedConfig = JSON.stringify({
       if (file && file.name.toLowerCase().endsWith('.zip')) {
         void loadLocalZip(file);
       } else if (file) {
-        showSnackbar('请拖入包含 .pmx 与贴图的 .zip 压缩包');
+        getLumina()?.showSnackbar?.('请拖入包含 .pmx 与贴图的 .zip 压缩包');
       }
     };
     viewport?.addEventListener('dragover', onDragOver);
@@ -607,14 +456,37 @@ const serializedConfig = JSON.stringify({
       }
     });
 
-    // Global theme, visibility & overlay sync
-    window.addEventListener('lumina:prefs-changed', () => {
-      syncDockVisibilityFromPrefs();
-      engine?.setTheme(document.documentElement.classList.contains('dark'));
+    // External commands from Appearance Settings sheet
+    window.addEventListener('lumina:mascot-command', (ev) => {
+      const detail = (ev as CustomEvent<MascotCommandDetail>).detail;
+      if (!detail) return;
+      if (detail.action === 'load-zip' && detail.file) {
+        void loadLocalZip(detail.file);
+      } else if (detail.action === 'load-cloud') {
+        if (!isOpen) setOpen(true, false);
+        void probeAndLoadCloudModel(true);
+      } else if (detail.action === 'toggle-open') {
+        const nextOpen = typeof detail.open === 'boolean' ? detail.open : !isOpen;
+        setOpen(nextOpen);
+      } else if (detail.action === 'set-expression') {
+        activeExpressionId = detail.id || null;
+        engine?.setExpression(activeExpressionId);
+        publishState();
+      } else if (detail.action === 'resize') {
+        if (typeof detail.scale === 'number') {
+          const clamped = Math.max(60, Math.min(160, detail.scale));
+          document.documentElement.style.setProperty('--md-mascot-scale', String(clamped / 100));
+        }
+        if (isOpen && engine) {
+          requestAnimationFrame(() => engine?.resize());
+        }
+      }
     });
 
-    window.addEventListener('lumina:close-overlays', () => {
-      setCreditsOpen(false);
+    // Global theme & preference sync
+    window.addEventListener('lumina:prefs-changed', () => {
+      syncFromPrefs();
+      engine?.setTheme(document.documentElement.classList.contains('dark'));
     });
 
     document.addEventListener('visibilitychange', () => {
@@ -627,7 +499,6 @@ const serializedConfig = JSON.stringify({
       if (isOpen && engine) engine.resize();
     });
 
-    // Pause WebGL automatically when fullscreen music stage is active
     const mo = new MutationObserver(() => {
       if (!engine || !isOpen) return;
       const fs =
@@ -641,7 +512,8 @@ const serializedConfig = JSON.stringify({
       attributeFilter: ['data-music-fullscreen', 'data-immersive'],
     });
 
-    syncDockVisibilityFromPrefs();
+    syncFromPrefs();
+    publishState();
   }
 
   if (document.readyState !== 'loading') {
@@ -655,7 +527,6 @@ const serializedConfig = JSON.stringify({
     display: none !important;
   }
 
-  /* Hide mascot automatically in immersive reading or fullscreen music stage */
   :global(html[data-immersive="true"]) .mascot-root,
   :global(html[data-music-fullscreen="true"]) .mascot-root {
     opacity: 0 !important;
@@ -692,15 +563,14 @@ const serializedConfig = JSON.stringify({
   }
 
   .mascot-viewport {
-    width: 248px;
-    height: 328px;
+    width: clamp(148px, calc(248px * var(--md-mascot-scale, 1)), min(420px, 42vw));
+    height: clamp(196px, calc(328px * var(--md-mascot-scale, 1)), min(560px, 72vh));
     transition:
-      width 240ms var(--md-sys-motion-shape),
-      height 240ms var(--md-sys-motion-shape);
+      width 180ms var(--md-sys-motion-shape),
+      height 180ms var(--md-sys-motion-shape);
   }
-  .mascot-stage-shell[data-expanded="true"] .mascot-viewport {
-    width: 312px;
-    height: 412px;
+  :global(html.md3-mascot-resizing) .mascot-viewport {
+    transition: none !important;
   }
 
   .mascot-speech-pill {
@@ -716,27 +586,6 @@ const serializedConfig = JSON.stringify({
     opacity: 1;
     transform: translate3d(0, 0, 0) scale(1);
     visibility: visible;
-    transition:
-      opacity 200ms var(--md-sys-motion-emphasized),
-      transform 260ms var(--md-sys-motion-emphasized),
-      visibility 0ms linear 0ms;
-  }
-
-  .mascot-credits-popover[data-open="false"] {
-    opacity: 0;
-    transform: translate3d(0, 8px, 0) scale(0.96);
-    visibility: hidden;
-    pointer-events: none;
-    transition:
-      opacity 160ms var(--md-sys-motion-emphasized),
-      transform 180ms var(--md-sys-motion-emphasized),
-      visibility 0ms linear 180ms;
-  }
-  .mascot-credits-popover[data-open="true"] {
-    opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
-    visibility: visible;
-    pointer-events: auto;
     transition:
       opacity 200ms var(--md-sys-motion-emphasized),
       transform 260ms var(--md-sys-motion-emphasized),
