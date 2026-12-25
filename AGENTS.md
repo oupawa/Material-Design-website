@@ -1,10 +1,10 @@
 ---
-description: Sonetto_Library (Astro 5 + Tailwind CSS 4 + Cloudflare Workers) Material Design 3 Expressive project architecture, UI invariants, and build/deploy rules.
+description: Sonetto_Library (Astro 7 + Tailwind CSS 4 + Cloudflare Workers) Material Design 3 Expressive project architecture, UI invariants, and build/deploy rules.
 ---
 
 # Sonetto_Library — Project Rules & M3 Expressive Planning
 
-This repository powers **Sonetto_Library (`Tranquil Repose`)** at `https://sonetto.wiki`, built with **Astro 5** (`output: 'static'`), **Tailwind CSS 4**, **TypeScript**, **Pagefind**, and **Cloudflare Workers** (`src/worker.ts`, `wrangler.jsonc`, KV binding `SITE_KV`).
+This repository powers **Sonetto_Library (`Tranquil Repose`)** at `https://sonetto.wiki`, built with **Astro 7** (`output: 'static'`), **Tailwind CSS 4**, **TypeScript**, **Pagefind**, and **Cloudflare Workers** (`src/worker.ts`, `wrangler.jsonc`, KV binding `SITE_KV`).
 
 ## 1. Material Design 3 Expressive Design Authority
 
