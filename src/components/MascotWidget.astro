@@ -1,6 +1,5 @@
 ---
 import Icon from './Icon.astro';
-import M3LoadingIndicator from './M3LoadingIndicator.astro';
 import { mascotConfig, siteConfig } from '../config';
 
 const enabled = siteConfig.features.mascot && mascotConfig.enabled;
@@ -87,19 +86,7 @@ const serializedConfig = JSON.stringify({
           aria-label="3D 模型交互舞台，点击切换表情与台词"
         />
 
-        <!-- State 1: Loading Overlay -->
-        <div
-          id="mascot-loading-panel"
-          class="hidden absolute inset-0 z-20 flex-col items-center justify-center gap-3 rounded-[24px] bg-surface-container-high/92 p-4 text-center shadow-xl ring-1 ring-outline-variant/45 backdrop-blur-md sm:rounded-[28px] sm:p-5"
-        >
-          <M3LoadingIndicator size="sm" contained label="正在加载 3D 模型" />
-          <div class="space-y-1">
-            <p class="text-xs font-extrabold text-on-surface">正在加载 3D 模型...</p>
-            <p id="mascot-loading-pct" class="m3e-tabular font-mono text-[11px] font-semibold text-primary">0%</p>
-          </div>
-        </div>
-
-        <!-- State 2: Local Preview / Waiting Card -->
+        <!-- Local Preview / Waiting Card (shown only when no cloud model exists) -->
         <div
           id="mascot-setup-panel"
           class="hidden absolute inset-0 z-20 flex-col justify-between rounded-[24px] bg-surface-container-high/95 p-4 text-on-surface shadow-2xl ring-1 ring-outline-variant/45 backdrop-blur-md sm:rounded-[28px]"
@@ -205,8 +192,6 @@ const serializedConfig = JSON.stringify({
     const subEnEl = document.getElementById('mascot-sub-en');
     const subCloseBtn = document.getElementById('mascot-sub-close');
 
-    const loadingPanel = document.getElementById('mascot-loading-panel');
-    const loadingPct = document.getElementById('mascot-loading-pct');
     const setupPanel = document.getElementById('mascot-setup-panel');
     const setupTitle = document.getElementById('mascot-setup-title');
     const setupMessage = document.getElementById('mascot-setup-message');
@@ -217,7 +202,10 @@ const serializedConfig = JSON.stringify({
 
     const dialogues: MascotDialogueLine[] = Array.isArray(cfg.dialogues) ? cfg.dialogues : [];
 
+    // isOpen tracks user intent (whether 3D showcase is enabled);
+    // stageVisible controls visual visibility on screen so nothing pops up while loading.
     let isOpen = false;
+    let stageVisible = false;
     let isLoading = false;
     let hasLoadedModel = false;
     let cloudAvailable = false;
@@ -235,20 +223,43 @@ const serializedConfig = JSON.stringify({
     let subtitleTimer: number | null = null;
     let subtitleHovering = false;
 
+    interface MascotPrefsSlice {
+      mascotAutoShow?: boolean;
+      mascotScale?: number;
+      mascotFraming?: MascotFraming;
+      mascotSubtitleLang?: MascotSubtitleLang;
+    }
+
     const getLumina = () =>
       (window as unknown as Record<
         string,
         {
-          loadPrefs?: () => {
-            mascotAutoShow?: boolean;
-            mascotScale?: number;
-            mascotFraming?: MascotFraming;
-            mascotSubtitleLang?: MascotSubtitleLang;
-          };
+          loadPrefs?: () => MascotPrefsSlice;
           updatePrefs?: (patch: Record<string, unknown>) => void;
           showSnackbar?: (m: string) => void;
         }
       >).__LUMINA__;
+
+    const readStoredPrefs = (incoming?: MascotPrefsSlice): MascotPrefsSlice | null => {
+      if (incoming && typeof incoming === 'object') return incoming;
+      const fromRuntime = getLumina()?.loadPrefs?.();
+      if (fromRuntime) return fromRuntime;
+      try {
+        const raw = localStorage.getItem('lumina_m3e_prefs_v3');
+        return raw ? (JSON.parse(raw) as MascotPrefsSlice) : null;
+      } catch {
+        return null;
+      }
+    };
+
+    const applyStageVisibility = (visible: boolean) => {
+      stageVisible = visible;
+      root.dataset.open = visible ? 'true' : 'false';
+      if (stageShell) {
+        stageShell.dataset.open = visible ? 'true' : 'false';
+        stageShell.setAttribute('aria-hidden', visible ? 'false' : 'true');
+      }
+    };
 
     const publishState = () => {
       const state: MascotPublicState = {
@@ -328,11 +339,13 @@ const serializedConfig = JSON.stringify({
       renderSubtitleLine(nextIdx, true);
     };
 
-    const syncFromPrefs = () => {
+    const syncFromPrefs = (incomingPrefs?: MascotPrefsSlice) => {
       try {
-        const prefs = getLumina()?.loadPrefs?.();
-        const scale = Math.max(60, Math.min(160, Number.isFinite(prefs?.mascotScale) ? Number(prefs!.mascotScale) : 100));
-        document.documentElement.style.setProperty('--md-mascot-scale', String(scale / 100));
+        const prefs = readStoredPrefs(incomingPrefs);
+        if (prefs && typeof prefs.mascotScale === 'number' && Number.isFinite(prefs.mascotScale)) {
+          const scale = Math.max(60, Math.min(160, prefs.mascotScale));
+          document.documentElement.style.setProperty('--md-mascot-scale', String(scale / 100));
+        }
 
         const nextFraming = prefs?.mascotFraming;
         if (
@@ -350,22 +363,20 @@ const serializedConfig = JSON.stringify({
         ) {
           subtitleLang = nextSubLang;
           if (subtitleCard) subtitleCard.dataset.subLang = subtitleLang;
-          if (isOpen && hasLoadedModel && dialogues.length > 0) {
+          if (isOpen && stageVisible && hasLoadedModel && dialogues.length > 0) {
             const idx = currentDialogueIndex >= 0 ? currentDialogueIndex : pickInitialDialogueIndex();
             renderSubtitleLine(idx, true);
           }
         }
 
-        if (isOpen && engine) {
+        if (stageVisible && engine) {
           requestAnimationFrame(() => engine?.resize());
         }
       } catch {}
     };
 
-    const syncPanels = (mode: 'loading' | 'setup' | 'ready', title?: string, msg?: string) => {
+    const syncPanels = (mode: 'idle' | 'setup' | 'ready', title?: string, msg?: string) => {
       if (viewport) viewport.dataset.mode = mode;
-      loadingPanel?.classList.toggle('hidden', mode !== 'loading');
-      loadingPanel?.classList.toggle('flex', mode === 'loading');
       setupPanel?.classList.toggle('hidden', mode !== 'setup');
       setupPanel?.classList.toggle('flex', mode === 'setup');
       halo?.classList.toggle('hidden', mode !== 'ready');
@@ -379,20 +390,24 @@ const serializedConfig = JSON.stringify({
       if (!canvas) throw new Error('WebGL canvas unavailable');
       const mod = await import('../utils/mmdMascotEngine');
       engine = new mod.MmdMascotEngine(canvas, {
-        onProgress: (pct) => {
-          if (loadingPct) loadingPct.textContent = `${pct}%`;
-        },
         onModelReady: (info) => {
           hasLoadedModel = true;
           modelName = info.name;
           expressions = info.expressions;
           activeExpressionId = null;
           syncPanels('ready');
-          publishState();
-          requestAnimationFrame(() => engine?.resize());
-          if (isOpen && dialogues.length > 0) {
-            renderSubtitleLine(pickInitialDialogueIndex(), true);
+          if (isOpen) {
+            applyStageVisibility(true);
+            engine?.resume();
+            requestAnimationFrame(() => engine?.resize());
+            if (dialogues.length > 0) {
+              renderSubtitleLine(pickInitialDialogueIndex(), true);
+            }
+          } else {
+            applyStageVisibility(false);
+            engine?.pause();
           }
+          publishState();
         },
       });
       engine.setFraming(framing);
@@ -438,32 +453,29 @@ const serializedConfig = JSON.stringify({
     const probeAndLoadCloudModel = async (silentIfMissing = false) => {
       if (isLoading) return;
       isLoading = true;
+      // Keep stage hidden during loading; reveal only once loaded cleanly
+      applyStageVisibility(false);
+      syncPanels('idle');
       publishState();
-      if (!silentIfMissing) {
-        if (loadingPct) loadingPct.textContent = '0%';
-        syncPanels('loading');
-      }
 
       try {
         const { modelUrl, modelName: resolvedName } = await fetchCloudModelStatus();
         if (!modelUrl) {
-          if (silentIfMissing) {
+          if (silentIfMissing || !isOpen) {
             return;
           }
           syncPanels('setup', '3D 模型展示', '拖入或选择本地 .zip 模型包即可预览');
+          applyStageVisibility(true);
           return;
         }
 
-        if (!isOpen) setOpen(true, false);
-        if (loadingPct) loadingPct.textContent = '0%';
-        syncPanels('loading');
         const eng = await ensureEngine();
-        eng.resume();
         await eng.loadFromUrl(modelUrl, resolvedName || '3D 模型');
       } catch (err) {
-        if (silentIfMissing) return;
+        if (silentIfMissing || !isOpen) return;
         const msg = err instanceof Error ? err.message : '模型加载失败';
         syncPanels('setup', '模型加载异常', `${msg}，可选择本地 .zip`);
+        applyStageVisibility(true);
       } finally {
         isLoading = false;
         publishState();
@@ -479,19 +491,21 @@ const serializedConfig = JSON.stringify({
       const { modelUrl, modelName: resolvedName } = await fetchCloudModelStatus();
       publishState();
 
-      const autoShow = getLumina()?.loadPrefs?.()?.mascotAutoShow === true;
+      const autoShow = readStoredPrefs()?.mascotAutoShow === true;
       if (modelUrl && (isOpen || autoShow) && !isLoading && !hasLoadedModel) {
+        if (autoShow) isOpen = true;
         isLoading = true;
+        applyStageVisibility(false);
+        syncPanels('idle');
         publishState();
         try {
-          if (!isOpen) setOpen(true, false);
-          if (loadingPct) loadingPct.textContent = '0%';
-          syncPanels('loading');
           const eng = await ensureEngine();
-          eng.resume();
           await eng.loadFromUrl(modelUrl, resolvedName || '3D 模型');
         } catch {
-          if (isOpen) syncPanels('setup', '3D 模型展示', '拖入或选择本地 .zip 模型包即可预览');
+          if (isOpen) {
+            syncPanels('setup', '3D 模型展示', '拖入或选择本地 .zip 模型包即可预览');
+            applyStageVisibility(true);
+          }
         } finally {
           isLoading = false;
           publishState();
@@ -501,18 +515,20 @@ const serializedConfig = JSON.stringify({
 
     const loadLocalZip = async (file: File) => {
       if (!file || isLoading) return;
-      if (!isOpen) setOpen(true, false);
+      isOpen = true;
       isLoading = true;
+      applyStageVisibility(false);
+      syncPanels('idle');
       publishState();
-      if (loadingPct) loadingPct.textContent = '10%';
-      syncPanels('loading');
       try {
         const eng = await ensureEngine();
-        eng.resume();
         await eng.loadFromZipFile(file);
       } catch (err) {
         const msg = err instanceof Error ? err.message : '压缩包解析失败';
-        syncPanels('setup', '本地预览失败', `${msg}，请确认包含 .pmx 与贴图`);
+        if (isOpen) {
+          syncPanels('setup', '本地预览失败', `${msg}，请确认包含 .pmx 与贴图`);
+          applyStageVisibility(true);
+        }
         getLumina()?.showSnackbar?.(msg);
       } finally {
         isLoading = false;
@@ -522,16 +538,13 @@ const serializedConfig = JSON.stringify({
 
     const setOpen = (open: boolean, autoProbe = true) => {
       isOpen = open;
-      root.dataset.open = open ? 'true' : 'false';
-      if (stageShell) {
-        stageShell.dataset.open = open ? 'true' : 'false';
-        stageShell.setAttribute('aria-hidden', open ? 'false' : 'true');
-      }
       if (!open) {
         hideSubtitle();
+        applyStageVisibility(false);
         engine?.pause();
       } else if (hasLoadedModel) {
         syncPanels('ready');
+        applyStageVisibility(true);
         engine?.resume();
         requestAnimationFrame(() => engine?.resize());
         if (dialogues.length > 0) {
@@ -648,26 +661,36 @@ const serializedConfig = JSON.stringify({
     });
 
     // Global theme & preference sync
-    window.addEventListener('lumina:prefs-changed', () => {
-      syncFromPrefs();
+    window.addEventListener('lumina:prefs-changed', (ev) => {
+      const detail = (ev as CustomEvent<{ prefs?: MascotPrefsSlice }>).detail;
+      syncFromPrefs(detail?.prefs);
       engine?.setTheme(document.documentElement.classList.contains('dark'));
     });
+
+    if (viewport && typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(() => {
+        if (stageVisible && engine) {
+          engine.resize();
+        }
+      });
+      ro.observe(viewport);
+    }
 
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden && !hasLoadedModel && isOpen) {
         void autoProbeCloudSilently(true);
       }
-      if (!engine || !isOpen) return;
+      if (!engine || !stageVisible) return;
       if (document.hidden) engine.pause();
       else engine.resume();
     });
 
     window.addEventListener('resize', () => {
-      if (isOpen && engine) engine.resize();
+      if (stageVisible && engine) engine.resize();
     });
 
     const mo = new MutationObserver(() => {
-      if (!engine || !isOpen) return;
+      if (!engine || !stageVisible) return;
       const fs =
         document.documentElement.dataset.musicFullscreen === 'true' ||
         document.documentElement.dataset.immersive === 'true' ||

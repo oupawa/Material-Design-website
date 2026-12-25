@@ -199,6 +199,10 @@ const jsonLd = article
               if (typeof prefs.wallpaperPosY === 'number') {
                 root.style.setProperty('--md-wallpaper-pos-y', prefs.wallpaperPosY + '%');
               }
+              if (typeof prefs.mascotScale === 'number' && isFinite(prefs.mascotScale)) {
+                var mScale = Math.max(60, Math.min(160, prefs.mascotScale));
+                root.style.setProperty('--md-mascot-scale', String(mScale / 100));
+              }
             }
 
             var surfaceHex = isDark ? '#0d0e12' : '#faf8fe';

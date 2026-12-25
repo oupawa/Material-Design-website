@@ -1744,13 +1744,42 @@ export function initLuminaRuntime(): void {
     } catch {}
   }
 
-  lastColorKey = '';
-  lastLangApplied = '';
-  applyPrefs(prefs, false);
-  initExpressiveButtonGroups();
-
   if (!initialized) {
     initialized = true;
+    (window as unknown as Record<string, unknown>).__LUMINA__ = {
+      loadPrefs,
+      updatePrefs,
+      previewPrefs,
+      resetPrefs,
+      toggleQuickDarkMode,
+      applyPrefs,
+      resolveWallpaperUrl,
+      getCurrentWallpaperUrl,
+      setCustomWallpaperDataUrl,
+      resolveProfileBgUrl,
+      setCustomProfileBgDataUrl,
+      clearCustomProfileBg,
+      enableReverse1999Wallpaper,
+      getR1999PoolStats,
+      enableRandomWallpaper,
+      selectRandomWallpaperApi,
+      toggleLockCurrentWallpaper,
+      clearCustomWallpaper,
+      getRandomWallpaperApis,
+      getActiveRandomWallpaperApi,
+      addCustomWallpaperApi,
+      removeCustomWallpaperApi,
+      isMobileViewport,
+      lockPageScroll,
+      unlockPageScroll,
+      releaseAllScrollLocks,
+      getAutoFocalState,
+      syncSmartWallpaperFraming,
+      syncWallpaperMonetColor,
+      showSnackbar,
+      presets: M3_SEED_PRESETS,
+    };
+
     attachMaterialRipples();
     document.addEventListener('astro:before-swap', releaseAllScrollLocks);
 
@@ -1795,39 +1824,10 @@ export function initLuminaRuntime(): void {
         window.dispatchEvent(new CustomEvent('lumina:close-overlays'));
       }
     });
-
-    (window as unknown as Record<string, unknown>).__LUMINA__ = {
-      loadPrefs,
-      updatePrefs,
-      previewPrefs,
-      resetPrefs,
-      toggleQuickDarkMode,
-      applyPrefs,
-      resolveWallpaperUrl,
-      getCurrentWallpaperUrl,
-      setCustomWallpaperDataUrl,
-      resolveProfileBgUrl,
-      setCustomProfileBgDataUrl,
-      clearCustomProfileBg,
-      enableReverse1999Wallpaper,
-      getR1999PoolStats,
-      enableRandomWallpaper,
-      selectRandomWallpaperApi,
-      toggleLockCurrentWallpaper,
-      clearCustomWallpaper,
-      getRandomWallpaperApis,
-      getActiveRandomWallpaperApi,
-      addCustomWallpaperApi,
-      removeCustomWallpaperApi,
-      isMobileViewport,
-      lockPageScroll,
-      unlockPageScroll,
-      releaseAllScrollLocks,
-      getAutoFocalState,
-      syncSmartWallpaperFraming,
-      syncWallpaperMonetColor,
-      showSnackbar,
-      presets: M3_SEED_PRESETS,
-    };
   }
+
+  lastColorKey = '';
+  lastLangApplied = '';
+  applyPrefs(prefs, false);
+  initExpressiveButtonGroups();
 }
