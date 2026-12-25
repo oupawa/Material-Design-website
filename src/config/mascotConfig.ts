@@ -19,9 +19,5 @@ export const mascotConfig: MascotConfig = {
   defaultScale: 100,
   minScale: 60,
   maxScale: 160,
-  greetings: [
-    '愿和平与你同在。',
-    '要听一首曲子再继续阅读吗？',
-    'Keep on, keeping on.',
-  ],
+  greetings: [],
 };

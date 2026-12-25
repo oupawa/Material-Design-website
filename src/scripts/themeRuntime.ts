@@ -993,13 +993,33 @@ function updateDynamicMonetFavicon(bgHex: string, fgHex: string): void {
 export function applyPrefs(
   prefs: UserPrefs,
   persist = true,
-  options?: { silent?: boolean; themeOnly?: boolean }
+  options?: { silent?: boolean; themeOnly?: boolean; mascotOnly?: boolean }
 ): void {
   const root = document.documentElement;
+  const normalizedFont: FontPreset = prefs.font === 'rounded' ? 'rounded' : 'sans';
+
+  if (options?.mascotOnly) {
+    const mascotScale = Math.max(60, Math.min(160, Number.isFinite(prefs.mascotScale) ? prefs.mascotScale : 100));
+    root.style.setProperty('--md-mascot-scale', String(mascotScale / 100));
+    if (persist) {
+      try {
+        const persistedPrefs: UserPrefs = { ...prefs, font: normalizedFont };
+        localStorage.setItem(PREFS_KEY, JSON.stringify(persistedPrefs));
+      } catch {}
+    }
+    if (!options?.silent) {
+      window.dispatchEvent(
+        new CustomEvent('lumina:prefs-changed', {
+          detail: { prefs, isDark: root.classList.contains('dark'), tokens: lastTokens, mascotOnly: true },
+        })
+      );
+    }
+    return;
+  }
+
   const wasDark = root.classList.contains('dark');
   const isDark = resolveIsDark(prefs.mode);
   const darkFlipped = isDark !== wasDark;
-  const normalizedFont: FontPreset = prefs.font === 'rounded' ? 'rounded' : 'sans';
   const effectiveRond = normalizedFont === 'rounded' ? Math.max(85, prefs.roundness) : prefs.roundness;
 
   // Suppress staggered CSS transitions during Dark/Light switches so every surface repaints in 1 frame
@@ -1199,7 +1219,10 @@ export function updatePrefs(partial: Partial<UserPrefs>): UserPrefs {
   }
   const keys = Object.keys(partial);
   const themeOnly = keys.length > 0 && keys.every((k) => k === 'mode');
-  applyPrefs(next, true, { themeOnly });
+  const mascotOnly =
+    keys.length > 0 &&
+    keys.every((k) => k === 'mascotScale' || k === 'mascotFraming' || k === 'mascotAutoShow');
+  applyPrefs(next, true, { themeOnly, mascotOnly });
   return next;
 }
 

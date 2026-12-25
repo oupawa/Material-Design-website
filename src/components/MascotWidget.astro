@@ -8,7 +8,6 @@ const serializedConfig = JSON.stringify({
   statusEndpoint: mascotConfig.statusEndpoint,
   localDevModelUrl: mascotConfig.localDevModelUrl,
   defaultFraming: mascotConfig.defaultFraming,
-  greetings: mascotConfig.greetings,
 });
 ---
 
@@ -27,19 +26,10 @@ const serializedConfig = JSON.stringify({
       aria-hidden="true"
       class="mascot-stage-shell relative flex flex-col justify-end"
     >
-      <!-- Subtle Greeting Speech Pill (appears gently on tap) -->
-      <div
-        id="mascot-speech-pill"
-        data-visible="false"
-        role="status"
-        aria-live="polite"
-        class="mascot-speech-pill pointer-events-none mb-2 max-w-[240px] self-start rounded-[18px] bg-surface-container-high/95 px-3.5 py-2 text-xs font-semibold leading-snug text-on-surface shadow-lg ring-1 ring-outline-variant/45 backdrop-blur-md"
-      />
-
       <!-- Live Transparent 3D Stage -->
       <div
         id="mascot-viewport"
-        class="mascot-viewport relative overflow-hidden rounded-[28px]"
+        class="mascot-viewport relative overflow-hidden overscroll-contain rounded-[28px]"
       >
         <!-- Soft Monet Ground Halo (visible only when a 3D model is active) -->
         <div
@@ -51,8 +41,8 @@ const serializedConfig = JSON.stringify({
         <!-- WebGL Transparent Canvas -->
         <canvas
           id="mascot-canvas"
-          class="relative z-10 block h-full w-full cursor-grab touch-none active:cursor-grabbing"
-          aria-label="3D 模型交互舞台"
+          class="relative z-10 block h-full w-full cursor-pointer touch-none overscroll-contain active:cursor-grabbing"
+          aria-label="3D 模型交互舞台，点击切换表情"
         />
 
         <!-- State 1: Loading Overlay -->
@@ -110,19 +100,11 @@ const serializedConfig = JSON.stringify({
             </label>
           </div>
 
-          <div class="flex items-center justify-between gap-2">
-            <button
-              id="mascot-retry-r2-btn"
-              type="button"
-              class="md3-btn md3-btn-tonal h-8 px-3 text-[11px]"
-            >
-              <Icon name="restart_alt" size={14} />
-              <span>检测云端</span>
-            </button>
+          <div class="flex items-center justify-end gap-2">
             <button
               id="mascot-open-settings-btn"
               type="button"
-              class="md3-btn md3-btn-text h-8 px-2.5 text-[11px]"
+              class="md3-btn md3-btn-tonal h-8 px-3 text-[11px]"
             >
               <Icon name="tune" size={14} />
               <span>外观设置</span>
@@ -141,13 +123,13 @@ const serializedConfig = JSON.stringify({
     statusEndpoint: string;
     localDevModelUrl: string;
     defaultFraming: MascotFraming;
-    greetings: string[];
   }
 
   interface MascotPublicState {
     isOpen: boolean;
     hasLoadedModel: boolean;
     isLoading: boolean;
+    cloudAvailable: boolean;
     expressions: MascotExpressionInfo[];
     activeExpressionId: string | null;
     modelName: string;
@@ -155,7 +137,7 @@ const serializedConfig = JSON.stringify({
 
   type MascotCommandDetail =
     | { action: 'load-zip'; file: File }
-    | { action: 'load-cloud' }
+    | { action: 'auto-probe' }
     | { action: 'toggle-open'; open?: boolean }
     | { action: 'set-expression'; id: string | null }
     | { action: 'resize'; scale?: number };
@@ -170,7 +152,6 @@ const serializedConfig = JSON.stringify({
     const viewport = document.getElementById('mascot-viewport');
     const halo = document.getElementById('mascot-halo');
     const canvas = document.getElementById('mascot-canvas') as HTMLCanvasElement | null;
-    const speechPill = document.getElementById('mascot-speech-pill');
 
     const loadingPanel = document.getElementById('mascot-loading-panel');
     const loadingPct = document.getElementById('mascot-loading-pct');
@@ -180,20 +161,19 @@ const serializedConfig = JSON.stringify({
     const setupCloseBtn = document.getElementById('mascot-setup-close');
     const dropzone = document.getElementById('mascot-dropzone');
     const zipInput = document.getElementById('mascot-zip-input') as HTMLInputElement | null;
-    const retryR2Btn = document.getElementById('mascot-retry-r2-btn');
     const openSettingsBtn = document.getElementById('mascot-open-settings-btn');
 
     let isOpen = false;
     let isLoading = false;
     let hasLoadedModel = false;
+    let cloudAvailable = false;
     let engine: MmdMascotEngine | null = null;
     let framing: MascotFraming = cfg.defaultFraming || 'upper';
     let expressions: MascotExpressionInfo[] = [];
     let activeExpressionId: string | null = null;
     let modelName = '';
-    let greetingIdx = 0;
-    let speechTimer: number | null = null;
     let pointerDownPos: { x: number; y: number } | null = null;
+    let lastAutoProbeAt = 0;
 
     const getLumina = () =>
       (window as unknown as Record<
@@ -214,6 +194,7 @@ const serializedConfig = JSON.stringify({
         isOpen,
         hasLoadedModel,
         isLoading,
+        cloudAvailable,
         expressions: [...expressions],
         activeExpressionId,
         modelName,
@@ -241,17 +222,6 @@ const serializedConfig = JSON.stringify({
           requestAnimationFrame(() => engine?.resize());
         }
       } catch {}
-    };
-
-    const showSpeech = (text: string) => {
-      if (!speechPill || !text) return;
-      speechPill.textContent = text;
-      speechPill.dataset.visible = 'true';
-      if (speechTimer !== null) window.clearTimeout(speechTimer);
-      speechTimer = window.setTimeout(() => {
-        speechPill.dataset.visible = 'false';
-        speechTimer = null;
-      }, 3200);
     };
 
     const syncPanels = (mode: 'loading' | 'setup' | 'ready', title?: string, msg?: string) => {
@@ -286,7 +256,34 @@ const serializedConfig = JSON.stringify({
       return engine;
     };
 
-    const probeAndLoadCloudModel = async (manualRetry = false, silentIfMissing = false) => {
+    const fetchCloudModelStatus = async (): Promise<{ modelUrl: string; modelName: string }> => {
+      const localUrl = (cfg.localDevModelUrl || '').trim();
+      if (localUrl) {
+        cloudAvailable = true;
+        return { modelUrl: localUrl, modelName: '3D 模型' };
+      }
+      try {
+        const res = await fetch(cfg.statusEndpoint || '/api/model-asset/status', {
+          headers: { Accept: 'application/json' },
+        });
+        if (res.ok && (res.headers.get('content-type') || '').includes('application/json')) {
+          const data = (await res.json()) as {
+            ok?: boolean;
+            available?: boolean;
+            modelUrl?: string;
+            modelName?: string;
+          };
+          if (data.ok && data.available && data.modelUrl) {
+            cloudAvailable = true;
+            return { modelUrl: data.modelUrl, modelName: data.modelName || '3D 模型' };
+          }
+        }
+      } catch {}
+      cloudAvailable = false;
+      return { modelUrl: '', modelName: '' };
+    };
+
+    const probeAndLoadCloudModel = async (silentIfMissing = false) => {
       if (isLoading) return;
       isLoading = true;
       publishState();
@@ -296,34 +293,12 @@ const serializedConfig = JSON.stringify({
       }
 
       try {
-        let modelUrl = (cfg.localDevModelUrl || '').trim();
-        let resolvedName = '3D 模型';
-        if (!modelUrl) {
-          try {
-            const res = await fetch(cfg.statusEndpoint || '/api/model-asset/status', {
-              headers: { Accept: 'application/json' },
-            });
-            if (res.ok && (res.headers.get('content-type') || '').includes('application/json')) {
-              const data = (await res.json()) as {
-                ok?: boolean;
-                available?: boolean;
-                modelUrl?: string;
-                modelName?: string;
-              };
-              if (data.ok && data.available && data.modelUrl) {
-                modelUrl = data.modelUrl;
-                if (data.modelName) resolvedName = data.modelName;
-              }
-            }
-          } catch {}
-        }
-
+        const { modelUrl, modelName: resolvedName } = await fetchCloudModelStatus();
         if (!modelUrl) {
           if (silentIfMissing) {
             return;
           }
           syncPanels('setup', '3D 模型展示', '拖入或选择本地 .zip 模型包即可预览');
-          if (manualRetry) getLumina()?.showSnackbar?.('未检测到云端模型，可选择本地 .zip 预览');
           return;
         }
 
@@ -332,14 +307,43 @@ const serializedConfig = JSON.stringify({
         syncPanels('loading');
         const eng = await ensureEngine();
         eng.resume();
-        await eng.loadFromUrl(modelUrl, resolvedName);
+        await eng.loadFromUrl(modelUrl, resolvedName || '3D 模型');
       } catch (err) {
         if (silentIfMissing) return;
         const msg = err instanceof Error ? err.message : '模型加载失败';
-        syncPanels('setup', '模型加载异常', `${msg}，请重试或选择本地 .zip`);
+        syncPanels('setup', '模型加载异常', `${msg}，可选择本地 .zip`);
       } finally {
         isLoading = false;
         publishState();
+      }
+    };
+
+    const autoProbeCloudSilently = async (force = false) => {
+      if (isLoading || hasLoadedModel || window.innerWidth < 1024) return;
+      const now = Date.now();
+      if (!force && now - lastAutoProbeAt < 4000) return;
+      lastAutoProbeAt = now;
+
+      const { modelUrl, modelName: resolvedName } = await fetchCloudModelStatus();
+      publishState();
+
+      const autoShow = getLumina()?.loadPrefs?.()?.mascotAutoShow === true;
+      if (modelUrl && (isOpen || autoShow) && !isLoading && !hasLoadedModel) {
+        isLoading = true;
+        publishState();
+        try {
+          if (!isOpen) setOpen(true, false);
+          if (loadingPct) loadingPct.textContent = '0%';
+          syncPanels('loading');
+          const eng = await ensureEngine();
+          eng.resume();
+          await eng.loadFromUrl(modelUrl, resolvedName || '3D 模型');
+        } catch {
+          if (isOpen) syncPanels('setup', '3D 模型展示', '拖入或选择本地 .zip 模型包即可预览');
+        } finally {
+          isLoading = false;
+          publishState();
+        }
       }
     };
 
@@ -388,7 +392,6 @@ const serializedConfig = JSON.stringify({
       getLumina()?.updatePrefs?.({ mascotAutoShow: false });
       setOpen(false);
     });
-    retryR2Btn?.addEventListener('click', () => void probeAndLoadCloudModel(true));
     openSettingsBtn?.addEventListener('click', () => {
       window.dispatchEvent(new CustomEvent('lumina:open-settings', { detail: { section: 'mascot' } }));
     });
@@ -421,7 +424,7 @@ const serializedConfig = JSON.stringify({
     viewport?.addEventListener('dragleave', onDragLeave);
     viewport?.addEventListener('drop', onDrop);
 
-    // Tap canvas (without orbit drag) triggers greeting + gentle nod/smile
+    // Tap canvas (without orbit drag) cycles through available facial expressions
     canvas?.addEventListener('pointerdown', (e) => {
       pointerDownPos = { x: e.clientX, y: e.clientY };
     });
@@ -430,10 +433,14 @@ const serializedConfig = JSON.stringify({
       const dist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
       pointerDownPos = null;
       if (dist < 6) {
+        if (expressions.length > 0) {
+          const cycle: Array<string | null> = [null, ...expressions.map((exp) => exp.id)];
+          const curIdx = cycle.indexOf(activeExpressionId);
+          activeExpressionId = cycle[(curIdx + 1) % cycle.length] ?? null;
+          engine?.setExpression(activeExpressionId);
+          publishState();
+        }
         engine?.triggerTapReaction();
-        const lines = Array.isArray(cfg.greetings) && cfg.greetings.length > 0 ? cfg.greetings : ['Keep on, keeping on.'];
-        showSpeech(lines[greetingIdx % lines.length]);
-        greetingIdx += 1;
       }
     });
 
@@ -443,9 +450,8 @@ const serializedConfig = JSON.stringify({
       if (!detail) return;
       if (detail.action === 'load-zip' && detail.file) {
         void loadLocalZip(detail.file);
-      } else if (detail.action === 'load-cloud') {
-        if (!isOpen) setOpen(true, false);
-        void probeAndLoadCloudModel(true);
+      } else if (detail.action === 'auto-probe') {
+        void autoProbeCloudSilently(false);
       } else if (detail.action === 'toggle-open') {
         const nextOpen = typeof detail.open === 'boolean' ? detail.open : !isOpen;
         setOpen(nextOpen);
@@ -471,6 +477,9 @@ const serializedConfig = JSON.stringify({
     });
 
     document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && !hasLoadedModel && isOpen) {
+        void autoProbeCloudSilently(true);
+      }
       if (!engine || !isOpen) return;
       if (document.hidden) engine.pause();
       else engine.resume();
@@ -496,10 +505,8 @@ const serializedConfig = JSON.stringify({
     syncFromPrefs();
     publishState();
 
-    // Silently restore cloud-hosted 3D model on page load only when user enabled auto-show
-    if (getLumina()?.loadPrefs?.()?.mascotAutoShow === true && window.innerWidth >= 1024) {
-      void probeAndLoadCloudModel(false, true);
-    }
+    // Automatically detect cloud-hosted 3D model on desktop page load
+    void autoProbeCloudSilently(true);
   }
 
   if (document.readyState !== 'loading') {
@@ -553,24 +560,5 @@ const serializedConfig = JSON.stringify({
   }
   :global(html.md3-mascot-resizing) .mascot-viewport {
     transition: none !important;
-  }
-
-  .mascot-speech-pill {
-    opacity: 0;
-    transform: translate3d(0, 6px, 0) scale(0.96);
-    visibility: hidden;
-    transition:
-      opacity 200ms var(--md-sys-motion-emphasized),
-      transform 240ms var(--md-sys-motion-emphasized),
-      visibility 0ms linear 240ms;
-  }
-  .mascot-speech-pill[data-visible="true"] {
-    opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
-    visibility: visible;
-    transition:
-      opacity 200ms var(--md-sys-motion-emphasized),
-      transform 260ms var(--md-sys-motion-emphasized),
-      visibility 0ms linear 0ms;
   }
 </style>

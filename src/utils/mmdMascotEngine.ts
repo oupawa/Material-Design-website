@@ -116,6 +116,7 @@ export class MmdMascotEngine {
 
   private readonly onPointerMoveBound: (e: PointerEvent) => void;
   private readonly onWindowBlurBound: () => void;
+  private readonly onCanvasWheelBound: (e: WheelEvent) => void;
 
   constructor(canvas: HTMLCanvasElement, callbacks: MascotEngineCallbacks = {}) {
     this.canvas = canvas;
@@ -163,7 +164,14 @@ export class MmdMascotEngine {
     this.camera.wheelPrecision = 24;
     this.camera.panningSensibility = 0; // Lock panning so model stays cleanly centered in the dock
     this.camera.inertia = 0.82;
-    this.camera.attachControl(canvas, true);
+    this.camera.attachControl(canvas, false);
+
+    // Prevent wheel zoom / trackpad pinch over the 3D canvas from scrolling or zooming the page
+    this.onCanvasWheelBound = (e: WheelEvent) => {
+      if (this.paused || this.disposed) return;
+      e.preventDefault();
+    };
+    this.canvas.addEventListener('wheel', this.onCanvasWheelBound, { passive: false });
 
     // Soft Anime Three-Point Lighting tailored for pure base-texture MMD models
     this.hemiLight = new HemisphericLight('mascot-hemi', new Vector3(0, 1, 0.45), this.scene);
@@ -565,14 +573,14 @@ export class MmdMascotEngine {
       m.influence = blinkWeight;
     }
 
-    // Expression & tap smile morph blending
-    const tapSmile = !this.activeExpressionId ? Math.sin(this.tapBoost * Math.PI) * 0.85 : 0;
+    // Expression morph blending (tap reaction gives a subtle nod without forcing smile over explicit expressions)
+    const tapSmile =
+      this.expressionMap.size === 0 ? Math.sin(this.tapBoost * Math.PI) * 0.85 : 0;
     for (const [id, morphs] of this.expressionMap.entries()) {
       const targetVal = id === this.activeExpressionId ? 0.92 : 0;
       for (const m of morphs) {
         if (this.blinkMorphs.includes(m)) continue;
-        const desired = this.smileMorphs.includes(m) ? Math.max(targetVal, tapSmile) : targetVal;
-        m.influence += (desired - m.influence) * Math.min(1, dt * 10);
+        m.influence += (targetVal - m.influence) * Math.min(1, dt * 10);
       }
     }
     if (this.expressionMap.size === 0 && this.smileMorphs.length > 0) {
@@ -649,6 +657,7 @@ export class MmdMascotEngine {
     this.disposed = true;
     window.removeEventListener('pointermove', this.onPointerMoveBound);
     window.removeEventListener('blur', this.onWindowBlurBound);
+    this.canvas.removeEventListener('wheel', this.onCanvasWheelBound);
     this.clearCurrentModel();
     this.scene.dispose();
     this.engine.dispose();

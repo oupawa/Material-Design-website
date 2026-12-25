@@ -803,11 +803,11 @@ import { wallpaperConfig } from '../config';
               <div id="settings-mascot-exp-list" class="flex flex-wrap gap-1.5" />
             </div>
 
-            <!-- Actions: Local ZIP & Cloud Check -->
-            <div class="flex items-center gap-2 border-t border-outline-variant/40 pt-3">
-              <label class="md3-btn md3-btn-filled md3-ripple h-9 flex-1 cursor-pointer px-3 text-xs">
+            <!-- Action: Local ZIP Import (cloud model is detected automatically) -->
+            <div class="border-t border-outline-variant/40 pt-3">
+              <label class="md3-btn md3-btn-filled md3-ripple h-9 w-full cursor-pointer px-3 text-xs">
                 <Icon name="upload" size={14} />
-                <span>导入 .zip</span>
+                <span>导入本地 .zip</span>
                 <input
                   id="settings-mascot-zip-input"
                   type="file"
@@ -815,14 +815,6 @@ import { wallpaperConfig } from '../config';
                   class="hidden"
                 />
               </label>
-              <button
-                id="settings-mascot-cloud-btn"
-                type="button"
-                class="md3-btn md3-btn-tonal h-9 flex-1 px-3 text-xs"
-              >
-                <Icon name="restart_alt" size={14} />
-                <span>检测云端</span>
-              </button>
             </div>
           </section>
 
@@ -1153,6 +1145,9 @@ import { wallpaperConfig } from '../config';
         pane.classList.toggle('hidden', pane.dataset.settingsPanel !== tabName);
       });
       if (settingsBody) settingsBody.scrollTop = 0;
+      if (tabName === 'layout') {
+        window.dispatchEvent(new CustomEvent('lumina:mascot-command', { detail: { action: 'auto-probe' } }));
+      }
     };
 
     document.querySelectorAll<HTMLButtonElement>('#settings-sheet-tabs [data-settings-tab]').forEach((btn) => {
@@ -1217,7 +1212,6 @@ import { wallpaperConfig } from '../config';
     const mascotExpWrap = document.getElementById('settings-mascot-exp-wrap');
     const mascotExpList = document.getElementById('settings-mascot-exp-list');
     const mascotZipInput = document.getElementById('settings-mascot-zip-input') as HTMLInputElement | null;
-    const mascotCloudBtn = document.getElementById('settings-mascot-cloud-btn');
     const toggleAutoFocusBtn = document.getElementById('toggle-auto-focus-btn');
     const autoFocusLabel = document.getElementById('auto-focus-label');
     const resetBgPosBtn = document.getElementById('reset-bg-pos-btn');
@@ -1663,6 +1657,7 @@ import { wallpaperConfig } from '../config';
           isOpen?: boolean;
           hasLoadedModel?: boolean;
           isLoading?: boolean;
+          cloudAvailable?: boolean;
           expressions?: Array<{ id: string; label: string }>;
           activeExpressionId?: string | null;
         }
@@ -1677,7 +1672,9 @@ import { wallpaperConfig } from '../config';
               : '已关闭'
             : state?.isOpen
               ? '待导入'
-              : '未开启';
+              : state?.cloudAvailable
+                ? '云端就绪'
+                : '未开启';
       }
       if (mascotPowerGroup) {
         const isOpen = Boolean(state?.isOpen);
@@ -1714,6 +1711,7 @@ import { wallpaperConfig } from '../config';
       backdrop.dataset.open = 'true';
       backdrop.setAttribute('aria-hidden', 'false');
       sheetFocusTrap.activate(closeBtn);
+      window.dispatchEvent(new CustomEvent('lumina:mascot-command', { detail: { action: 'auto-probe' } }));
       const detail = (e as CustomEvent<{ section?: string }> | undefined)?.detail;
       if (detail?.section === 'profile-bg' && profileBgSection) {
         switchSettingsTab('wallpaper');
@@ -2185,15 +2183,6 @@ import { wallpaperConfig } from '../config';
         { signal }
       );
     });
-
-    mascotCloudBtn?.addEventListener(
-      'click',
-      () => {
-        getApi()?.updatePrefs({ mascotAutoShow: true });
-        window.dispatchEvent(new CustomEvent('lumina:mascot-command', { detail: { action: 'load-cloud' } }));
-      },
-      { signal }
-    );
 
     mascotZipInput?.addEventListener(
       'change',
