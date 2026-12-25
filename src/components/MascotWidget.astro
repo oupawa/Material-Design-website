@@ -89,17 +89,12 @@ const serializedConfig = JSON.stringify({
           aria-label="3D 模型交互舞台，点击切换表情与台词"
         />
 
-        <!-- Subtle Hover Drag Handle (desktop quick-move without entering settings) -->
-        <button
-          id="mascot-drag-handle"
-          type="button"
-          class="mascot-drag-handle absolute bottom-2 left-1/2 z-20 flex h-7 -translate-x-1/2 items-center gap-1 rounded-full bg-surface-container-high/88 px-2.5 text-[11px] font-bold text-on-surface shadow-md ring-1 ring-outline-variant/50 backdrop-blur-md"
-          aria-label="按住拖动更改模型位置"
-          title="按住拖动更改模型位置"
-        >
-          <Icon name="open_with" size={13} class="text-primary" />
-          <span>拖动</span>
-        </button>
+        <!-- Invisible Bottom Grab Zone (press & drag bottom edge directly to move; quick tap still cycles expression) -->
+        <div
+          id="mascot-drag-zone"
+          class="mascot-drag-zone absolute inset-x-0 bottom-0 z-20"
+          aria-hidden="true"
+        />
 
         <!-- Full-Stage Drag Shield (active only in Move Mode so 1-finger touch/mouse drags cleanly) -->
         <div
@@ -255,7 +250,7 @@ const serializedConfig = JSON.stringify({
     const subEnEl = document.getElementById('mascot-sub-en');
     const subCloseBtn = document.getElementById('mascot-sub-close');
 
-    const dragHandle = document.getElementById('mascot-drag-handle');
+    const dragZone = document.getElementById('mascot-drag-zone');
     const dragShield = document.getElementById('mascot-drag-shield');
     const moveBar = document.getElementById('mascot-move-bar');
     const moveResetBtn = document.getElementById('mascot-move-reset-btn');
@@ -760,8 +755,9 @@ const serializedConfig = JSON.stringify({
       publishState();
     };
 
-    // Free drag-to-move engine shared by hover drag handle & full-stage Move Mode shield
+    // Free drag-to-move engine shared by invisible bottom drag zone & full-stage Move Mode shield
     let draggingStage = false;
+    let dragHasMoved = false;
     let dragStartX = 0;
     let dragStartY = 0;
     let dragOriginLeft = 0;
@@ -769,18 +765,31 @@ const serializedConfig = JSON.stringify({
     let activeDragTarget: HTMLElement | null = null;
     let activePointerId = -1;
 
+    const triggerModelTap = () => {
+      if (!hasLoadedModel) return;
+      if (expressions.length > 0) {
+        const cycle: Array<string | null> = [null, ...expressions.map((exp) => exp.id)];
+        const curIdx = cycle.indexOf(activeExpressionId);
+        activeExpressionId = cycle[(curIdx + 1) % cycle.length] ?? null;
+        engine?.setExpression(activeExpressionId);
+        publishState();
+      }
+      engine?.triggerTapReaction();
+      showNextDialogue();
+    };
+
     const beginStageDrag = (target: HTMLElement, e: PointerEvent) => {
       if (e.button !== 0 && e.pointerType === 'mouse') return;
       e.preventDefault();
       e.stopPropagation();
       draggingStage = true;
+      dragHasMoved = false;
       activeDragTarget = target;
       activePointerId = e.pointerId;
       dragStartX = e.clientX;
       dragStartY = e.clientY;
       dragOriginLeft = curLeftPx;
       dragOriginTop = curTopPx;
-      root.dataset.dragging = 'true';
       try {
         target.setPointerCapture(e.pointerId);
       } catch {}
@@ -789,24 +798,36 @@ const serializedConfig = JSON.stringify({
     const updateStageDrag = (e: PointerEvent) => {
       if (!draggingStage || e.pointerId !== activePointerId) return;
       e.preventDefault();
-      const nextLeft = dragOriginLeft + (e.clientX - dragStartX);
-      const nextTop = dragOriginTop + (e.clientY - dragStartY);
-      applyStagePosition(nextLeft, nextTop);
+      const dx = e.clientX - dragStartX;
+      const dy = e.clientY - dragStartY;
+      if (!dragHasMoved && Math.hypot(dx, dy) < 4) return;
+      if (!dragHasMoved) {
+        dragHasMoved = true;
+        root.dataset.dragging = 'true';
+      }
+      applyStagePosition(dragOriginLeft + dx, dragOriginTop + dy);
     };
 
     const endStageDrag = (e: PointerEvent) => {
       if (!draggingStage || e.pointerId !== activePointerId) return;
+      const wasDragZone = activeDragTarget === dragZone;
+      const moved = dragHasMoved;
       draggingStage = false;
+      dragHasMoved = false;
       root.dataset.dragging = 'false';
       try {
         activeDragTarget?.releasePointerCapture(e.pointerId);
       } catch {}
       activeDragTarget = null;
       activePointerId = -1;
-      persistCurrentPosition();
+      if (moved) {
+        persistCurrentPosition();
+      } else if (wasDragZone && !moveMode) {
+        triggerModelTap();
+      }
     };
 
-    for (const handleEl of [dragHandle, dragShield]) {
+    for (const handleEl of [dragZone, dragShield]) {
       if (!handleEl) continue;
       handleEl.addEventListener('pointerdown', (e) => beginStageDrag(handleEl, e));
       handleEl.addEventListener('pointermove', updateStageDrag);
@@ -891,15 +912,7 @@ const serializedConfig = JSON.stringify({
       const dist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
       pointerDownPos = null;
       if (dist < 6) {
-        if (expressions.length > 0) {
-          const cycle: Array<string | null> = [null, ...expressions.map((exp) => exp.id)];
-          const curIdx = cycle.indexOf(activeExpressionId);
-          activeExpressionId = cycle[(curIdx + 1) % cycle.length] ?? null;
-          engine?.setExpression(activeExpressionId);
-          publishState();
-        }
-        engine?.triggerTapReaction();
-        showNextDialogue();
+        triggerModelTap();
       }
     });
 
@@ -1079,29 +1092,21 @@ const serializedConfig = JSON.stringify({
     transition: none !important;
   }
 
-  /* Whisper-Subtle Desktop Hover Drag Handle (hidden at rest, appears smoothly on hover) */
-  .mascot-drag-handle {
-    opacity: 0;
-    pointer-events: none;
+  /* Invisible Bottom Grab Zone (zero visible chrome; press & drag bottom edge to reposition) */
+  .mascot-drag-zone {
+    height: clamp(44px, 26%, 76px);
+    background: transparent;
     cursor: grab;
     touch-action: none;
-    transition:
-      opacity 180ms var(--md-sys-motion-emphasized),
-      background-color 180ms var(--md-sys-motion-emphasized);
+    pointer-events: auto;
   }
-  .mascot-drag-handle:active {
+  .mascot-drag-zone:active,
+  .mascot-root[data-dragging="true"] .mascot-drag-zone {
     cursor: grabbing;
   }
-  .mascot-root[data-move-mode="true"] .mascot-drag-handle,
-  .mascot-viewport[data-mode="setup"] .mascot-drag-handle {
+  .mascot-root[data-move-mode="true"] .mascot-drag-zone,
+  .mascot-viewport:not([data-mode="ready"]) .mascot-drag-zone {
     display: none;
-  }
-  @media (hover: hover) and (pointer: fine) {
-    .mascot-viewport[data-mode="ready"]:hover .mascot-drag-handle,
-    .mascot-root[data-dragging="true"] .mascot-drag-handle {
-      opacity: 0.92;
-      pointer-events: auto;
-    }
   }
 
   /* Floating Move-Mode Confirm Bar */
@@ -1242,8 +1247,7 @@ const serializedConfig = JSON.stringify({
   @media (prefers-reduced-motion: reduce) {
     .mascot-stage-shell,
     .mascot-viewport,
-    .mascot-subtitle-card,
-    .mascot-drag-handle {
+    .mascot-subtitle-card {
       transition-duration: 0.01ms !important;
     }
   }
