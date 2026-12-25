@@ -1,6 +1,7 @@
 ---
 import BaseLayout from '../layouts/BaseLayout.astro';
 import Icon from '../components/Icon.astro';
+import MusicPosterModal from '../components/MusicPosterModal.astro';
 import { musicConfig } from '../config';
 
 const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
@@ -235,6 +236,15 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
             <div class="flex items-center gap-1.5">
               <button id="mh-toggle-trans" type="button" class="md3-chip h-8 px-3 text-xs">译文</button>
               <button id="mh-toggle-roma" type="button" class="md3-chip h-8 px-3 text-xs">注音</button>
+              <button
+                id="mh-open-lyric-poster"
+                type="button"
+                class="md3-chip h-8 px-3 text-xs"
+                title="生成当前歌词分享海报"
+              >
+                <Icon name="share" size={14} />
+                <span>海报</span>
+              </button>
             </div>
           </div>
 
@@ -416,7 +426,11 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
           </div>
         </div>
 
-        <div class="flex justify-end">
+        <div class="flex flex-wrap items-center justify-end gap-2.5">
+          <button id="mh-open-stats-poster" type="button" class="md3-btn md3-btn-filled h-9 px-4 text-xs">
+            <Icon name="share" size={15} />
+            <span>生成听歌报告卡</span>
+          </button>
           <button id="mh-clear-stats-btn" type="button" class="md3-btn md3-btn-tonal h-9 px-4 text-xs">
             <Icon name="delete" size={15} />
             <span>清空统计</span>
@@ -592,6 +606,7 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
       </div>
     </section>
   </div>
+  <MusicPosterModal />
 </BaseLayout>
 
 <style>
@@ -1325,6 +1340,18 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
         engine!.resetStats();
         renderStats(true);
       },
+      { signal }
+    );
+
+    // Poster modal triggers
+    document.getElementById('mh-open-lyric-poster')?.addEventListener(
+      'click',
+      () => window.dispatchEvent(new CustomEvent('lumina:open-music-poster', { detail: { mode: 'lyric' } })),
+      { signal }
+    );
+    document.getElementById('mh-open-stats-poster')?.addEventListener(
+      'click',
+      () => window.dispatchEvent(new CustomEvent('lumina:open-music-poster', { detail: { mode: 'stats' } })),
       { signal }
     );
 

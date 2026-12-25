@@ -1,6 +1,6 @@
 import type { APIRoute } from 'astro';
 import { formatDate, getPublishedMoments, getPublishedPosts } from '../utils/posts';
-import { animeConfig, galleryConfig, projectsConfig } from '../config';
+import { animeConfig, friendsConfig, galleryConfig, musicConfig, projectsConfig, rssConfig } from '../config';
 
 export const GET: APIRoute = async () => {
   const [posts, moments] = await Promise.all([getPublishedPosts(), getPublishedMoments()]);
@@ -25,6 +25,16 @@ export const GET: APIRoute = async () => {
       tags: m.data.tags,
       date: formatDate(m.data.pubDate),
       body: m.body || '',
+    })),
+    ...rssConfig.subscriptions.map((sub) => ({
+      type: 'rss',
+      title: sub.name,
+      url: '/rss',
+      excerpt: sub.description,
+      category: sub.category || 'RSS 订阅',
+      tags: [sub.category, 'RSS'].filter(Boolean),
+      date: '',
+      body: `${sub.name} ${sub.description} ${sub.feedUrl}`,
     })),
     ...animeConfig.items.map((a) => ({
       type: 'anime',
@@ -55,6 +65,26 @@ export const GET: APIRoute = async () => {
       tags: [ph.category, ph.location].filter(Boolean),
       date: ph.date,
       body: `${ph.description} ${ph.category} ${ph.location}`,
+    })),
+    ...musicConfig.playlists.map((pl) => ({
+      type: 'music',
+      title: pl.name,
+      url: '/music',
+      excerpt: pl.description || `Netease Music(雾 · ${pl.tag}`,
+      category: 'Netease Music(雾',
+      tags: [pl.tag, pl.server].filter(Boolean),
+      date: '',
+      body: `${pl.name} ${pl.description || ''} ${pl.tag}`,
+    })),
+    ...friendsConfig.items.map((fr) => ({
+      type: 'friend',
+      title: fr.name,
+      url: '/friends',
+      excerpt: fr.description,
+      category: fr.category || '社交',
+      tags: fr.tags || [],
+      date: '',
+      body: `${fr.name} ${fr.description} ${fr.url}`,
     })),
   ];
 

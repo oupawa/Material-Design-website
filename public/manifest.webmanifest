@@ -1,9 +1,12 @@
 {
+  "id": "/",
   "name": "Sonetto_Library — Tranquil Repose",
   "short_name": "Sonetto",
-  "description": "个人博客、静态图库、音乐播放与开源作品展示空间。",
+  "description": "个人博客、图片展览室、Netease Music(雾、RSS 订阅与开源作品空间。",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
+  "orientation": "any",
   "background_color": "#121318",
   "theme_color": "#4b5987",
   "lang": "zh-CN",
@@ -11,12 +14,31 @@
     {
       "src": "/favicon.svg",
       "sizes": "any",
-      "type": "image/svg+xml"
+      "type": "image/svg+xml",
+      "purpose": "any"
     },
     {
       "src": "/images/avatar.png",
       "sizes": "512x512",
-      "type": "image/png"
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "动态",
+      "short_name": "动态",
+      "url": "/moments"
+    },
+    {
+      "name": "Netease Music(雾",
+      "short_name": "音乐",
+      "url": "/music"
+    },
+    {
+      "name": "RSS 订阅",
+      "short_name": "RSS",
+      "url": "/rss"
     }
   ]
 }

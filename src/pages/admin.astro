@@ -131,6 +131,14 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
           <Icon name="music_note" size={15} />
           <span>音乐歌单</span>
         </button>
+        <button type="button" role="tab" aria-selected="false" data-admin-tab="rss" class="admin-tab-btn">
+          <Icon name="rss" size={15} />
+          <span>RSS 订阅</span>
+        </button>
+        <button type="button" role="tab" aria-selected="false" data-admin-tab="announcement" class="admin-tab-btn">
+          <Icon name="campaign" size={15} />
+          <span>站点公告</span>
+        </button>
         <button type="button" role="tab" aria-selected="false" data-admin-tab="manage" class="admin-tab-btn">
           <Icon name="inventory" size={15} />
           <span>文章/动态</span>
@@ -1103,6 +1111,192 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
           </div>
         </div>
       </div>
+
+      <!-- =================================================================
+           PANEL 9: RSS Subscriptions Manager (RSS 订阅源)
+           ================================================================= -->
+      <div id="panel-rss" data-admin-panel="rss" class="hidden space-y-5">
+        <div class="md3-card-elevated p-5 sm:p-7">
+          <div
+            id="rss-edit-bar"
+            class="mb-4 hidden items-center justify-between gap-2 rounded-2xl bg-secondary-container px-4 py-2.5 text-xs font-bold text-on-secondary-container"
+          >
+            <span id="rss-edit-label">正在编辑订阅源</span>
+            <button id="rss-cancel-edit" type="button" class="cursor-pointer underline hover:opacity-80">
+              取消编辑，改为新增
+            </button>
+          </div>
+
+          <form id="rss-form" class="space-y-4">
+            <div>
+              <label for="rss-feed-url" class="mb-1 block text-xs font-bold text-on-surface-variant">RSS / Atom 地址 *</label>
+              <div class="flex flex-wrap gap-2">
+                <input
+                  id="rss-feed-url"
+                  type="url"
+                  required
+                  placeholder="https://example.com/rss.xml"
+                  class="admin-input min-w-0 flex-1 font-mono text-xs"
+                />
+                <button
+                  id="rss-probe-btn"
+                  type="button"
+                  class="md3-btn md3-btn-tonal md3-ripple h-10 shrink-0 px-4 text-xs"
+                >
+                  <Icon name="auto_awesome" size={15} />
+                  <span id="rss-probe-text">自动探测</span>
+                </button>
+              </div>
+              <p id="rss-probe-hint" class="mt-1 hidden text-[11px] font-semibold text-primary"></p>
+            </div>
+
+            <div class="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label for="rss-name" class="mb-1 block text-xs font-bold text-on-surface-variant">订阅源名称 *</label>
+                <input id="rss-name" type="text" required placeholder="如：橘鸦 AI 早报" class="admin-input w-full" />
+              </div>
+              <div>
+                <label for="rss-site-url" class="mb-1 block text-xs font-bold text-on-surface-variant">原站地址</label>
+                <input id="rss-site-url" type="url" placeholder="https://..." class="admin-input w-full font-mono text-xs" />
+              </div>
+            </div>
+
+            <div class="grid gap-3 sm:grid-cols-3">
+              <div>
+                <label for="rss-category" class="mb-1 block text-xs font-bold text-on-surface-variant">分类标签</label>
+                <input id="rss-category" type="text" value="精选订阅" placeholder="如：AI 资讯 / 技术博客" class="admin-input w-full" />
+              </div>
+              <div>
+                <label for="rss-tone" class="mb-1 block text-xs font-bold text-on-surface-variant">徽章色调</label>
+                <select id="rss-tone" class="admin-input w-full">
+                  <option value="tone-primary">主色 Primary</option>
+                  <option value="tone-secondary">次色 Secondary</option>
+                  <option value="tone-tertiary">强调色 Tertiary</option>
+                  <option value="tone-mix-pt">柔混 Primary-Tertiary</option>
+                  <option value="tone-mix-st">柔混 Secondary-Tertiary</option>
+                </select>
+              </div>
+              <div>
+                <label for="rss-icon-url" class="mb-1 block text-xs font-bold text-on-surface-variant">图标 URL（可选）</label>
+                <input id="rss-icon-url" type="url" placeholder="https://.../icon.png" class="admin-input w-full font-mono text-xs" />
+              </div>
+            </div>
+
+            <div>
+              <label for="rss-desc" class="mb-1 block text-xs font-bold text-on-surface-variant">简介描述</label>
+              <textarea
+                id="rss-desc"
+                rows="2"
+                placeholder="简明介绍这个订阅源的内容特点..."
+                class="admin-input w-full resize-y"
+              ></textarea>
+            </div>
+
+            <div class="flex justify-end pt-1">
+              <button
+                id="rss-submit-btn"
+                type="submit"
+                class="md3-btn md3-btn-filled md3-ripple px-6 py-2.5 text-sm"
+              >
+                <Icon name="rss" size={17} />
+                <span id="rss-submit-text">添加到 RSS 订阅</span>
+              </button>
+            </div>
+          </form>
+        </div>
+
+        <div class="md3-card-elevated p-5 sm:p-6">
+          <div class="mb-4 flex items-center justify-between gap-3">
+            <h2 class="flex items-center gap-2 text-sm font-extrabold text-on-surface">
+              <span>已订阅源列表</span>
+              <span id="rss-count-badge" class="m3e-count-pill empty:hidden"></span>
+            </h2>
+            <button id="rss-refresh-btn" type="button" class="md3-btn md3-btn-tonal h-9 px-3.5 text-xs">
+              <Icon name="restart_alt" size={15} />
+              <span>刷新</span>
+            </button>
+          </div>
+          <div id="rss-admin-list">
+            <p class="rounded-[20px] bg-surface-container py-6 text-center text-xs text-on-surface-variant">切换到此页自动加载数据...</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- =================================================================
+           PANEL 10: Site Announcement Editor (站点公告)
+           ================================================================= -->
+      <div id="panel-announcement" data-admin-panel="announcement" class="hidden space-y-5">
+        <div class="md3-card-elevated p-5 sm:p-7">
+          <div class="mb-4 flex items-center justify-between gap-3">
+            <h2 class="flex items-center gap-2 text-sm font-extrabold text-on-surface">
+              <Icon name="campaign" size={18} class="text-primary" />
+              <span>编辑侧栏站点公告</span>
+            </h2>
+            <button id="ann-refresh-btn" type="button" class="md3-btn md3-btn-tonal h-9 px-3.5 text-xs">
+              <Icon name="restart_alt" size={15} />
+              <span>重新加载</span>
+            </button>
+          </div>
+
+          <form id="ann-form" class="space-y-4">
+            <div class="flex flex-wrap items-center gap-4 rounded-2xl bg-surface-container px-4 py-3 text-xs font-bold text-on-surface">
+              <label class="inline-flex cursor-pointer items-center gap-2">
+                <input id="ann-enabled" type="checkbox" checked class="h-4 w-4 accent-primary" />
+                <span>启用站点公告栏</span>
+              </label>
+              <label class="inline-flex cursor-pointer items-center gap-2">
+                <input id="ann-dismissible" type="checkbox" checked class="h-4 w-4 accent-primary" />
+                <span>允许访客关闭</span>
+              </label>
+            </div>
+
+            <div>
+              <label for="ann-title" class="mb-1 block text-xs font-bold text-on-surface-variant">公告标题 *</label>
+              <input id="ann-title" type="text" required maxlength="80" placeholder="Sonetto_Library · Tranquil Repose" class="admin-input w-full" />
+            </div>
+
+            <div>
+              <label for="ann-content" class="mb-1 block text-xs font-bold text-on-surface-variant">公告正文 *</label>
+              <textarea id="ann-content" rows="3" required maxlength="400" placeholder="输入想对访客展示的公告内容..." class="admin-input w-full resize-y"></textarea>
+            </div>
+
+            <div class="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label for="ann-link-text" class="mb-1 block text-xs font-bold text-on-surface-variant">快捷按钮文字（可选）</label>
+                <input id="ann-link-text" type="text" maxlength="60" placeholder="如：阅读 Hello World!" class="admin-input w-full" />
+              </div>
+              <div>
+                <label for="ann-link-href" class="mb-1 block text-xs font-bold text-on-surface-variant">快捷按钮链接（可选）</label>
+                <input id="ann-link-href" type="text" maxlength="300" placeholder="/posts/hello-world 或 https://..." class="admin-input w-full font-mono text-xs" />
+              </div>
+            </div>
+
+            <!-- Live M3 Announcement Preview -->
+            <div class="rounded-[22px] bg-surface-container-low p-4 ring-1 ring-primary/20">
+              <div class="mb-2 flex items-center gap-2 text-xs font-bold text-on-surface-variant">
+                <Icon name="campaign" size={15} class="text-primary" />
+                <span id="ann-preview-title" class="font-extrabold text-on-surface">站点公告预览</span>
+              </div>
+              <p id="ann-preview-content" class="text-xs leading-relaxed text-on-surface-variant"></p>
+              <span
+                id="ann-preview-link"
+                class="mt-2.5 hidden inline-flex items-center gap-1 rounded-full bg-primary-container px-3 py-1 text-[11px] font-bold text-on-primary-container"
+              ></span>
+            </div>
+
+            <div class="flex justify-end pt-1">
+              <button
+                id="ann-submit-btn"
+                type="submit"
+                class="md3-btn md3-btn-filled md3-ripple px-6 py-2.5 text-sm"
+              >
+                <Icon name="campaign" size={17} />
+                <span id="ann-submit-text">保存公告并提交</span>
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
     </section>
   </div>
 </BaseLayout>
@@ -1384,8 +1578,8 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
     };
     bannerClose?.addEventListener('click', hideBanner);
 
-    type AdminTabName = 'moment' | 'post' | 'gallery' | 'anime' | 'projects' | 'friends' | 'playlists' | 'manage';
-    type CollectionName = 'gallery' | 'anime' | 'projects' | 'friends' | 'playlists';
+    type AdminTabName = 'moment' | 'post' | 'gallery' | 'anime' | 'projects' | 'friends' | 'playlists' | 'rss' | 'announcement' | 'manage';
+    type CollectionName = 'gallery' | 'anime' | 'projects' | 'friends' | 'playlists' | 'rss';
 
     const switchMainTab = (tabName: AdminTabName) => {
       document.querySelectorAll<HTMLButtonElement>('#admin-tabs [data-admin-tab]').forEach((btn) => {
@@ -1398,12 +1592,15 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
       });
       if (tabName === 'manage') {
         loadManageList(activeManageType);
+      } else if (tabName === 'announcement') {
+        void loadAnnouncement();
       } else if (
         tabName === 'gallery' ||
         tabName === 'anime' ||
         tabName === 'projects' ||
         tabName === 'friends' ||
-        tabName === 'playlists'
+        tabName === 'playlists' ||
+        tabName === 'rss'
       ) {
         void loadCollection(tabName);
       }
@@ -2049,6 +2246,16 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
       metingId: string;
       tag: string;
     }
+    interface RssAdminItem {
+      id: string;
+      name: string;
+      feedUrl: string;
+      siteUrl: string;
+      iconUrl?: string;
+      category: string;
+      description: string;
+      tone: string;
+    }
 
     const collectionCache: {
       gallery: GalleryAdminItem[];
@@ -2056,12 +2263,14 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
       projects: ProjectAdminItem[];
       friends: FriendAdminItem[];
       playlists: PlaylistAdminItem[];
+      rss: RssAdminItem[];
     } = {
       gallery: [],
       anime: [],
       projects: [],
       friends: [],
       playlists: [],
+      rss: [],
     };
 
     const editingKeys: Record<CollectionName, string | null> = {
@@ -2070,6 +2279,7 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
       projects: null,
       friends: null,
       playlists: null,
+      rss: null,
     };
 
     const syncImagePreview = (
@@ -2227,6 +2437,42 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
     const playlistsListEl = document.getElementById('playlists-admin-list');
     const playlistsCountBadge = document.getElementById('playlists-count-badge');
     const playlistsRefreshBtn = document.getElementById('playlists-refresh-btn');
+
+    // RSS DOM
+    const rssForm = document.getElementById('rss-form') as HTMLFormElement | null;
+    const rssFeedUrl = document.getElementById('rss-feed-url') as HTMLInputElement | null;
+    const rssProbeBtn = document.getElementById('rss-probe-btn') as HTMLButtonElement | null;
+    const rssProbeText = document.getElementById('rss-probe-text');
+    const rssProbeHint = document.getElementById('rss-probe-hint');
+    const rssName = document.getElementById('rss-name') as HTMLInputElement | null;
+    const rssSiteUrl = document.getElementById('rss-site-url') as HTMLInputElement | null;
+    const rssCategory = document.getElementById('rss-category') as HTMLInputElement | null;
+    const rssTone = document.getElementById('rss-tone') as HTMLSelectElement | null;
+    const rssIconUrl = document.getElementById('rss-icon-url') as HTMLInputElement | null;
+    const rssDesc = document.getElementById('rss-desc') as HTMLTextAreaElement | null;
+    const rssSubmitBtn = document.getElementById('rss-submit-btn') as HTMLButtonElement | null;
+    const rssSubmitText = document.getElementById('rss-submit-text');
+    const rssEditBar = document.getElementById('rss-edit-bar');
+    const rssEditLabel = document.getElementById('rss-edit-label');
+    const rssCancelEdit = document.getElementById('rss-cancel-edit');
+    const rssListEl = document.getElementById('rss-admin-list');
+    const rssCountBadge = document.getElementById('rss-count-badge');
+    const rssRefreshBtn = document.getElementById('rss-refresh-btn');
+
+    // Announcement DOM
+    const annForm = document.getElementById('ann-form') as HTMLFormElement | null;
+    const annEnabled = document.getElementById('ann-enabled') as HTMLInputElement | null;
+    const annDismissible = document.getElementById('ann-dismissible') as HTMLInputElement | null;
+    const annTitle = document.getElementById('ann-title') as HTMLInputElement | null;
+    const annContent = document.getElementById('ann-content') as HTMLTextAreaElement | null;
+    const annLinkText = document.getElementById('ann-link-text') as HTMLInputElement | null;
+    const annLinkHref = document.getElementById('ann-link-href') as HTMLInputElement | null;
+    const annPreviewTitle = document.getElementById('ann-preview-title');
+    const annPreviewContent = document.getElementById('ann-preview-content');
+    const annPreviewLink = document.getElementById('ann-preview-link');
+    const annSubmitBtn = document.getElementById('ann-submit-btn') as HTMLButtonElement | null;
+    const annSubmitText = document.getElementById('ann-submit-text');
+    const annRefreshBtn = document.getElementById('ann-refresh-btn');
 
     bindSingleImageUpload(galleryUpload, gallerySrc, galleryPreviewImg, galleryPreviewEmpty, '展览室图片');
     bindSingleImageUpload(animeCoverUpload, animeCover, animePreviewImg, animePreviewEmpty, '番剧封面');
@@ -2619,6 +2865,37 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
         return;
       }
 
+      if (name === 'rss') {
+        const items = collectionCache.rss;
+        if (rssCountBadge) rssCountBadge.textContent = String(items.length);
+        if (!rssListEl) return;
+        if (items.length === 0) {
+          rssListEl.innerHTML = '<div class="rounded-[20px] bg-surface-container py-7 text-center text-xs text-on-surface-variant">订阅源列表为空，请在上方添加</div>';
+          return;
+        }
+        rssListEl.innerHTML = `<div class="m3e-seg-group surface-mid">${items
+          .map(
+            (item) => `
+            <div class="m3e-seg-item flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
+              <div class="min-w-0 flex-1">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span class="truncate text-sm font-bold text-on-surface">${escapeHtml(item.name)}</span>
+                  <span class="rounded-full bg-primary-container px-2 py-0.5 text-[10px] font-bold text-on-primary-container">${escapeHtml(item.category || '订阅')}</span>
+                </div>
+                <div class="mt-0.5 truncate font-mono text-[11px] text-primary">${escapeHtml(item.feedUrl)}</div>
+                ${item.description ? `<div class="mt-0.5 truncate text-xs text-on-surface-variant">${escapeHtml(item.description)}</div>` : ''}
+              </div>
+              <div class="flex shrink-0 items-center gap-1.5">
+                <button type="button" data-col-edit="rss" data-col-key="${escapeHtml(item.id)}" class="md3-btn md3-btn-tonal h-8 px-3 text-xs">编辑</button>
+                <button type="button" data-col-delete="rss" data-col-key="${escapeHtml(item.id)}" data-col-label="${escapeHtml(item.name)}" class="h-8 cursor-pointer rounded-full bg-error-container/55 px-3 text-xs font-bold text-on-error-container transition-colors hover:bg-error-container">删除</button>
+              </div>
+            </div>
+          `
+          )
+          .join('')}</div>`;
+        return;
+      }
+
       // friends
       const items = collectionCache.friends;
       if (friendsCountBadge) friendsCountBadge.textContent = String(items.length);
@@ -2662,7 +2939,9 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
               ? projectsListEl
               : name === 'playlists'
                 ? playlistsListEl
-                : friendsListEl;
+                : name === 'rss'
+                  ? rssListEl
+                  : friendsListEl;
       if (targetList) {
         targetList.innerHTML = `
           <div class="flex flex-col items-center justify-center gap-2.5 rounded-[20px] bg-surface-container py-8 text-xs text-on-surface-variant">
@@ -2776,18 +3055,189 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
       if (playlistType) playlistType.value = 'playlist';
       if (playlistTag) playlistTag.value = '精选';
     };
+    const resetRssForm = () => {
+      editingKeys.rss = null;
+      rssEditBar?.classList.add('hidden');
+      rssEditBar?.classList.remove('flex');
+      rssProbeHint?.classList.add('hidden');
+      if (rssSubmitText) rssSubmitText.textContent = '添加到 RSS 订阅';
+      rssForm?.reset();
+      if (rssCategory) rssCategory.value = '精选订阅';
+      if (rssTone) rssTone.value = 'tone-primary';
+    };
+
+    const syncAnnouncementPreview = () => {
+      if (annPreviewTitle) annPreviewTitle.textContent = annTitle?.value.trim() || '站点公告';
+      if (annPreviewContent) annPreviewContent.textContent = annContent?.value.trim() || '（正文预览）';
+      const lText = annLinkText?.value.trim() || '';
+      const lHref = annLinkHref?.value.trim() || '';
+      if (annPreviewLink) {
+        if (lText && lHref) {
+          annPreviewLink.textContent = `${lText} →`;
+          annPreviewLink.classList.remove('hidden');
+        } else {
+          annPreviewLink.classList.add('hidden');
+        }
+      }
+    };
+
+    async function loadAnnouncement() {
+      try {
+        const res = await fetch('/api/admin/announcement');
+        const data = (await res.json()) as {
+          ok?: boolean;
+          announcement?: {
+            enabled?: boolean;
+            dismissible?: boolean;
+            title?: string;
+            content?: string;
+            link?: { text?: string; href?: string };
+          };
+          error?: string;
+        };
+        if (!res.ok || !data.ok) throw new Error(data.error || `读取公告失败 (${res.status})`);
+        const a = data.announcement || {};
+        if (annEnabled) annEnabled.checked = a.enabled !== false;
+        if (annDismissible) annDismissible.checked = a.dismissible !== false;
+        if (annTitle) annTitle.value = a.title || '';
+        if (annContent) annContent.value = a.content || '';
+        if (annLinkText) annLinkText.value = a.link?.text || '';
+        if (annLinkHref) annLinkHref.value = a.link?.href || '';
+        syncAnnouncementPreview();
+      } catch (err) {
+        showBanner('error', escapeHtml(err instanceof Error ? err.message : '读取站点公告失败'));
+      }
+    }
 
     galleryCancelEdit?.addEventListener('click', resetGalleryForm);
     animeCancelEdit?.addEventListener('click', resetAnimeForm);
     projectCancelEdit?.addEventListener('click', resetProjectForm);
     friendCancelEdit?.addEventListener('click', resetFriendForm);
     playlistCancelEdit?.addEventListener('click', resetPlaylistForm);
+    rssCancelEdit?.addEventListener('click', resetRssForm);
 
     galleryRefreshBtn?.addEventListener('click', () => void loadCollection('gallery'));
     animeRefreshBtn?.addEventListener('click', () => void loadCollection('anime'));
     projectsRefreshBtn?.addEventListener('click', () => void loadCollection('projects'));
     friendsRefreshBtn?.addEventListener('click', () => void loadCollection('friends'));
     playlistsRefreshBtn?.addEventListener('click', () => void loadCollection('playlists'));
+    rssRefreshBtn?.addEventListener('click', () => void loadCollection('rss'));
+    annRefreshBtn?.addEventListener('click', () => void loadAnnouncement());
+
+    [annTitle, annContent, annLinkText, annLinkHref].forEach((el) => {
+      el?.addEventListener('input', syncAnnouncementPreview);
+    });
+
+    rssProbeBtn?.addEventListener('click', async () => {
+      const feedUrl = (rssFeedUrl?.value || '').trim();
+      if (!feedUrl) {
+        showBanner('error', '请先输入 RSS / Atom 链接后再点击自动探测');
+        return;
+      }
+      hideBanner();
+      if (rssProbeBtn) rssProbeBtn.disabled = true;
+      if (rssProbeText) rssProbeText.textContent = '探测中...';
+      try {
+        const res = await fetch('/api/admin/rss-probe', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ feedUrl }),
+        });
+        const data = (await res.json()) as {
+          ok?: boolean;
+          feedUrl?: string;
+          name?: string;
+          siteUrl?: string;
+          iconUrl?: string;
+          description?: string;
+          itemCount?: number;
+          latestTitle?: string;
+          error?: string;
+        };
+        if (!res.ok || !data.ok) throw new Error(data.error || `探测失败 (${res.status})`);
+        if (rssFeedUrl && data.feedUrl) rssFeedUrl.value = data.feedUrl;
+        if (rssName && data.name && !rssName.value.trim()) rssName.value = data.name;
+        if (rssSiteUrl && data.siteUrl) rssSiteUrl.value = data.siteUrl;
+        if (rssIconUrl && data.iconUrl) rssIconUrl.value = data.iconUrl;
+        if (rssDesc && data.description && !rssDesc.value.trim()) rssDesc.value = data.description;
+        if (rssProbeHint) {
+          rssProbeHint.textContent = `探测成功 · 共 ${data.itemCount || 0} 条${data.latestTitle ? ` · 最新：${data.latestTitle}` : ''}`;
+          rssProbeHint.classList.remove('hidden');
+        }
+      } catch (err) {
+        showBanner('error', escapeHtml(err instanceof Error ? err.message : '探测失败'));
+      } finally {
+        if (rssProbeBtn) rssProbeBtn.disabled = false;
+        if (rssProbeText) rssProbeText.textContent = '自动探测';
+      }
+    });
+
+    rssForm?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!rssName?.value.trim() || !rssFeedUrl?.value.trim()) return;
+      const wasEdit = Boolean(editingKeys.rss);
+      if (rssSubmitBtn) rssSubmitBtn.disabled = true;
+      if (rssSubmitText) rssSubmitText.textContent = wasEdit ? '正在保存...' : '正在添加...';
+      try {
+        const ok = await mutateCollection(
+          'rss',
+          {
+            action: 'upsert',
+            matchKey: editingKeys.rss || undefined,
+            item: {
+              name: rssName.value.trim(),
+              feedUrl: rssFeedUrl.value.trim(),
+              siteUrl: rssSiteUrl?.value.trim() || '',
+              iconUrl: rssIconUrl?.value.trim() || '',
+              category: rssCategory?.value.trim() || '精选订阅',
+              tone: rssTone?.value || 'tone-primary',
+              description: rssDesc?.value.trim() || '',
+            },
+          },
+          wasEdit ? 'RSS 订阅源已更新！' : '已添加新 RSS 订阅源！'
+        );
+        if (ok) resetRssForm();
+      } finally {
+        if (rssSubmitBtn) rssSubmitBtn.disabled = false;
+        if (rssSubmitText) rssSubmitText.textContent = editingKeys.rss ? '保存订阅源修改' : '添加到 RSS 订阅';
+      }
+    });
+
+    annForm?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!annTitle?.value.trim() || !annContent?.value.trim()) return;
+      hideBanner();
+      if (annSubmitBtn) annSubmitBtn.disabled = true;
+      if (annSubmitText) annSubmitText.textContent = '正在提交...';
+      try {
+        const res = await fetch('/api/admin/announcement', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            enabled: Boolean(annEnabled?.checked),
+            dismissible: Boolean(annDismissible?.checked),
+            title: annTitle.value.trim(),
+            content: annContent.value.trim(),
+            linkText: annLinkText?.value.trim() || '',
+            linkHref: annLinkHref?.value.trim() || '',
+          }),
+        });
+        const data = (await res.json()) as { ok?: boolean; path?: string; commitUrl?: string; error?: string };
+        if (!res.ok || !data.ok) throw new Error(data.error || `保存公告失败 (${res.status})`);
+        const commitLink = data.commitUrl
+          ? ` <a href="${escapeHtml(data.commitUrl)}" target="_blank" rel="noopener noreferrer" class="font-bold underline">查看 GitHub 提交 ↗</a>`
+          : '';
+        showBanner(
+          'success',
+          `<strong>站点公告已更新！</strong> 文件：<code class="font-mono">${escapeHtml(data.path || 'src/data/announcement.json')}</code>${commitLink}<br/>Cloudflare 正在自动构建，约 30~60 秒后将在全站侧栏生效。`
+        );
+      } catch (err) {
+        showBanner('error', escapeHtml(err instanceof Error ? err.message : '保存公告失败'));
+      } finally {
+        if (annSubmitBtn) annSubmitBtn.disabled = false;
+        if (annSubmitText) annSubmitText.textContent = '保存公告并提交';
+      }
+    });
 
     // Submit: Gallery
     galleryForm?.addEventListener('submit', async (e) => {
@@ -3063,6 +3513,22 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
           playlistEditBar?.classList.add('flex');
           if (playlistSubmitText) playlistSubmitText.textContent = '保存歌单修改';
           playlistForm?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        } else if (col === 'rss') {
+          const item = collectionCache.rss.find((x) => x.id === key);
+          if (!item) return;
+          editingKeys.rss = item.id;
+          if (rssName) rssName.value = item.name;
+          if (rssFeedUrl) rssFeedUrl.value = item.feedUrl;
+          if (rssSiteUrl) rssSiteUrl.value = item.siteUrl || '';
+          if (rssIconUrl) rssIconUrl.value = item.iconUrl || '';
+          if (rssCategory) rssCategory.value = item.category || '精选订阅';
+          if (rssTone) rssTone.value = item.tone || 'tone-primary';
+          if (rssDesc) rssDesc.value = item.description || '';
+          if (rssEditLabel) rssEditLabel.textContent = `正在编辑订阅源：${item.name}`;
+          rssEditBar?.classList.remove('hidden');
+          rssEditBar?.classList.add('flex');
+          if (rssSubmitText) rssSubmitText.textContent = '保存订阅源修改';
+          rssForm?.scrollIntoView({ behavior: 'smooth', block: 'start' });
         }
         return;
       }
@@ -3082,6 +3548,7 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
           else if (col === 'projects') resetProjectForm();
           else if (col === 'friends') resetFriendForm();
           else if (col === 'playlists') resetPlaylistForm();
+          else if (col === 'rss') resetRssForm();
         }
       }
     });

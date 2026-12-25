@@ -1,6 +1,7 @@
 ---
-import googleSansFlexLatinUrl from '@fontsource-variable/google-sans-flex/files/google-sans-flex-latin-full-normal.woff2?url';
+import googleSansFlexLatinUrl from '@fontsource-variable/google-sans-flex/files/google-sans-flex-latin-rond-normal.woff2?url';
 import '../styles/global.css';
+import IconSprite from '../components/IconSprite.astro';
 import ExpressiveShape from '../components/ExpressiveShape.astro';
 import Icon from '../components/Icon.astro';
 import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
@@ -24,12 +25,22 @@ import { siteConfig } from '../config';
     <meta name="turnstile-ttl-hours" content="24" />
 
     <link rel="preload" href={googleSansFlexLatinUrl} as="font" type="font/woff2" crossorigin />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Google+Sans+Code:wght@400..700&family=Noto+Sans+SC:wght@400..800&display=swap"
+      id="sonetto-gate-fonts-css"
       rel="stylesheet"
+      href="/api/fonts/css?set=main"
+      data-fallback="https://fonts.googleapis.com/css2?family=Google+Sans+Code:wght@400..700&family=Noto+Sans+SC:wght@400..800&display=swap"
     />
+    <script is:inline>
+      (function () {
+        var el = document.getElementById('sonetto-gate-fonts-css');
+        if (!el) return;
+        el.addEventListener('error', function () {
+          var fb = el.getAttribute('data-fallback');
+          if (fb && el.getAttribute('href') !== fb) el.setAttribute('href', fb);
+        }, { once: true });
+      })();
+    </script>
 
     <!-- Anti-FOUC synchronous Material 3 Expressive token restorer -->
     <script is:inline>
@@ -68,6 +79,7 @@ import { siteConfig } from '../config';
   </head>
 
   <body class="relative flex min-h-[100dvh] items-center justify-center overflow-hidden bg-surface px-4 py-8 text-on-surface antialiased">
+    <IconSprite />
     <!-- Subtle M3 Expressive Ambient Organic Shapes -->
     <div class="pointer-events-none fixed inset-0 overflow-hidden" aria-hidden="true">
       <ExpressiveShape

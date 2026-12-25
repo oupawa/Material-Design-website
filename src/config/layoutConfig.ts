@@ -1,4 +1,5 @@
 import { galleryConfig } from './galleryConfig';
+import announcementData from '../data/announcement.json';
 
 export interface AnnouncementConfig {
   enabled: boolean;
@@ -46,16 +47,7 @@ export interface SidebarConfig {
   rightWidgets: ('stats' | 'calendar' | 'toc' | 'recent')[];
 }
 
-export const announcementConfig: AnnouncementConfig = {
-  enabled: true,
-  dismissible: true,
-  title: 'Sonetto_Library · Tranquil Repose',
-  content: 'Welcome to my website! I hope you enjoy it.',
-  link: {
-    text: '阅读 Hello World!',
-    href: '/posts/hello-world',
-  },
-};
+export const announcementConfig: AnnouncementConfig = announcementData as AnnouncementConfig;
 
 const defaultR1999Landscape =
   galleryConfig.reverse1999.fallbackWallpapers.find((w) => w.orientation === 'landscape')?.url ||

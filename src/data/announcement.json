@@ -1,0 +1,10 @@
+{
+  "enabled": true,
+  "dismissible": true,
+  "title": "Sonetto_Library · Tranquil Repose",
+  "content": "Welcome to my website! I hope you enjoy it.",
+  "link": {
+    "text": "阅读 Hello World!",
+    "href": "/posts/hello-world"
+  }
+}

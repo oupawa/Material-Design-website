@@ -318,22 +318,45 @@ const carouselHighlights = r1999.fallbackWallpapers
     aria-modal="true"
     aria-label="图片大图预览"
   >
+    <span
+      id="lightbox-counter"
+      class="m3e-tabular absolute left-5 top-5 hidden rounded-full bg-white/15 px-3 py-1.5 text-xs font-bold text-white backdrop-blur-md"
+    />
+
     <button
       id="lightbox-close"
       type="button"
-      class="absolute right-5 top-5 flex h-11 w-11 items-center justify-center rounded-full bg-white/15 text-white transition-colors hover:bg-white/25 cursor-pointer"
+      class="absolute right-5 top-5 z-20 flex h-11 w-11 items-center justify-center rounded-full bg-white/15 text-white transition-colors hover:bg-white/25 cursor-pointer"
       aria-label="关闭大图预览"
     >
       <Icon name="close" size={22} />
     </button>
 
-    <div class="m3e-lightbox-stage flex max-h-[88vh] max-w-5xl flex-col items-center">
+    <button
+      id="lightbox-prev"
+      type="button"
+      class="absolute left-3 top-1/2 z-20 hidden h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-white/15 text-white backdrop-blur-md transition-colors hover:bg-white/28 cursor-pointer sm:left-6"
+      aria-label="上一张图片"
+    >
+      <Icon name="chevron_left" size={24} />
+    </button>
+
+    <button
+      id="lightbox-next"
+      type="button"
+      class="absolute right-3 top-1/2 z-20 hidden h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-white/15 text-white backdrop-blur-md transition-colors hover:bg-white/28 cursor-pointer sm:right-6"
+      aria-label="下一张图片"
+    >
+      <Icon name="chevron_right" size={24} />
+    </button>
+
+    <div id="lightbox-stage" class="m3e-lightbox-stage flex max-h-[88vh] max-w-5xl flex-col items-center touch-pan-y">
       <img
         id="lightbox-img"
         src=""
         alt=""
         referrerpolicy="no-referrer"
-        class="max-h-[70vh] w-auto rounded-3xl object-contain shadow-2xl"
+        class="max-h-[68vh] w-auto select-none rounded-3xl object-contain shadow-2xl transition-opacity duration-200"
       />
       <div class="mt-4 max-w-2xl text-center text-white">
         <h3 id="lightbox-title" class="text-lg font-bold" />
@@ -345,7 +368,7 @@ const carouselHighlights = r1999.fallbackWallpapers
             type="button"
             class="md3-btn md3-btn-filled px-4 py-2 text-xs"
           >
-            <Icon name="palette" size={15} />
+            <Icon name="wallpaper" size={15} />
             <span id="lightbox-set-bg-label">设为本站背景</span>
           </button>
           <a
@@ -455,10 +478,14 @@ const carouselHighlights = r1999.fallbackWallpapers
     const orientFilters = Array.from(document.querySelectorAll<HTMLButtonElement>('#r1999-orient-filters [data-orient]'));
 
     const lightbox = document.getElementById('gallery-lightbox');
+    const lbStage = document.getElementById('lightbox-stage');
     const lbImg = document.getElementById('lightbox-img') as HTMLImageElement | null;
     const lbTitle = document.getElementById('lightbox-title');
     const lbDesc = document.getElementById('lightbox-desc');
     const lbMeta = document.getElementById('lightbox-meta');
+    const lbCounter = document.getElementById('lightbox-counter');
+    const lbPrev = document.getElementById('lightbox-prev');
+    const lbNext = document.getElementById('lightbox-next');
     const lbClose = document.getElementById('lightbox-close');
     const lbSetBgBtn = document.getElementById('lightbox-set-bg-btn');
     const lbSetBgLabel = document.getElementById('lightbox-set-bg-label');
@@ -471,6 +498,14 @@ const carouselHighlights = r1999.fallbackWallpapers
     let r1999Loading = false;
     let r1999LoadedItems: R1999Wallpaper[] = [];
     let currentLightboxSrc = '';
+    interface LightboxEntry {
+      src: string;
+      title: string;
+      desc: string;
+      meta: string;
+    }
+    let lbEntries: LightboxEntry[] = [];
+    let lbIndex = 0;
     const ac = new AbortController();
     const { signal } = ac;
     document.addEventListener('astro:before-swap', () => ac.abort(), { once: true });
@@ -485,7 +520,8 @@ const carouselHighlights = r1999.fallbackWallpapers
         wallpaperLocked: true,
         wallpaper: nextWp,
       });
-      api.showSnackbar?.('已设为全站背景并锁定', {
+      const autoColorHint = cur.wallpaperAutoColor ? '并同步提取莫奈主题色' : '';
+      api.showSnackbar?.(`已设为全站背景并锁定${autoColorHint}`, {
         actionLabel: '调整画面',
         onAction: () => {
           window.dispatchEvent(new CustomEvent('lumina:open-settings', { detail: { section: 'wallpaper-tune' } }));
@@ -674,12 +710,61 @@ const carouselHighlights = r1999.fallbackWallpapers
     const lightboxFocusTrap = lightbox ? createFocusTrapController(lightbox) : null;
     document.addEventListener('astro:before-swap', () => lightboxFocusTrap?.deactivate(false), { once: true });
 
+    const renderLightboxEntry = (idx: number) => {
+      if (!lbImg || lbEntries.length === 0) return;
+      lbIndex = ((idx % lbEntries.length) + lbEntries.length) % lbEntries.length;
+      const entry = lbEntries[lbIndex];
+      currentLightboxSrc = entry.src;
+      lbImg.src = entry.src;
+      lbImg.alt = entry.title;
+      if (lbTitle) lbTitle.textContent = entry.title;
+      if (lbDesc) lbDesc.textContent = entry.desc;
+      if (lbMeta) lbMeta.textContent = entry.meta;
+      if (lbOpenRaw) lbOpenRaw.href = entry.src;
+      if (lbSetBgLabel) lbSetBgLabel.textContent = '设为本站背景';
+      const multi = lbEntries.length > 1;
+      if (lbCounter) {
+        lbCounter.textContent = `${lbIndex + 1} / ${lbEntries.length}`;
+        lbCounter.classList.toggle('hidden', !multi);
+      }
+      lbPrev?.classList.toggle('hidden', !multi);
+      lbPrev?.classList.toggle('flex', multi);
+      lbNext?.classList.toggle('hidden', !multi);
+      lbNext?.classList.toggle('flex', multi);
+    };
+
+    const openLightboxWithPool = (entries: LightboxEntry[], startIdx: number) => {
+      if (!lightbox || entries.length === 0) return;
+      lbEntries = entries;
+      renderLightboxEntry(startIdx);
+      getScrollApi()?.lockPageScroll?.('gallery-lightbox');
+      lightbox.dataset.open = 'true';
+      lightbox.setAttribute('aria-hidden', 'false');
+      lightboxFocusTrap?.activate(lbClose);
+    };
+
     const closeLightbox = () => {
       if (!lightbox || lightbox.dataset.open !== 'true') return;
       lightbox.dataset.open = 'false';
       lightbox.setAttribute('aria-hidden', 'true');
       lightboxFocusTrap?.deactivate(true);
       getScrollApi()?.unlockPageScroll?.('gallery-lightbox', 220);
+    };
+
+    const collectVisibleEntries = (container: HTMLElement): { entries: LightboxEntry[]; triggers: HTMLButtonElement[] } => {
+      const triggers = Array.from(container.querySelectorAll<HTMLButtonElement>('.gallery-trigger')).filter((btn) => {
+        const card = btn.closest<HTMLElement>('figure');
+        return !card || !card.classList.contains('hidden');
+      });
+      return {
+        triggers,
+        entries: triggers.map((btn) => ({
+          src: btn.dataset.src || '',
+          title: btn.dataset.title || '',
+          desc: btn.dataset.desc || '',
+          meta: btn.dataset.meta || '',
+        })),
+      };
     };
 
     document.addEventListener(
@@ -696,23 +781,62 @@ const carouselHighlights = r1999.fallbackWallpapers
 
         const trigger = target.closest<HTMLButtonElement>('.gallery-trigger');
         if (trigger && (generalSection.contains(trigger) || r1999Section.contains(trigger))) {
-          if (!lightbox || !lbImg) return;
-          currentLightboxSrc = trigger.dataset.src || '';
-          lbImg.src = currentLightboxSrc;
-          lbImg.alt = trigger.dataset.title || '';
-          if (lbTitle) lbTitle.textContent = trigger.dataset.title || '';
-          if (lbDesc) lbDesc.textContent = trigger.dataset.desc || '';
-          if (lbMeta) lbMeta.textContent = trigger.dataset.meta || '';
-          if (lbOpenRaw) lbOpenRaw.href = currentLightboxSrc;
-          if (lbSetBgLabel) lbSetBgLabel.textContent = '设为本站背景';
-          getScrollApi()?.lockPageScroll?.('gallery-lightbox');
-          lightbox.dataset.open = 'true';
-          lightbox.setAttribute('aria-hidden', 'false');
-          lightboxFocusTrap?.activate(lbClose);
+          const scopeContainer = r1999Section.contains(trigger) ? r1999Section : generalSection;
+          const { entries, triggers } = collectVisibleEntries(scopeContainer);
+          const idx = Math.max(0, triggers.indexOf(trigger));
+          openLightboxWithPool(entries, idx);
         }
       },
       { signal }
     );
+
+    lbPrev?.addEventListener('click', () => renderLightboxEntry(lbIndex - 1), { signal });
+    lbNext?.addEventListener('click', () => renderLightboxEntry(lbIndex + 1), { signal });
+
+    window.addEventListener(
+      'keydown',
+      (e) => {
+        if (lightbox?.dataset.open !== 'true') return;
+        if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          renderLightboxEntry(lbIndex - 1);
+        } else if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          renderLightboxEntry(lbIndex + 1);
+        }
+      },
+      { signal }
+    );
+
+    // Touch / pointer swipe navigation inside Lightbox
+    if (lbStage) {
+      let swipeStartX = 0;
+      let swipeStartY = 0;
+      let swipeActive = false;
+      lbStage.addEventListener(
+        'touchstart',
+        (e) => {
+          if (e.touches.length !== 1) return;
+          swipeActive = true;
+          swipeStartX = e.touches[0].clientX;
+          swipeStartY = e.touches[0].clientY;
+        },
+        { passive: true, signal }
+      );
+      lbStage.addEventListener(
+        'touchend',
+        (e) => {
+          if (!swipeActive || e.changedTouches.length === 0) return;
+          swipeActive = false;
+          const dx = e.changedTouches[0].clientX - swipeStartX;
+          const dy = e.changedTouches[0].clientY - swipeStartY;
+          if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.25 && lbEntries.length > 1) {
+            renderLightboxEntry(dx < 0 ? lbIndex + 1 : lbIndex - 1);
+          }
+        },
+        { passive: true, signal }
+      );
+    }
 
     lbSetBgBtn?.addEventListener('click', () => {
       if (currentLightboxSrc) {
@@ -779,20 +903,15 @@ const carouselHighlights = r1999.fallbackWallpapers
           syncCarouselState(idx, false);
           return;
         }
-        // Active hero slide (or mobile tap): open Lightbox smoothly
-        if (!lightbox || !lbImg) return;
-        currentLightboxSrc = focusBtn.dataset.src || '';
-        lbImg.src = currentLightboxSrc;
-        lbImg.alt = focusBtn.dataset.title || '';
-        if (lbTitle) lbTitle.textContent = focusBtn.dataset.title || '';
-        if (lbDesc) lbDesc.textContent = focusBtn.dataset.desc || '';
-        if (lbMeta) lbMeta.textContent = focusBtn.dataset.meta || '';
-        if (lbOpenRaw) lbOpenRaw.href = currentLightboxSrc;
-        if (lbSetBgLabel) lbSetBgLabel.textContent = '设为本站背景';
-        getScrollApi()?.lockPageScroll?.('gallery-lightbox');
-        lightbox.dataset.open = 'true';
-        lightbox.setAttribute('aria-hidden', 'false');
-        lightboxFocusTrap?.activate(lbClose);
+        // Active hero slide (or mobile tap): open Lightbox with full carousel pool
+        const focusBtns = Array.from(carouselTrack.querySelectorAll<HTMLButtonElement>('[data-carousel-focus]'));
+        const entries: LightboxEntry[] = focusBtns.map((btn) => ({
+          src: btn.dataset.src || '',
+          title: btn.dataset.title || '',
+          desc: btn.dataset.desc || '',
+          meta: btn.dataset.meta || '',
+        }));
+        openLightboxWithPool(entries, idx);
       },
       { signal }
     );

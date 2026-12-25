@@ -1,10 +1,8 @@
 /* ============================================================================
    Self-hosted Google Sans Flex Variable Font (Latin, Latin-Ext, Math, Symbols)
-   Full 6-axis variable font on Latin/Latin-Ext: wght (1..1000), opsz (6..144),
-   ROND (0..100), wdth (25..151), GRAD, slnt.
-   Compact ROND+wght subsets on Math & Symbols so arrows (←/→) and badges (★)
-   never fall back to OS system fonts.
-   Chinese/CJK pairs cleanly with web-loaded Noto Sans SC.
+   Compact wght (1..1000) + ROND (0..100) variable subsets (~70 KB Latin vs
+   1.03 MB full-axis) for instant first paint with full weight & roundness axes.
+   Chinese/CJK pairs cleanly with same-origin proxied Noto Sans SC.
    ============================================================================ */
 
 @font-face {
@@ -44,11 +42,10 @@
 
 @font-face {
   font-family: 'Google Sans Flex';
-  font-style: oblique 0deg 10deg;
+  font-style: normal;
   font-display: swap;
   font-weight: 1 1000;
-  font-stretch: 25% 151%;
-  src: url('@fontsource-variable/google-sans-flex/files/google-sans-flex-latin-ext-full-normal.woff2')
+  src: url('@fontsource-variable/google-sans-flex/files/google-sans-flex-latin-ext-rond-normal.woff2')
     format('woff2');
   unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF,
     U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020,
@@ -57,11 +54,10 @@
 
 @font-face {
   font-family: 'Google Sans Flex';
-  font-style: oblique 0deg 10deg;
+  font-style: normal;
   font-display: swap;
   font-weight: 1 1000;
-  font-stretch: 25% 151%;
-  src: url('@fontsource-variable/google-sans-flex/files/google-sans-flex-latin-full-normal.woff2')
+  src: url('@fontsource-variable/google-sans-flex/files/google-sans-flex-latin-rond-normal.woff2')
     format('woff2');
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA,
     U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191,

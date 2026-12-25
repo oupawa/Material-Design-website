@@ -289,3 +289,143 @@ export async function fetchRssFeedPayload(
 export function buildRssReadUrl(feedId: string, issueIndex: number): string {
   return `/rss/read?feed=${encodeURIComponent(feedId)}&issue=${issueIndex}`;
 }
+
+/* ============================================================================
+   Local RSS Read State, Read-Later Bookmarks & Searchable Session Headlines
+   ============================================================================ */
+const RSS_READ_KEY = 'sonetto_rss_read_v1';
+const RSS_BOOKMARKS_KEY = 'sonetto_rss_bookmarks_v1';
+
+export interface RssBookmarkEntry {
+  key: string;
+  feedId: string;
+  feedName: string;
+  issueIdx: number;
+  title: string;
+  link: string;
+  pubDate: string;
+  summary: string;
+  savedAt: number;
+}
+
+export function makeRssItemKey(feedId: string, item: Pick<RssFeedItem, 'link' | 'title'>): string {
+  return `${feedId}::${(item.link || item.title || '').trim()}`;
+}
+
+export function getReadRssKeys(): Set<string> {
+  try {
+    const raw = localStorage.getItem(RSS_READ_KEY);
+    if (!raw) return new Set();
+    const arr = JSON.parse(raw);
+    return Array.isArray(arr) ? new Set(arr.filter((v): v is string => typeof v === 'string')) : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
+function saveReadRssKeys(set: Set<string>): void {
+  try {
+    const arr = Array.from(set).slice(-300);
+    localStorage.setItem(RSS_READ_KEY, JSON.stringify(arr));
+  } catch {}
+}
+
+export function markRssItemRead(key: string): void {
+  if (!key) return;
+  const set = getReadRssKeys();
+  if (set.has(key)) return;
+  set.add(key);
+  saveReadRssKeys(set);
+}
+
+export function markManyRssItemsRead(keys: string[]): void {
+  const set = getReadRssKeys();
+  let changed = false;
+  for (const k of keys) {
+    if (k && !set.has(k)) {
+      set.add(k);
+      changed = true;
+    }
+  }
+  if (changed) saveReadRssKeys(set);
+}
+
+export function getRssBookmarks(): RssBookmarkEntry[] {
+  try {
+    const raw = localStorage.getItem(RSS_BOOKMARKS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? (parsed.filter((b) => b && typeof b.key === 'string' && typeof b.title === 'string') as RssBookmarkEntry[])
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+export function isRssBookmarked(key: string): boolean {
+  return getRssBookmarks().some((b) => b.key === key);
+}
+
+export function toggleRssBookmark(entry: Omit<RssBookmarkEntry, 'savedAt'>): boolean {
+  const list = getRssBookmarks();
+  const idx = list.findIndex((b) => b.key === entry.key);
+  if (idx >= 0) {
+    list.splice(idx, 1);
+    try {
+      localStorage.setItem(RSS_BOOKMARKS_KEY, JSON.stringify(list));
+    } catch {}
+    return false;
+  }
+  list.unshift({ ...entry, savedAt: Date.now() });
+  try {
+    localStorage.setItem(RSS_BOOKMARKS_KEY, JSON.stringify(list.slice(0, 120)));
+  } catch {}
+  return true;
+}
+
+export function readAllCachedRssSearchItems(): Array<{
+  type: 'rss';
+  title: string;
+  url: string;
+  excerpt: string;
+  category: string;
+  tags: string[];
+  date: string;
+  body: string;
+}> {
+  const out: Array<{
+    type: 'rss';
+    title: string;
+    url: string;
+    excerpt: string;
+    category: string;
+    tags: string[];
+    date: string;
+    body: string;
+  }> = [];
+  try {
+    for (let i = 0; i < sessionStorage.length; i++) {
+      const k = sessionStorage.key(i);
+      if (!k || !k.startsWith(SESSION_CACHE_PREFIX)) continue;
+      const raw = sessionStorage.getItem(k);
+      if (!raw) continue;
+      const parsed = JSON.parse(raw) as { payload?: RssFeedPayload };
+      const payload = parsed?.payload;
+      if (!payload?.ok || !Array.isArray(payload.items)) continue;
+      payload.items.forEach((item, idx) => {
+        out.push({
+          type: 'rss',
+          title: `${payload.title} · ${item.title}`,
+          url: buildRssReadUrl(payload.id, idx),
+          excerpt: item.summary || '',
+          category: 'RSS 订阅',
+          tags: [payload.title],
+          date: formatRssDate(item.pubDate),
+          body: `${item.title} ${item.summary || ''}`,
+        });
+      });
+    }
+  } catch {}
+  return out;
+}

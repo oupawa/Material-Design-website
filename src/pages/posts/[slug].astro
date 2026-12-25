@@ -5,6 +5,7 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
 import TocWidget from '../../components/widgets/TocWidget.astro';
 import CommentSection from '../../components/CommentSection.astro';
 import SharePosterModal from '../../components/SharePosterModal.astro';
+import ReaderTypoPopover from '../../components/ReaderTypoPopover.astro';
 import Icon from '../../components/Icon.astro';
 import { formatDate, getPublishedPosts, getRelatedPosts, type PostMeta } from '../../utils/posts';
 import { encryptPostHtml, type EncryptedPayload } from '../../utils/crypto';
@@ -165,6 +166,7 @@ const hasToc = tocHeadings.length > 0;
               </div>
 
               <div class="m3e-floating-toolbar no-scrollbar max-w-full overflow-x-auto shadow-sm">
+                <ReaderTypoPopover idPrefix="post-typo" />
                 {siteConfig.features.immersiveReading && (
                   <button
                     id="toggle-immersive-btn"

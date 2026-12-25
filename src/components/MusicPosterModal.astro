@@ -1,0 +1,478 @@
+---
+import Icon from './Icon.astro';
+---
+
+<div
+  id="music-poster-backdrop"
+  data-open="false"
+  aria-hidden="true"
+  class="m3e-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs"
+  role="dialog"
+  aria-modal="true"
+  aria-label="音乐分享海报生成"
+>
+  <div class="m3e-modal-surface flex max-h-[92dvh] w-full max-w-md flex-col overflow-hidden rounded-[28px] bg-surface-container-high p-5 text-on-surface shadow-2xl ring-1 ring-outline-variant/45">
+    <div class="mb-3.5 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2">
+        <Icon name="share" size={20} class="text-primary" />
+        <h3 class="text-base font-extrabold">音乐卡片分享</h3>
+      </div>
+      <button id="close-music-poster-btn" type="button" class="md3-icon-btn h-9 w-9" aria-label="关闭分享弹窗">
+        <Icon name="close" size={20} />
+      </button>
+    </div>
+
+    <div class="md3-segmented mb-3.5 grid w-full grid-cols-2" id="music-poster-mode-tabs" role="tablist" aria-label="卡片类型">
+      <button type="button" role="tab" data-poster-mode="lyric" aria-selected="true" class="active">
+        <Icon name="lyrics" size={15} />
+        <span>歌词海报</span>
+      </button>
+      <button type="button" role="tab" data-poster-mode="stats" aria-selected="false">
+        <Icon name="bar_chart" size={15} />
+        <span>听歌报告</span>
+      </button>
+    </div>
+
+    <div class="min-h-0 flex-1 overflow-y-auto rounded-2xl border border-outline-variant/70 bg-surface-container-lowest">
+      <canvas id="music-poster-canvas" width="900" height="1180" class="block h-auto w-full" />
+    </div>
+
+    <div class="mt-4 flex items-center gap-2">
+      <button id="download-music-poster-btn" type="button" class="md3-btn md3-btn-filled md3-ripple h-10 flex-1 text-xs">
+        <Icon name="download" size={17} />
+        <span>保存高清 PNG 卡片</span>
+      </button>
+    </div>
+  </div>
+</div>
+
+<script>
+  import { createFocusTrapController } from '../utils/focusTrap';
+  import { getOrCreateMusicEngine } from '../utils/musicEngine';
+  import { formatDurationZh, getListeningStatsSummary } from '../utils/musicStats';
+  import { extractCoverUrlForCorsSample } from '../utils/musicCover';
+
+  function roundRectPath(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, r);
+    ctx.closePath();
+  }
+
+  function wrapLines(
+    ctx: CanvasRenderingContext2D,
+    text: string,
+    maxWidth: number,
+    maxLines: number
+  ): string[] {
+    const chars = Array.from(text);
+    const out: string[] = [];
+    let cur = '';
+    for (const ch of chars) {
+      const next = cur + ch;
+      if (ctx.measureText(next).width > maxWidth && cur.length > 0) {
+        out.push(cur);
+        cur = ch;
+        if (out.length >= maxLines) {
+          out[out.length - 1] = `${out[out.length - 1].slice(0, -1)}…`;
+          return out;
+        }
+      } else {
+        cur = next;
+      }
+    }
+    if (cur) out.push(cur);
+    return out;
+  }
+
+  function loadImageForCanvas(url: string): Promise<HTMLImageElement | null> {
+    if (!url) return Promise.resolve(null);
+    const sample = extractCoverUrlForCorsSample(url);
+    const src =
+      sample.startsWith('/') || sample.startsWith('data:image/')
+        ? sample
+        : `/api/image-cors?url=${encodeURIComponent(sample.replace(/^http:\/\//i, 'https://'))}`;
+
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      const timer = window.setTimeout(() => resolve(null), 3500);
+      img.onload = () => {
+        window.clearTimeout(timer);
+        resolve(img.naturalWidth > 0 ? img : null);
+      };
+      img.onerror = () => {
+        window.clearTimeout(timer);
+        resolve(null);
+      };
+      img.src = src;
+    });
+  }
+
+  function setupMusicPosterModal() {
+    const backdrop = document.getElementById('music-poster-backdrop');
+    const closeBtn = document.getElementById('close-music-poster-btn');
+    const downloadBtn = document.getElementById('download-music-poster-btn');
+    const canvas = document.getElementById('music-poster-canvas') as HTMLCanvasElement | null;
+    if (!backdrop || !canvas || backdrop.dataset.bound === 'true') return;
+    backdrop.dataset.bound = 'true';
+
+    const ac = new AbortController();
+    const { signal } = ac;
+    const modeBtns = Array.from(backdrop.querySelectorAll<HTMLButtonElement>('#music-poster-mode-tabs [data-poster-mode]'));
+
+    let mode: 'lyric' | 'stats' = 'lyric';
+    let drawSeq = 0;
+
+    const getTokens = () => {
+      const stage = document.getElementById('mh-stage') || document.documentElement;
+      const styles = getComputedStyle(stage);
+      const rootStyles = getComputedStyle(document.documentElement);
+      const isDark = document.documentElement.classList.contains('dark');
+      const pick = (name: string, fb: string) =>
+        styles.getPropertyValue(name).trim() || rootStyles.getPropertyValue(name).trim() || fb;
+      return {
+        surface: pick('--md-sys-color-surface', isDark ? '#121318' : '#faf8ff'),
+        container: pick('--md-sys-color-surface-container-low', isDark ? '#181920' : '#f4f3fa'),
+        containerHigh: pick('--md-sys-color-surface-container-high', isDark ? '#1e1f26' : '#e8e7f1'),
+        primary: pick('--md-sys-color-primary', isDark ? '#bbc5ee' : '#4b5987'),
+        onPrimary: pick('--md-sys-color-on-primary', isDark ? '#2b3556' : '#ffffff'),
+        primaryCont: pick('--md-sys-color-primary-container', isDark ? '#303a5c' : '#dfe4ff'),
+        onPrimaryCont: pick('--md-sys-color-on-primary-container', isDark ? '#e3e7ff' : '#293763'),
+        tertiaryCont: pick('--md-sys-color-tertiary-container', isDark ? '#483259' : '#f6e1ff'),
+        onSurface: pick('--md-sys-color-on-surface', isDark ? '#e5e4f0' : '#22242d'),
+        onSurfaceVar: pick('--md-sys-color-on-surface-variant', isDark ? '#acacb7' : '#484952'),
+        outline: pick('--md-sys-color-outline-variant', isDark ? '#464750' : '#b1b1bc'),
+      };
+    };
+
+    const drawLyricPoster = async (seq: number) => {
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      const c = getTokens();
+      const engine = getOrCreateMusicEngine();
+      const snap = engine?.getSnapshot();
+      const track = snap?.currentTrack || {
+        title: 'Netease Music(雾',
+        artist: 'Sonetto_Library',
+        cover: '/images/cover-m3.jpg',
+      };
+
+      const coverImg = await loadImageForCanvas(track.cover);
+      if (seq !== drawSeq) return;
+
+      const w = canvas.width;
+      const h = canvas.height;
+      ctx.fillStyle = c.surface;
+      ctx.fillRect(0, 0, w, h);
+
+      // Top expressive Monet gradient banner
+      const grad = ctx.createLinearGradient(0, 0, w, 460);
+      grad.addColorStop(0, c.primaryCont);
+      grad.addColorStop(1, c.tertiaryCont);
+      roundRectPath(ctx, 48, 48, w - 96, 400, 44);
+      ctx.fillStyle = grad;
+      ctx.fill();
+
+      // Cover artwork with rounded clip
+      const covSize = 240;
+      const covX = 88;
+      const covY = 128;
+      ctx.save();
+      roundRectPath(ctx, covX, covY, covSize, covSize, 32);
+      ctx.clip();
+      if (coverImg) {
+        const scale = Math.max(covSize / coverImg.naturalWidth, covSize / coverImg.naturalHeight);
+        const dw = coverImg.naturalWidth * scale;
+        const dh = coverImg.naturalHeight * scale;
+        ctx.drawImage(coverImg, covX + (covSize - dw) / 2, covY + (covSize - dh) / 2, dw, dh);
+      } else {
+        ctx.fillStyle = c.primary;
+        ctx.fillRect(covX, covY, covSize, covSize);
+      }
+      ctx.restore();
+
+      // Track Title & Artist
+      const infoX = covX + covSize + 40;
+      const infoMaxW = w - infoX - 88;
+      ctx.fillStyle = c.onPrimaryCont;
+      ctx.font = '700 20px "Google Sans Flex", "Noto Sans SC", sans-serif';
+      ctx.globalAlpha = 0.8;
+      ctx.fillText('NOW PLAYING', infoX, 166);
+      ctx.globalAlpha = 1;
+
+      ctx.font = '800 38px "Google Sans Flex", "Noto Sans SC", sans-serif';
+      const titleLines = wrapLines(ctx, track.title || '未知曲目', infoMaxW, 2);
+      let ty = 224;
+      for (const ln of titleLines) {
+        ctx.fillText(ln, infoX, ty);
+        ty += 48;
+      }
+
+      ctx.font = '600 24px "Google Sans Flex", "Noto Sans SC", sans-serif';
+      ctx.globalAlpha = 0.85;
+      const artistLines = wrapLines(ctx, track.artist || 'Sonetto_Library', infoMaxW, 2);
+      for (const ln of artistLines) {
+        ctx.fillText(ln, infoX, ty + 8);
+        ty += 34;
+      }
+      ctx.globalAlpha = 1;
+
+      // Lyric card container
+      roundRectPath(ctx, 48, 480, w - 96, 512, 44);
+      ctx.fillStyle = c.container;
+      ctx.fill();
+      ctx.strokeStyle = c.outline;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      // Pick 4 lines centered around active lyric index
+      const lyrics = snap?.lyrics || [];
+      const activeIdx = Math.max(0, (snap?.activeLyricIdx ?? -1) >= 0 ? (snap?.activeLyricIdx ?? 0) : 0);
+      const start = Math.max(0, Math.min(Math.max(0, lyrics.length - 4), activeIdx - 1));
+      const slice = lyrics.slice(start, start + 4);
+
+      if (slice.length === 0) {
+        ctx.fillStyle = c.onSurfaceVar;
+        ctx.font = '600 28px "Google Sans Flex", "Noto Sans SC", sans-serif';
+        ctx.fillText('纯音乐 / 暂未加载歌词，静心聆听。', 96, 730);
+      } else {
+        let ly = 568;
+        slice.forEach((line, offset) => {
+          const isFocus = start + offset === activeIdx;
+          ctx.fillStyle = isFocus ? c.primary : c.onSurfaceVar;
+          ctx.globalAlpha = isFocus ? 1 : 0.65;
+          ctx.font = isFocus
+            ? '800 34px "Google Sans Flex", "Noto Sans SC", sans-serif'
+            : '600 26px "Google Sans Flex", "Noto Sans SC", sans-serif';
+          const wrapped = wrapLines(ctx, line.primary || '', w - 192, 2);
+          for (const wLine of wrapped) {
+            ctx.fillText(wLine, 96, ly);
+            ly += isFocus ? 46 : 36;
+          }
+          if (snap?.prefs.showTranslation && line.translation) {
+            ctx.fillStyle = c.onSurfaceVar;
+            ctx.globalAlpha = isFocus ? 0.92 : 0.52;
+            ctx.font = '500 21px "Google Sans Flex", "Noto Sans SC", sans-serif';
+            const tWrapped = wrapLines(ctx, line.translation, w - 192, 1);
+            for (const tw of tWrapped) {
+              ctx.fillText(tw, 96, ly);
+              ly += 30;
+            }
+          }
+          ly += 24;
+        });
+        ctx.globalAlpha = 1;
+      }
+
+      // Footer
+      roundRectPath(ctx, 48, 1024, w - 96, 108, 34);
+      ctx.fillStyle = c.primaryCont;
+      ctx.fill();
+      ctx.fillStyle = c.onPrimaryCont;
+      ctx.font = '800 26px "Google Sans Flex", "Noto Sans SC", sans-serif';
+      ctx.fillText('Sonetto_Library · Netease Music(雾', 92, 1074);
+      ctx.font = '500 19px "Google Sans Flex", "Noto Sans SC", sans-serif';
+      ctx.globalAlpha = 0.8;
+      ctx.fillText('sonetto.wiki/music', 92, 1106);
+      ctx.globalAlpha = 1;
+    };
+
+    const drawStatsPoster = () => {
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      const c = getTokens();
+      const s = getListeningStatsSummary();
+      const w = canvas.width;
+      const h = canvas.height;
+
+      ctx.fillStyle = c.surface;
+      ctx.fillRect(0, 0, w, h);
+
+      // Header Banner
+      const grad = ctx.createLinearGradient(0, 0, w, 300);
+      grad.addColorStop(0, c.primaryCont);
+      grad.addColorStop(1, c.tertiaryCont);
+      roundRectPath(ctx, 48, 48, w - 96, 230, 44);
+      ctx.fillStyle = grad;
+      ctx.fill();
+
+      ctx.fillStyle = c.onPrimaryCont;
+      ctx.font = '700 20px "Google Sans Flex", "Noto Sans SC", sans-serif';
+      ctx.globalAlpha = 0.82;
+      ctx.fillText('LISTENING REPORT', 92, 114);
+      ctx.globalAlpha = 1;
+      ctx.font = '800 44px "Google Sans Flex", "Noto Sans SC", sans-serif';
+      ctx.fillText('我的听歌统计卡片', 92, 174);
+      ctx.font = '600 22px "Google Sans Flex", "Noto Sans SC", sans-serif';
+      ctx.globalAlpha = 0.85;
+      ctx.fillText(new Date().toISOString().slice(0, 10), 92, 224);
+      ctx.globalAlpha = 1;
+
+      // 4 KPI tiles
+      const kpis = [
+        { label: '累计收听时长', value: formatDurationZh(s.totalSeconds) },
+        { label: '连续听歌天数', value: `${s.streakDays} 天` },
+        { label: '近 7 天收听', value: formatDurationZh(s.weekSeconds) },
+        { label: '累计播放曲次', value: `${s.totalPlays} 次` },
+      ];
+      kpis.forEach((k, idx) => {
+        const col = idx % 2;
+        const row = Math.floor(idx / 2);
+        const bx = 48 + col * 412;
+        const by = 308 + row * 144;
+        roundRectPath(ctx, bx, by, 392, 124, 30);
+        ctx.fillStyle = c.container;
+        ctx.fill();
+        ctx.fillStyle = c.onSurfaceVar;
+        ctx.font = '600 20px "Google Sans Flex", "Noto Sans SC", sans-serif';
+        ctx.fillText(k.label, bx + 28, by + 48);
+        ctx.fillStyle = c.primary;
+        ctx.font = '800 34px "Google Sans Flex", "Noto Sans SC", sans-serif';
+        ctx.fillText(k.value, bx + 28, by + 96);
+      });
+
+      // Top 3 Tracks card
+      roundRectPath(ctx, 48, 612, w - 96, 250, 36);
+      ctx.fillStyle = c.container;
+      ctx.fill();
+      ctx.fillStyle = c.onSurface;
+      ctx.font = '800 24px "Google Sans Flex", "Noto Sans SC", sans-serif';
+      ctx.fillText('最常听曲目 TOP 3', 84, 660);
+
+      const top3 = s.topTracks.slice(0, 3);
+      if (top3.length === 0) {
+        ctx.fillStyle = c.onSurfaceVar;
+        ctx.font = '500 22px "Google Sans Flex", "Noto Sans SC", sans-serif';
+        ctx.fillText('播放几首歌后即可生成你的专属听歌榜单', 84, 738);
+      } else {
+        top3.forEach((t, i) => {
+          const y = 716 + i * 54;
+          ctx.fillStyle = c.primary;
+          ctx.font = '800 24px "Google Sans Flex", "Noto Sans SC", sans-serif';
+          ctx.fillText(`0${i + 1}`, 84, y);
+          ctx.fillStyle = c.onSurface;
+          ctx.font = '700 22px "Google Sans Flex", "Noto Sans SC", sans-serif';
+          const title = wrapLines(ctx, `${t.title} — ${t.artist}`, 520, 1)[0] || t.title;
+          ctx.fillText(title, 134, y);
+          ctx.fillStyle = c.onSurfaceVar;
+          ctx.font = '600 19px "Google Sans Flex", "Noto Sans SC", sans-serif';
+          ctx.fillText(`${t.plays} 次`, w - 156, y);
+        });
+      }
+
+      // 24h mini bar chart
+      roundRectPath(ctx, 48, 886, w - 96, 114, 30);
+      ctx.fillStyle = c.containerHigh;
+      ctx.fill();
+      const maxH = Math.max(1, ...s.hours);
+      const barW = 24;
+      const gap = 7;
+      const startX = 84;
+      s.hours.forEach((sec, hr) => {
+        const ratio = Math.max(0.1, sec / maxH);
+        const bh = Math.round(ratio * 62);
+        const x = startX + hr * (barW + gap);
+        roundRectPath(ctx, x, 976 - bh, barW, bh, 6);
+        ctx.fillStyle = sec > 0 ? c.primary : c.outline;
+        ctx.globalAlpha = sec > 0 ? 0.88 : 0.28;
+        ctx.fill();
+      });
+      ctx.globalAlpha = 1;
+
+      // Footer
+      roundRectPath(ctx, 48, 1024, w - 96, 108, 34);
+      ctx.fillStyle = c.primaryCont;
+      ctx.fill();
+      ctx.fillStyle = c.onPrimaryCont;
+      ctx.font = '800 26px "Google Sans Flex", "Noto Sans SC", sans-serif';
+      ctx.fillText('Sonetto_Library · Netease Music(雾', 92, 1074);
+      ctx.font = '500 19px "Google Sans Flex", "Noto Sans SC", sans-serif';
+      ctx.globalAlpha = 0.8;
+      ctx.fillText('sonetto.wiki/music', 92, 1106);
+      ctx.globalAlpha = 1;
+    };
+
+    const syncModeAndDraw = (nextMode: 'lyric' | 'stats') => {
+      mode = nextMode;
+      modeBtns.forEach((btn) => {
+        const active = btn.dataset.posterMode === nextMode;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-selected', active ? 'true' : 'false');
+      });
+      const seq = ++drawSeq;
+      if (nextMode === 'stats') {
+        drawStatsPoster();
+      } else {
+        void drawLyricPoster(seq);
+      }
+    };
+
+    const getApi = () =>
+      (window as unknown as Record<string, {
+        lockPageScroll?: (ownerId: string) => void;
+        unlockPageScroll?: (ownerId: string, delayMs?: number) => void;
+        showSnackbar?: (msg: string) => void;
+      }>).__LUMINA__;
+
+    const focusTrap = createFocusTrapController(backdrop);
+
+    const open = (e?: Event) => {
+      const detail = (e as CustomEvent<{ mode?: 'lyric' | 'stats' }> | undefined)?.detail;
+      syncModeAndDraw(detail?.mode === 'stats' ? 'stats' : 'lyric');
+      getApi()?.lockPageScroll?.('music-poster-modal');
+      backdrop.dataset.open = 'true';
+      backdrop.setAttribute('aria-hidden', 'false');
+      focusTrap.activate(closeBtn);
+    };
+
+    const close = () => {
+      if (backdrop.dataset.open !== 'true') return;
+      backdrop.dataset.open = 'false';
+      backdrop.setAttribute('aria-hidden', 'true');
+      focusTrap.deactivate(true);
+      getApi()?.unlockPageScroll?.('music-poster-modal', 220);
+    };
+
+    modeBtns.forEach((btn) => {
+      btn.addEventListener(
+        'click',
+        () => syncModeAndDraw(btn.dataset.posterMode === 'stats' ? 'stats' : 'lyric'),
+        { signal }
+      );
+    });
+
+    window.addEventListener('lumina:open-music-poster', open, { signal });
+    window.addEventListener('lumina:close-overlays', close, { signal });
+    closeBtn?.addEventListener('click', close, { signal });
+    backdrop.addEventListener(
+      'click',
+      (e) => {
+        if (e.target === backdrop) close();
+      },
+      { signal }
+    );
+
+    downloadBtn?.addEventListener(
+      'click',
+      () => {
+        const a = document.createElement('a');
+        a.download = `sonetto-music-${mode}-${Date.now()}.png`;
+        a.href = canvas.toDataURL('image/png');
+        a.click();
+        getApi()?.showSnackbar?.(mode === 'stats' ? '已保存听歌报告高清卡片' : '已保存歌词分享海报');
+      },
+      { signal }
+    );
+
+    document.addEventListener(
+      'astro:before-swap',
+      () => {
+        focusTrap.deactivate(false);
+        ac.abort();
+      },
+      { once: true }
+    );
+  }
+
+  document.addEventListener('astro:page-load', setupMusicPosterModal);
+</script>

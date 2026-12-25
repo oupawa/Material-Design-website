@@ -1,0 +1,213 @@
+---
+import Icon from './Icon.astro';
+import { animeConfig, musicConfig } from '../config';
+import { formatDate, getPublishedMoments } from '../utils/posts';
+
+const moments = await getPublishedMoments();
+const latestMoment = moments[0];
+const momentExcerpt = latestMoment
+  ? (latestMoment.body || '')
+      .replace(/!\[[^\]]*\]\([^)]*\)/g, '[图片]')
+      .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+      .replace(/[#>*_`~-]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 72)
+  : '记录灵光乍现的日常片段';
+const momentDate = latestMoment ? formatDate(latestMoment.data.pubDate, 'short') : '';
+
+const featuredAnime =
+  animeConfig.items.find((a) => a.status === 'watching') || animeConfig.items[0] || null;
+const animePct =
+  featuredAnime && featuredAnime.totalEpisodes > 0
+    ? Math.min(100, Math.round((featuredAnime.watchedEpisodes / featuredAnime.totalEpisodes) * 100))
+    : 0;
+const defaultPlaylistName = musicConfig.playlists[0]?.name || 'Tranquil Repose';
+---
+
+<section id="home-now-bento" class="mb-4 sm:mb-5" aria-label="此刻状态">
+  <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-3 sm:gap-3">
+    <!-- Tile 1: Latest Moment -->
+    <a
+      href="/moments"
+      class="md3-ripple group flex min-w-0 flex-col justify-between gap-2 rounded-[22px] bg-surface-container p-3.5 transition-colors duration-200 hover:bg-surface-container-high"
+    >
+      <div class="flex items-center justify-between gap-2">
+        <span class="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-on-surface-variant">
+          <span class="m3e-icon-badge tone-tertiary h-6 w-6">
+            <Icon name="bolt" size={13} />
+          </span>
+          <span>最新动态</span>
+        </span>
+        {momentDate && (
+          <span class="m3e-tabular font-mono text-[10px] font-semibold text-on-surface-variant">
+            {momentDate}
+          </span>
+        )}
+      </div>
+      <p class="line-clamp-2 text-xs font-semibold leading-relaxed text-on-surface transition-colors group-hover:text-primary">
+        {momentExcerpt}
+      </p>
+    </a>
+
+    <!-- Tile 2: Currently Watching Anime -->
+    {featuredAnime ? (
+      <a
+        href="/anime"
+        class="md3-ripple group flex min-w-0 flex-col justify-between gap-2 rounded-[22px] bg-surface-container p-3.5 transition-colors duration-200 hover:bg-surface-container-high"
+      >
+        <div class="flex items-center justify-between gap-2">
+          <span class="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-on-surface-variant">
+            <span class="m3e-icon-badge tone-mix-pt h-6 w-6">
+              <Icon name="movie" size={13} />
+            </span>
+            <span>{featuredAnime.status === 'watching' ? '正在追番' : '最近看过'}</span>
+          </span>
+          {featuredAnime.rating > 0 && (
+            <span class="m3e-tabular font-mono text-[10px] font-extrabold text-primary">
+              ★ {featuredAnime.rating.toFixed(1)}
+            </span>
+          )}
+        </div>
+        <div class="min-w-0">
+          <p class="truncate text-xs font-extrabold text-on-surface transition-colors group-hover:text-primary">
+            {featuredAnime.title}
+          </p>
+          <div class="mt-1.5 flex items-center gap-2">
+            <div class="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-container-highest">
+              <div class="h-full rounded-full bg-primary transition-all duration-300" style={`width: ${animePct}%;`} />
+            </div>
+            <span class="m3e-tabular shrink-0 font-mono text-[10px] font-bold text-on-surface-variant">
+              {featuredAnime.watchedEpisodes}/{featuredAnime.totalEpisodes || '?'}
+            </span>
+          </div>
+        </div>
+      </a>
+    ) : (
+      <a
+        href="/anime"
+        class="md3-ripple group flex min-w-0 flex-col justify-between gap-2 rounded-[22px] bg-surface-container p-3.5 transition-colors duration-200 hover:bg-surface-container-high"
+      >
+        <span class="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-on-surface-variant">
+          <span class="m3e-icon-badge tone-mix-pt h-6 w-6">
+            <Icon name="movie" size={13} />
+          </span>
+          <span>追番与观影</span>
+        </span>
+        <p class="text-xs font-semibold text-on-surface-variant">查看番剧清单</p>
+      </a>
+    )}
+
+    <!-- Tile 3: Live Music / Recent Listening -->
+    <div
+      class="group flex min-w-0 flex-col justify-between gap-2 rounded-[22px] bg-surface-container p-3.5 transition-colors duration-200 hover:bg-surface-container-high"
+    >
+      <div class="flex items-center justify-between gap-2">
+        <a href="/music" class="inline-flex min-w-0 items-center gap-1.5 text-[11px] font-extrabold text-on-surface-variant hover:text-primary">
+          <span class="m3e-icon-badge tone-primary h-6 w-6">
+            <Icon name="music_note" size={13} />
+          </span>
+          <span id="now-music-badge" class="truncate">此刻旋律</span>
+        </a>
+        <button
+          id="now-music-play-btn"
+          type="button"
+          class="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full bg-primary-container text-on-primary-container transition-colors hover:bg-primary hover:text-on-primary"
+          aria-label="播放或暂停音乐"
+          title="快捷播放 / 暂停"
+        >
+          <span class="now-play-icon"><Icon name="play_arrow" size={16} /></span>
+          <span class="now-pause-icon hidden"><Icon name="pause" size={16} /></span>
+        </button>
+      </div>
+      <a href="/music" class="min-w-0 block">
+        <p id="now-music-title" class="truncate text-xs font-extrabold text-on-surface transition-colors group-hover:text-primary">
+          {defaultPlaylistName}
+        </p>
+        <p id="now-music-artist" class="mt-0.5 truncate text-[11px] text-on-surface-variant">
+          Netease Music(雾
+        </p>
+      </a>
+    </div>
+  </div>
+</section>
+
+<script>
+  function setupHomeNowBento() {
+    const root = document.getElementById('home-now-bento');
+    if (!root || root.dataset.bound === 'true') return;
+    root.dataset.bound = 'true';
+
+    const ac = new AbortController();
+    const { signal } = ac;
+
+    const badgeEl = document.getElementById('now-music-badge');
+    const titleEl = document.getElementById('now-music-title');
+    const artistEl = document.getElementById('now-music-artist');
+    const playBtn = document.getElementById('now-music-play-btn');
+
+    const applyTrackUi = (title: string, artist: string, playing: boolean, isRecent = false) => {
+      if (titleEl && title) titleEl.textContent = title;
+      if (artistEl && artist) artistEl.textContent = artist;
+      if (badgeEl) badgeEl.textContent = playing ? '正在播放' : isRecent ? '最近听过' : '此刻旋律';
+      if (playBtn) {
+        playBtn.querySelector('.now-play-icon')?.classList.toggle('hidden', playing);
+        playBtn.querySelector('.now-pause-icon')?.classList.toggle('hidden', !playing);
+      }
+    };
+
+    const syncFromEngineOrStats = (snap?: any) => {
+      const win = window as unknown as { __SONETTO_MUSIC__?: any };
+      const state = snap || win.__SONETTO_MUSIC__?.getSnapshot?.();
+      const curTrack = state?.currentTrack || state?.tracks?.[state?.currentIdx ?? 0];
+      if (curTrack && curTrack.title) {
+        applyTrackUi(curTrack.title, curTrack.artist || 'Netease Music(雾', Boolean(state.isPlaying), false);
+        return;
+      }
+      try {
+        const raw = localStorage.getItem('sonetto_music_stats_v1');
+        if (!raw) return;
+        const parsed = JSON.parse(raw) as { tracks?: Record<string, { title?: string; artist?: string; lastPlayed?: number }> };
+        const tracks = Object.values(parsed?.tracks || {}).sort((a, b) => (b.lastPlayed || 0) - (a.lastPlayed || 0));
+        if (tracks[0]?.title) {
+          applyTrackUi(tracks[0].title, tracks[0].artist || 'Netease Music(雾', false, true);
+        }
+      } catch {
+        // Ignore storage read errors
+      }
+    };
+
+    syncFromEngineOrStats();
+
+    window.addEventListener(
+      'sonetto:music-state',
+      (e) => {
+        syncFromEngineOrStats((e as CustomEvent).detail);
+      },
+      { signal }
+    );
+
+    playBtn?.addEventListener(
+      'click',
+      async () => {
+        const win = window as unknown as { __SONETTO_MUSIC__?: any };
+        if (win.__SONETTO_MUSIC__) {
+          win.__SONETTO_MUSIC__.togglePlay();
+          return;
+        }
+        // Trigger the floating player play button or lazy-init engine cleanly
+        const fabPlay = document.getElementById('music-play-btn') as HTMLButtonElement | null;
+        if (fabPlay) {
+          fabPlay.click();
+        } else {
+          window.location.href = '/music';
+        }
+      },
+      { signal }
+    );
+
+    document.addEventListener('astro:before-swap', () => ac.abort(), { once: true });
+  }
+
+  document.addEventListener('astro:page-load', setupHomeNowBento);
+</script>

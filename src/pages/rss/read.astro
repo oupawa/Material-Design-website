@@ -2,6 +2,7 @@
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import Icon from '../../components/Icon.astro';
 import M3LoadingIndicator from '../../components/M3LoadingIndicator.astro';
+import ReaderTypoPopover from '../../components/ReaderTypoPopover.astro';
 import { rssConfig, siteConfig } from '../../config';
 
 const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
@@ -140,6 +141,18 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
               </div>
 
               <div class="m3e-floating-toolbar no-scrollbar max-w-full overflow-x-auto shadow-sm">
+                <ReaderTypoPopover idPrefix="rss-typo" />
+                <button
+                  id="toggle-rss-bookmark-btn"
+                  type="button"
+                  aria-pressed="false"
+                  class="md3-btn md3-btn-text h-9 shrink-0 whitespace-nowrap px-2.5 text-xs text-on-surface sm:px-3"
+                  title="加入稍后阅读"
+                >
+                  <span class="bm-off"><Icon name="bookmark_border" size={16} /></span>
+                  <span class="bm-on hidden text-primary"><Icon name="bookmark" size={16} /></span>
+                  <span id="rss-bookmark-label">稍后阅读</span>
+                </button>
                 {siteConfig.features.immersiveReading && (
                   <button
                     id="toggle-rss-immersive-btn"
@@ -341,7 +354,11 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
     estimateReadingMetrics,
     fetchRssFeedPayload,
     formatRssDate,
+    isRssBookmarked,
+    makeRssItemKey,
+    markRssItemRead,
     sanitizeRssClientHtml,
+    toggleRssBookmark,
     type RssFeedItem,
     type RssFeedPayload,
   } from '../../utils/rssClient';
@@ -413,10 +430,31 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
     const inlineCopyBtn = document.getElementById('copy-rss-article-url-btn');
     const floatCopyBtn = document.getElementById('reader-copy-btn');
     const floatOriginLink = document.getElementById('reader-origin-fab') as HTMLAnchorElement | null;
+    const bookmarkBtn = document.getElementById('toggle-rss-bookmark-btn');
+    const bookmarkLabel = document.getElementById('rss-bookmark-label');
 
     const RING_CIRC = 2 * Math.PI * 7.5;
     let activeHeadings: HTMLElement[] = [];
     let currentOriginUrl = source?.siteUrl || window.location.href;
+    let currentBookmarkPayload: {
+      key: string;
+      feedId: string;
+      feedName: string;
+      issueIdx: number;
+      title: string;
+      link: string;
+      pubDate: string;
+      summary: string;
+    } | null = null;
+
+    const syncBookmarkBtn = () => {
+      if (!bookmarkBtn || !currentBookmarkPayload) return;
+      const saved = isRssBookmarked(currentBookmarkPayload.key);
+      bookmarkBtn.setAttribute('aria-pressed', saved ? 'true' : 'false');
+      bookmarkBtn.querySelector('.bm-off')?.classList.toggle('hidden', saved);
+      bookmarkBtn.querySelector('.bm-on')?.classList.toggle('hidden', !saved);
+      if (bookmarkLabel) bookmarkLabel.textContent = saved ? '已收藏' : '稍后阅读';
+    };
 
     const getApi = () =>
       (window as unknown as Record<string, { showSnackbar?: (msg: string) => void }>).__LUMINA__;
@@ -494,6 +532,19 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
       const displayTitle = item.title.includes(feedTitle) ? item.title : `${feedTitle} · ${item.title}`;
 
       currentOriginUrl = item.link || src.siteUrl;
+      const itemKey = makeRssItemKey(src.id, item);
+      markRssItemRead(itemKey);
+      currentBookmarkPayload = {
+        key: itemKey,
+        feedId: src.id,
+        feedName: feedTitle,
+        issueIdx: safeIdx,
+        title: item.title,
+        link: currentOriginUrl,
+        pubDate: item.pubDate,
+        summary: item.summary,
+      };
+      syncBookmarkBtn();
       document.title = `${displayTitle} · Sonetto_Library`;
 
       if (sourceCrumbEl) sourceCrumbEl.textContent = `${feedTitle} · 第 ${safeIdx + 1} / ${items.length} 期`;
@@ -650,6 +701,16 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
     floatImmersiveBtn?.addEventListener('click', toggleImmersive, { signal });
     inlineCopyBtn?.addEventListener('click', () => void copyLink(), { signal });
     floatCopyBtn?.addEventListener('click', () => void copyLink(), { signal });
+    bookmarkBtn?.addEventListener(
+      'click',
+      () => {
+        if (!currentBookmarkPayload) return;
+        const saved = toggleRssBookmark(currentBookmarkPayload);
+        syncBookmarkBtn();
+        getApi()?.showSnackbar?.(saved ? '已加入「稍后阅读」书签' : '已取消稍后阅读收藏');
+      },
+      { signal }
+    );
     retryBtn?.addEventListener('click', () => void loadCurrent(true), { signal });
 
     tocBtn?.addEventListener(

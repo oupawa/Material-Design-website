@@ -1,0 +1,259 @@
+---
+import Icon from './Icon.astro';
+
+interface Props {
+  idPrefix?: string;
+}
+
+const { idPrefix = 'reader-typo' } = Astro.props;
+---
+
+<div class="relative shrink-0" data-reader-typo-root={idPrefix}>
+  <button
+    type="button"
+    data-typo-toggle
+    class="md3-btn md3-btn-text h-9 shrink-0 whitespace-nowrap px-2.5 text-xs text-on-surface sm:px-3"
+    aria-expanded="false"
+    aria-label="阅读排版设置"
+    title="字号与行距"
+  >
+    <Icon name="format_size" size={16} />
+    <span>排版</span>
+  </button>
+
+  <div
+    data-typo-popover={idPrefix}
+    data-open="false"
+    aria-hidden="true"
+    class="reader-typo-popover fixed z-[60] w-[min(288px,calc(100vw-1.5rem))] rounded-[24px] bg-surface-container-high p-4 text-on-surface shadow-2xl ring-1 ring-outline-variant/55"
+  >
+    <div class="mb-3 flex items-center justify-between">
+      <span class="text-xs font-extrabold text-on-surface">阅读排版</span>
+      <button type="button" data-typo-reset class="cursor-pointer text-[11px] font-bold text-primary hover:opacity-80">
+        默认
+      </button>
+    </div>
+
+    <div class="space-y-3">
+      <div>
+        <div class="mb-1.5 text-[11px] font-bold text-on-surface-variant">字号大小</div>
+        <div class="grid grid-cols-4 gap-1 rounded-2xl bg-surface-container p-1" data-typo-group="size">
+          <button type="button" data-typo-val="sm" class="typo-opt-btn">小</button>
+          <button type="button" data-typo-val="md" class="typo-opt-btn active">标准</button>
+          <button type="button" data-typo-val="lg" class="typo-opt-btn">大</button>
+          <button type="button" data-typo-val="xl" class="typo-opt-btn">特大</button>
+        </div>
+      </div>
+
+      <div>
+        <div class="mb-1.5 text-[11px] font-bold text-on-surface-variant">行距节奏</div>
+        <div class="grid grid-cols-3 gap-1 rounded-2xl bg-surface-container p-1" data-typo-group="lh">
+          <button type="button" data-typo-val="compact" class="typo-opt-btn">紧凑</button>
+          <button type="button" data-typo-val="normal" class="typo-opt-btn active">舒适</button>
+          <button type="button" data-typo-val="relaxed" class="typo-opt-btn">宽松</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<style is:global>
+  .reader-typo-popover[data-open="false"] {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transform: translate3d(0, -6px, 0) scale(0.97);
+    transition: opacity 160ms var(--md-sys-motion-emphasized),
+                transform 160ms var(--md-sys-motion-emphasized),
+                visibility 0ms linear 160ms;
+  }
+  .reader-typo-popover[data-open="true"] {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transform: translate3d(0, 0, 0) scale(1);
+    transition: opacity 200ms var(--md-sys-motion-emphasized),
+                transform 220ms var(--md-sys-motion-decelerate),
+                visibility 0ms linear 0ms;
+  }
+  .reader-typo-popover .typo-opt-btn {
+    height: 2rem;
+    border-radius: 12px;
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: var(--md-sys-color-on-surface-variant);
+    cursor: pointer;
+    transition: background-color 160ms var(--md-sys-motion-emphasized),
+                color 160ms var(--md-sys-motion-emphasized);
+  }
+  .reader-typo-popover .typo-opt-btn:hover {
+    color: var(--md-sys-color-on-surface);
+  }
+  .reader-typo-popover .typo-opt-btn.active {
+    background-color: var(--md-sys-color-secondary-container);
+    color: var(--md-sys-color-on-secondary-container);
+  }
+</style>
+
+<script>
+  const TYPO_STORAGE_KEY = 'sonetto_reader_typo_v1';
+  const SIZE_MAP: Record<string, string> = {
+    sm: '0.94rem',
+    md: '1.02rem',
+    lg: '1.12rem',
+    xl: '1.22rem',
+  };
+  const LH_MAP: Record<string, string> = {
+    compact: '1.65',
+    normal: '1.85',
+    relaxed: '2.05',
+  };
+
+  interface ReaderTypoPrefs {
+    size: 'sm' | 'md' | 'lg' | 'xl';
+    lh: 'compact' | 'normal' | 'relaxed';
+  }
+
+  function loadReaderTypo(): ReaderTypoPrefs {
+    try {
+      const raw = localStorage.getItem(TYPO_STORAGE_KEY);
+      if (!raw) return { size: 'md', lh: 'normal' };
+      const parsed = JSON.parse(raw) as Partial<ReaderTypoPrefs>;
+      return {
+        size: parsed.size && parsed.size in SIZE_MAP ? parsed.size : 'md',
+        lh: parsed.lh && parsed.lh in LH_MAP ? parsed.lh : 'normal',
+      };
+    } catch {
+      return { size: 'md', lh: 'normal' };
+    }
+  }
+
+  function applyReaderTypo(prefs: ReaderTypoPrefs, persist = false) {
+    document.documentElement.style.setProperty('--md-reader-font-size', SIZE_MAP[prefs.size] || SIZE_MAP.md);
+    document.documentElement.style.setProperty('--md-reader-line-height', LH_MAP[prefs.lh] || LH_MAP.normal);
+    if (persist) {
+      try {
+        localStorage.setItem(TYPO_STORAGE_KEY, JSON.stringify(prefs));
+      } catch {}
+    }
+    document.querySelectorAll<HTMLElement>('.reader-typo-popover').forEach((pop) => {
+      pop.querySelectorAll<HTMLButtonElement>('[data-typo-group="size"] [data-typo-val]').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.typoVal === prefs.size);
+      });
+      pop.querySelectorAll<HTMLButtonElement>('[data-typo-group="lh"] [data-typo-val]').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.typoVal === prefs.lh);
+      });
+    });
+  }
+
+  function setupReaderTypoPopovers() {
+    const roots = Array.from(document.querySelectorAll<HTMLElement>('[data-reader-typo-root]'));
+    if (roots.length === 0) return;
+
+    applyReaderTypo(loadReaderTypo(), false);
+
+    roots.forEach((root) => {
+      if (root.dataset.bound === 'true') return;
+      root.dataset.bound = 'true';
+      const ac = new AbortController();
+      const { signal } = ac;
+
+      const toggleBtn = root.querySelector<HTMLButtonElement>('[data-typo-toggle]');
+      const popover = root.querySelector<HTMLElement>('.reader-typo-popover');
+      if (!toggleBtn || !popover) return;
+
+      // Portal popover directly under document.body so ancestor overflow-x:auto toolbars never clip it
+      document.body.appendChild(popover);
+      const resetBtn = popover.querySelector<HTMLButtonElement>('[data-typo-reset]');
+
+      const positionPopover = () => {
+        const rect = toggleBtn.getBoundingClientRect();
+        const popW = Math.min(288, window.innerWidth - 24);
+        const popH = popover.offsetHeight || 196;
+        const left = Math.max(12, Math.min(window.innerWidth - popW - 12, rect.right - popW));
+        let top = rect.bottom + 8;
+        if (top + popH > window.innerHeight - 12 && rect.top - popH - 8 > 12) {
+          top = rect.top - popH - 8;
+        }
+        popover.style.left = `${Math.round(left)}px`;
+        popover.style.top = `${Math.round(top)}px`;
+      };
+
+      const setOpen = (open: boolean) => {
+        if (open) positionPopover();
+        popover.dataset.open = open ? 'true' : 'false';
+        popover.setAttribute('aria-hidden', open ? 'false' : 'true');
+        toggleBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      };
+
+      toggleBtn.addEventListener(
+        'click',
+        (e) => {
+          e.stopPropagation();
+          setOpen(popover.dataset.open !== 'true');
+        },
+        { signal }
+      );
+
+      popover.querySelectorAll<HTMLButtonElement>('[data-typo-group="size"] [data-typo-val]').forEach((btn) => {
+        btn.addEventListener(
+          'click',
+          () => {
+            const cur = loadReaderTypo();
+            const val = btn.dataset.typoVal as ReaderTypoPrefs['size'];
+            if (val in SIZE_MAP) applyReaderTypo({ ...cur, size: val }, true);
+          },
+          { signal }
+        );
+      });
+
+      popover.querySelectorAll<HTMLButtonElement>('[data-typo-group="lh"] [data-typo-val]').forEach((btn) => {
+        btn.addEventListener(
+          'click',
+          () => {
+            const cur = loadReaderTypo();
+            const val = btn.dataset.typoVal as ReaderTypoPrefs['lh'];
+            if (val in LH_MAP) applyReaderTypo({ ...cur, lh: val }, true);
+          },
+          { signal }
+        );
+      });
+
+      resetBtn?.addEventListener(
+        'click',
+        () => {
+          applyReaderTypo({ size: 'md', lh: 'normal' }, true);
+        },
+        { signal }
+      );
+
+      document.addEventListener(
+        'click',
+        (e) => {
+          const target = e.target as Node | null;
+          if (popover.dataset.open === 'true' && !root.contains(target) && !popover.contains(target)) {
+            setOpen(false);
+          }
+        },
+        { signal }
+      );
+
+      const onReposition = () => {
+        if (popover.dataset.open === 'true') positionPopover();
+      };
+      window.addEventListener('resize', onReposition, { passive: true, signal });
+      window.addEventListener('scroll', onReposition, { passive: true, signal });
+      window.addEventListener('lumina:close-overlays', () => setOpen(false), { signal });
+      document.addEventListener(
+        'astro:before-swap',
+        () => {
+          ac.abort();
+          popover.remove();
+        },
+        { once: true }
+      );
+    });
+  }
+
+  document.addEventListener('astro:page-load', setupReaderTypoPopovers);
+</script>

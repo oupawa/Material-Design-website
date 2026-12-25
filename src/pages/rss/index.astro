@@ -199,6 +199,34 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
         <span id="rss-item-count" class="m3e-count-pill shrink-0">--</span>
       </div>
 
+      <!-- Read State & Read-Later Filter Strip -->
+      <div class="mb-4 flex flex-wrap items-center justify-between gap-2.5">
+        <div id="rss-filter-chips" class="m3e-chip-group inline-flex flex-wrap items-center gap-1.5" role="tablist" aria-label="订阅内容筛选">
+          <button type="button" role="tab" data-rss-filter="all" aria-selected="true" class="md3-chip active h-8 px-3 text-xs">
+            全部
+          </button>
+          <button type="button" role="tab" data-rss-filter="unread" aria-selected="false" class="md3-chip h-8 px-3 text-xs">
+            <span>未读</span>
+            <span id="rss-unread-badge" class="m3e-tabular ml-1 font-mono text-[10px] opacity-80">0</span>
+          </button>
+          <button type="button" role="tab" data-rss-filter="bookmarks" aria-selected="false" class="md3-chip h-8 px-3 text-xs">
+            <Icon name="bookmark" size={13} />
+            <span>稍后阅读</span>
+            <span id="rss-bm-badge" class="m3e-tabular ml-1 font-mono text-[10px] opacity-80">0</span>
+          </button>
+        </div>
+
+        <button
+          id="rss-mark-all-read-btn"
+          type="button"
+          class="md3-btn md3-btn-text h-8 min-h-0 px-3 text-xs font-bold text-primary"
+          title="将当前订阅源全部条目标记为已读"
+        >
+          <Icon name="done_all" size={15} />
+          <span>全部已读</span>
+        </button>
+      </div>
+
       <div id="rss-feed-stage">
         <div class="flex flex-col items-center justify-center gap-3 rounded-[20px] bg-surface-container px-6 py-14 text-center text-sm text-on-surface-variant">
           <M3LoadingIndicator size="md" contained label="正在同步 RSS 订阅源" />
@@ -216,6 +244,11 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
     escapeRssHtml,
     fetchRssFeedPayload,
     formatRssDate,
+    getReadRssKeys,
+    getRssBookmarks,
+    makeRssItemKey,
+    markManyRssItemsRead,
+    toggleRssBookmark,
     type RssFeedPayload,
   } from '../../utils/rssClient';
 
@@ -226,6 +259,8 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
     rss: 'M6.18 15.64a2.18 2.18 0 0 1 2.18 2.18C8.36 19 7.38 20 6.18 20C5 20 4 19 4 17.82a2.18 2.18 0 0 1 2.18-2.18M4 4.44A15.56 15.56 0 0 1 19.56 20h-2.83A12.73 12.73 0 0 0 4 7.27V4.44m0 5.66a9.9 9.9 0 0 1 9.9 9.9h-2.83A7.07 7.07 0 0 0 4 12.93V10.1z',
     restart_alt: 'M12 5V2L8 6l4 4V7c3.31 0 6 2.69 6 6 0 2.97-2.17 5.43-5 5.91v2.02c3.95-.49 7-3.85 7-7.93 0-4.42-3.58-8-8-8zm-6 8c0-1.65.67-3.15 1.76-4.24L6.34 7.34A7.904 7.904 0 0 0 4 13c0 4.08 3.05 7.44 7 7.93v-2.02c-2.83-.48-5-2.94-5-5.91z',
     warning: 'M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z',
+    bookmark: 'M17 3H7c-1.1 0-1.99.9-1.99 2L5 21l7-3 7 3V5c0-1.1-.9-2-2-2z',
+    bookmark_border: 'M17 3H7c-1.1 0-1.99.9-1.99 2L5 21l7-3 7 3V5c0-1.1-.9-2-2-2zm0 15l-5-2.18L7 18V5h10v13z',
   };
 
   function svgIcon(name: string, size = 18, extraClass = ''): string {
@@ -248,9 +283,32 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
     const statusEl = document.getElementById('rss-sync-status');
     const countEl = document.getElementById('rss-item-count');
     const copySiteBtn = document.getElementById('copy-site-rss-btn');
+    const unreadBadgeEl = document.getElementById('rss-unread-badge');
+    const bmBadgeEl = document.getElementById('rss-bm-badge');
+    const markAllReadBtn = document.getElementById('rss-mark-all-read-btn');
+    const filterChips = Array.from(root.querySelectorAll<HTMLButtonElement>('#rss-filter-chips [data-rss-filter]'));
 
     let activeSource: RssSubscriptionSource | null = feeds[0] || null;
+    let activePayload: RssFeedPayload | null = null;
+    let activeFilter: 'all' | 'unread' | 'bookmarks' = 'all';
     let fetchSeq = 0;
+
+    const syncFilterBadges = () => {
+      const readKeys = getReadRssKeys();
+      const bms = getRssBookmarks();
+      if (bmBadgeEl) bmBadgeEl.textContent = String(bms.length);
+      if (unreadBadgeEl) {
+        const unreadCount = activeSource && activePayload
+          ? activePayload.items.filter((it) => !readKeys.has(makeRssItemKey(activeSource!.id, it))).length
+          : 0;
+        unreadBadgeEl.textContent = String(unreadCount);
+      }
+      filterChips.forEach((chip) => {
+        const active = chip.dataset.rssFilter === activeFilter;
+        chip.classList.toggle('active', active);
+        chip.setAttribute('aria-selected', active ? 'true' : 'false');
+      });
+    };
 
     const getApi = () =>
       (window as unknown as Record<string, { showSnackbar?: (msg: string) => void }>).__LUMINA__;
@@ -298,34 +356,113 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
         </div>`;
     };
 
+    const renderBookmarksView = () => {
+      if (!stageEl) return;
+      const bms = getRssBookmarks();
+      syncFilterBadges();
+      if (bms.length === 0) {
+        stageEl.innerHTML = `
+          <div class="flex flex-col items-center justify-center gap-3 rounded-[20px] bg-surface-container px-6 py-12 text-center">
+            <span class="m3e-icon-badge tone-primary h-12 w-12">${svgIcon('bookmark_border', 22)}</span>
+            <p class="text-sm font-bold text-on-surface">稍后阅读列表为空</p>
+            <p class="text-xs text-on-surface-variant">点击任意订阅文章旁的书签图标即可加入稍后阅读。</p>
+          </div>`;
+        return;
+      }
+      stageEl.innerHTML = `
+        <div class="m3e-section-eyebrow">
+          <span>稍后阅读收藏夹</span>
+          <span class="m3e-count-pill">${bms.length}</span>
+        </div>
+        <div class="m3e-seg-group">
+          ${bms
+            .map((bm) => {
+              const d = formatRssDate(bm.pubDate);
+              return `
+                <div class="m3e-seg-item flex min-h-[76px] items-center gap-3 py-3 pl-4 pr-4">
+                  <a href="${buildRssReadUrl(bm.feedId, bm.issueIdx)}" class="group flex min-w-0 flex-1 items-center gap-3.5 text-left">
+                    <span class="m3e-icon-badge tone-primary h-10 w-10">${svgIcon('bookmark', 18)}</span>
+                    <span class="min-w-0 flex-1">
+                      <span class="flex flex-wrap items-center gap-2">
+                        <span class="truncate text-sm font-extrabold text-on-surface group-hover:text-primary">${escapeRssHtml(bm.title)}</span>
+                        <span class="rounded-full bg-secondary-container px-2 py-0.5 text-[10px] font-bold text-on-secondary-container">${escapeRssHtml(bm.feedName)}</span>
+                        ${d ? `<span class="m3e-tabular font-mono text-[11px] text-primary">${escapeRssHtml(d)}</span>` : ''}
+                      </span>
+                      ${bm.summary ? `<span class="mt-1 line-clamp-2 block text-xs leading-relaxed text-on-surface-variant">${escapeRssHtml(bm.summary)}</span>` : ''}
+                    </span>
+                  </a>
+                  <button
+                    type="button"
+                    data-bm-remove="${escapeRssHtml(bm.key)}"
+                    class="md3-icon-btn h-9 w-9 shrink-0 text-primary"
+                    aria-label="移出稍后阅读"
+                    title="取消收藏"
+                  >
+                    ${svgIcon('bookmark', 18)}
+                  </button>
+                </div>`;
+            })
+            .join('')}
+        </div>`;
+    };
+
     const renderItems = (source: RssSubscriptionSource, payload: RssFeedPayload) => {
       if (!stageEl) return;
-      const items = payload.items || [];
+      activePayload = payload;
+      syncFilterBadges();
+      if (activeFilter === 'bookmarks') {
+        renderBookmarksView();
+        return;
+      }
+
+      const readKeys = getReadRssKeys();
+      const bmSet = new Set(getRssBookmarks().map((b) => b.key));
+      const rawItems = payload.items || [];
+      const indexed = rawItems.map((item, idx) => ({
+        item,
+        idx,
+        key: makeRssItemKey(source.id, item),
+        isRead: readKeys.has(makeRssItemKey(source.id, item)),
+        isBookmarked: bmSet.has(makeRssItemKey(source.id, item)),
+      }));
+      const filtered = activeFilter === 'unread' ? indexed.filter((x) => !x.isRead) : indexed;
+
       if (titleEl) titleEl.textContent = payload.title || source.name;
-      if (countEl) countEl.textContent = String(items.length);
-      const updated = formatRssDate(payload.updatedAt || items[0]?.pubDate || '');
+      if (countEl) countEl.textContent = String(rawItems.length);
+      const updated = formatRssDate(payload.updatedAt || rawItems[0]?.pubDate || '');
       if (statusEl) {
         statusEl.textContent = updated ? `最近更新 ${updated}` : '实时同步已就绪';
       }
 
-      if (items.length === 0) {
-        stageEl.innerHTML = `
-          <div class="flex flex-col items-center justify-center gap-3 rounded-[20px] bg-surface-container px-6 py-12 text-center">
-            <span class="m3e-icon-badge tone-neutral h-12 w-12">${svgIcon('rss', 22)}</span>
-            <p class="text-sm font-bold text-on-surface">该订阅源暂时没有可显示的条目</p>
-            <button type="button" data-rss-retry class="md3-btn md3-btn-tonal mt-1 h-9 px-4 text-xs">
-              ${svgIcon('restart_alt', 15)}
-              <span>刷新试试</span>
-            </button>
-          </div>`;
+      if (filtered.length === 0) {
+        stageEl.innerHTML =
+          activeFilter === 'unread'
+            ? `
+            <div class="flex flex-col items-center justify-center gap-3 rounded-[20px] bg-surface-container px-6 py-12 text-center">
+              <span class="m3e-icon-badge tone-primary h-12 w-12">${svgIcon('article', 22)}</span>
+              <p class="text-sm font-bold text-on-surface">所有条目都已读完</p>
+              <button type="button" data-rss-filter-jump="all" class="md3-btn md3-btn-tonal mt-1 h-9 px-4 text-xs">
+                查看全部内容
+              </button>
+            </div>`
+            : `
+            <div class="flex flex-col items-center justify-center gap-3 rounded-[20px] bg-surface-container px-6 py-12 text-center">
+              <span class="m3e-icon-badge tone-neutral h-12 w-12">${svgIcon('rss', 22)}</span>
+              <p class="text-sm font-bold text-on-surface">该订阅源暂时没有可显示的条目</p>
+              <button type="button" data-rss-retry class="md3-btn md3-btn-tonal mt-1 h-9 px-4 text-xs">
+                ${svgIcon('restart_alt', 15)}
+                <span>刷新试试</span>
+              </button>
+            </div>`;
         return;
       }
 
-      const [latest, ...rest] = items;
+      const [firstEntry, ...restEntries] = filtered;
+      const latest = firstEntry.item;
       const latestDate = formatRssDate(latest.pubDate);
-      const latestReadHref = buildRssReadUrl(source.id, 0);
+      const latestReadHref = buildRssReadUrl(source.id, firstEntry.idx);
       const featuredHtml = `
-        <article class="md3-card-elevated interactive mb-6 overflow-hidden">
+        <article class="md3-card-elevated interactive mb-6 overflow-hidden ${firstEntry.isRead ? 'opacity-85' : ''}">
           ${
             latest.cover
               ? `<a href="${latestReadHref}" class="group relative block max-h-[290px] w-full overflow-hidden bg-surface-container-highest">
@@ -336,8 +473,13 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
           <div class="p-5 sm:p-6">
             <div class="flex flex-wrap items-center gap-2">
               <span class="rounded-full bg-primary-container px-2.5 py-0.5 text-[11px] font-bold text-on-primary-container">
-                最新一期
+                ${firstEntry.idx === 0 ? '最新一期' : '推荐阅读'}
               </span>
+              ${
+                firstEntry.isRead
+                  ? '<span class="rounded-full bg-surface-container-highest px-2 py-0.5 text-[10px] font-semibold text-on-surface-variant">已读</span>'
+                  : '<span class="inline-flex h-2 w-2 rounded-full bg-primary" title="未读"></span>'
+              }
               ${latestDate ? `<span class="m3e-tabular font-mono text-xs font-semibold text-on-surface-variant">${escapeRssHtml(latestDate)}</span>` : ''}
             </div>
             <h2 class="mt-2.5 text-lg font-extrabold tracking-tight text-on-surface sm:text-xl">
@@ -355,7 +497,15 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
                 ${svgIcon('article', 16)}
                 <span>全屏阅读全文</span>
               </a>
-              <a href="${escapeRssHtml(latest.link)}" target="_blank" rel="noopener noreferrer" class="md3-btn md3-btn-tonal h-10 px-4 text-xs">
+              <button
+                type="button"
+                data-bm-idx="${firstEntry.idx}"
+                class="md3-btn md3-btn-tonal h-10 px-4 text-xs"
+              >
+                ${svgIcon(firstEntry.isBookmarked ? 'bookmark' : 'bookmark_border', 16)}
+                <span>${firstEntry.isBookmarked ? '已收藏' : '稍后阅读'}</span>
+              </button>
+              <a href="${escapeRssHtml(latest.link)}" target="_blank" rel="noopener noreferrer" class="md3-btn md3-btn-outlined h-10 px-4 text-xs">
                 <span>访问原文</span>
                 ${svgIcon('open_in_new', 15)}
               </a>
@@ -365,33 +515,46 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
 
       const tones = ['tone-primary', 'tone-secondary', 'tone-tertiary', 'tone-mix-pt', 'tone-mix-st'];
       const archiveHtml =
-        rest.length > 0
+        restEntries.length > 0
           ? `
           <div class="m3e-section-eyebrow">
-            <span>往期内容</span>
-            <span class="m3e-count-pill">${rest.length}</span>
+            <span>${activeFilter === 'unread' ? '未读往期' : '往期内容'}</span>
+            <span class="m3e-count-pill">${restEntries.length}</span>
           </div>
           <div class="m3e-seg-group">
-            ${rest
-              .map((item, offset) => {
-                const idx = offset + 1;
+            ${restEntries
+              .map((entry, offset) => {
+                const { item, idx, isRead, isBookmarked } = entry;
                 const d = formatRssDate(item.pubDate);
                 const tone = tones[offset % tones.length];
                 return `
-                  <a
-                    href="${buildRssReadUrl(source.id, idx)}"
-                    class="m3e-seg-item md3-ripple group flex min-h-[76px] w-full items-center gap-3.5 py-3.5 pl-4 pr-5 text-left"
-                  >
-                    <span class="m3e-icon-badge ${tone} h-10 w-10">${svgIcon('article', 18)}</span>
-                    <span class="min-w-0 flex-1">
-                      <span class="flex flex-wrap items-center gap-2">
-                        <span class="truncate text-sm font-extrabold text-on-surface transition-colors group-hover:text-primary">${escapeRssHtml(item.title)}</span>
-                        ${d && d !== item.title ? `<span class="m3e-tabular font-mono text-[11px] font-semibold text-primary">${escapeRssHtml(d)}</span>` : ''}
+                  <div class="m3e-seg-item flex min-h-[76px] items-center gap-2 py-3 pl-4 pr-3 sm:pr-4 ${isRead ? 'opacity-78' : ''}">
+                    <a
+                      href="${buildRssReadUrl(source.id, idx)}"
+                      class="group flex min-w-0 flex-1 items-center gap-3.5 text-left"
+                    >
+                      <span class="m3e-icon-badge ${tone} relative h-10 w-10">
+                        ${svgIcon('article', 18)}
+                        ${!isRead ? '<span class="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-primary ring-2 ring-surface-container"></span>' : ''}
                       </span>
-                      ${item.summary ? `<span class="mt-1 line-clamp-2 block text-xs leading-relaxed text-on-surface-variant">${escapeRssHtml(item.summary)}</span>` : ''}
-                    </span>
-                    ${svgIcon('chevron_right', 18, 'text-on-surface-variant/80 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:text-primary')}
-                  </a>`;
+                      <span class="min-w-0 flex-1">
+                        <span class="flex flex-wrap items-center gap-2">
+                          <span class="truncate text-sm font-extrabold text-on-surface transition-colors group-hover:text-primary">${escapeRssHtml(item.title)}</span>
+                          ${d && d !== item.title ? `<span class="m3e-tabular font-mono text-[11px] font-semibold text-primary">${escapeRssHtml(d)}</span>` : ''}
+                        </span>
+                        ${item.summary ? `<span class="mt-1 line-clamp-2 block text-xs leading-relaxed text-on-surface-variant">${escapeRssHtml(item.summary)}</span>` : ''}
+                      </span>
+                    </a>
+                    <button
+                      type="button"
+                      data-bm-idx="${idx}"
+                      class="md3-icon-btn h-9 w-9 shrink-0 ${isBookmarked ? 'text-primary' : 'text-on-surface-variant'}"
+                      aria-label="${isBookmarked ? '取消稍后阅读' : '加入稍后阅读'}"
+                      title="${isBookmarked ? '取消收藏' : '稍后阅读'}"
+                    >
+                      ${svgIcon(isBookmarked ? 'bookmark' : 'bookmark_border', 18)}
+                    </button>
+                  </div>`;
               })
               .join('')}
           </div>`
@@ -429,11 +592,80 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
       { signal }
     );
 
+    markAllReadBtn?.addEventListener(
+      'click',
+      () => {
+        if (!activeSource || !activePayload) return;
+        markManyRssItemsRead(activePayload.items.map((it) => makeRssItemKey(activeSource!.id, it)));
+        renderItems(activeSource, activePayload);
+        getApi()?.showSnackbar?.(`已将「${activeSource.name}」全部标为已读`);
+      },
+      { signal }
+    );
+
+    filterChips.forEach((chip) => {
+      chip.addEventListener(
+        'click',
+        () => {
+          const next = (chip.dataset.rssFilter || 'all') as 'all' | 'unread' | 'bookmarks';
+          activeFilter = next;
+          if (next === 'bookmarks') {
+            renderBookmarksView();
+          } else if (activeSource && activePayload) {
+            renderItems(activeSource, activePayload);
+          } else {
+            syncFilterBadges();
+          }
+        },
+        { signal }
+      );
+    });
+
     root.addEventListener(
       'click',
       (e) => {
         const target = e.target as HTMLElement | null;
         if (!target) return;
+
+        const filterJump = target.closest<HTMLElement>('[data-rss-filter-jump]');
+        if (filterJump) {
+          activeFilter = 'all';
+          if (activeSource && activePayload) renderItems(activeSource, activePayload);
+          return;
+        }
+
+        const bmRemove = target.closest<HTMLElement>('[data-bm-remove]');
+        if (bmRemove) {
+          const key = bmRemove.dataset.bmRemove || '';
+          if (key) {
+            toggleRssBookmark({ key, feedId: '', feedName: '', issueIdx: 0, title: '', link: '', pubDate: '', summary: '' });
+            renderBookmarksView();
+            getApi()?.showSnackbar?.('已移出稍后阅读');
+          }
+          return;
+        }
+
+        const bmBtn = target.closest<HTMLElement>('[data-bm-idx]');
+        if (bmBtn && activeSource && activePayload) {
+          const idx = Number(bmBtn.dataset.bmIdx || -1);
+          const item = activePayload.items[idx];
+          if (item) {
+            const key = makeRssItemKey(activeSource.id, item);
+            const saved = toggleRssBookmark({
+              key,
+              feedId: activeSource.id,
+              feedName: activePayload.title || activeSource.name,
+              issueIdx: idx,
+              title: item.title,
+              link: item.link,
+              pubDate: item.pubDate,
+              summary: item.summary,
+            });
+            renderItems(activeSource, activePayload);
+            getApi()?.showSnackbar?.(saved ? '已加入「稍后阅读」' : '已取消稍后阅读收藏');
+          }
+          return;
+        }
 
         const copyBtn = target.closest<HTMLElement>('[data-copy-rss]');
         if (copyBtn) {

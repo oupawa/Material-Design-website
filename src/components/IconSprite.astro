@@ -1,0 +1,23 @@
+---
+import { ICON_PATHS } from '../utils/iconPaths';
+
+const entries = Object.entries(ICON_PATHS);
+---
+
+<svg
+  id="sonetto-icon-sprite"
+  xmlns="http://www.w3.org/2000/svg"
+  width="0"
+  height="0"
+  class="pointer-events-none fixed"
+  style="position:absolute;width:0;height:0;overflow:hidden;"
+  aria-hidden="true"
+>
+  <defs>
+    {entries.map(([key, d]) => (
+      <symbol id={`ic-${key}`} viewBox="0 0 24 24">
+        <path d={d} />
+      </symbol>
+    ))}
+  </defs>
+</svg>

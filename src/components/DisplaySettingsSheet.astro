@@ -102,6 +102,29 @@ import { wallpaperConfig } from '../config';
           </div>
 
           <div class="space-y-4 rounded-[24px] bg-surface-container p-4">
+            <!-- Wallpaper Auto-Monet Extraction Controls -->
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-outline-variant/40 pb-3">
+              <button
+                id="toggle-wp-auto-color-btn"
+                type="button"
+                aria-pressed="false"
+                class="md3-chip h-8 px-3 text-xs"
+                title="切换壁纸时自动从画面提取主色生成 Material 3 2025 主题色盘"
+              >
+                <Icon name="auto_awesome" size={14} />
+                <span id="wp-auto-color-label">跟随壁纸取色</span>
+              </button>
+              <button
+                id="extract-wp-color-now-btn"
+                type="button"
+                class="md3-btn md3-btn-text h-8 min-h-0 px-2.5 text-[11px] font-bold text-primary"
+                title="立即从当前显示的壁纸中提取一次莫奈主题色"
+              >
+                <Icon name="palette" size={14} />
+                <span>提取当前壁纸</span>
+              </button>
+            </div>
+
             <div class="grid grid-cols-6 gap-2.5">
               {M3_SEED_PRESETS.map((preset) => (
                 <button
@@ -1069,6 +1092,9 @@ import { wallpaperConfig } from '../config';
     const rondSlider = document.getElementById('m3-rond-slider') as HTMLInputElement | null;
     const rondLabel = document.getElementById('rond-value-label');
     const seedBadge = document.getElementById('seed-color-badge');
+    const toggleWpAutoColorBtn = document.getElementById('toggle-wp-auto-color-btn');
+    const wpAutoColorLabel = document.getElementById('wp-auto-color-label');
+    const extractWpColorNowBtn = document.getElementById('extract-wp-color-now-btn') as HTMLButtonElement | null;
     const bgUrlInput = document.getElementById('custom-bg-url-input') as HTMLInputElement | null;
     const applyBgUrlBtn = document.getElementById('apply-bg-url-btn');
     const bgFileInput = document.getElementById('custom-bg-file-input') as HTMLInputElement | null;
@@ -1320,6 +1346,14 @@ import { wallpaperConfig } from '../config';
       }
       if (rondLabel) rondLabel.textContent = String(prefs.roundness ?? 30);
       if (seedBadge) seedBadge.textContent = prefs.seedHex.toUpperCase();
+      const wpAutoColor = Boolean(prefs.wallpaperAutoColor);
+      if (toggleWpAutoColorBtn) {
+        toggleWpAutoColorBtn.classList.toggle('active', wpAutoColor);
+        toggleWpAutoColorBtn.setAttribute('aria-pressed', wpAutoColor ? 'true' : 'false');
+      }
+      if (wpAutoColorLabel) {
+        wpAutoColorLabel.textContent = wpAutoColor ? '壁纸取色已开启' : '跟随壁纸取色';
+      }
 
       const dimVal = Number.isFinite(prefs.wallpaperDim) ? prefs.wallpaperDim : 50;
       const blurVal = Number.isFinite(prefs.wallpaperBlur) ? prefs.wallpaperBlur : 0;
@@ -1577,11 +1611,43 @@ import { wallpaperConfig } from '../config';
       { signal }
     );
 
+    toggleWpAutoColorBtn?.addEventListener(
+      'click',
+      () => {
+        const api = getApi();
+        if (!api) return;
+        const cur = api.loadPrefs();
+        const nextAuto = !cur.wallpaperAutoColor;
+        api.updatePrefs({ wallpaperAutoColor: nextAuto });
+        if (nextAuto) {
+          void api.syncWallpaperMonetColor?.(undefined, { forceApply: true, notify: true });
+        } else {
+          api.showSnackbar?.('已关闭自动壁纸取色');
+        }
+      },
+      { signal }
+    );
+
+    extractWpColorNowBtn?.addEventListener(
+      'click',
+      async () => {
+        const api = getApi();
+        if (!api) return;
+        if (extractWpColorNowBtn) extractWpColorNowBtn.disabled = true;
+        try {
+          await api.syncWallpaperMonetColor?.(undefined, { forceApply: true, notify: true });
+        } finally {
+          if (extractWpColorNowBtn) extractWpColorNowBtn.disabled = false;
+        }
+      },
+      { signal }
+    );
+
     document.querySelectorAll<HTMLElement>('.m3-swatch').forEach((btn) => {
       btn.addEventListener('click', () => {
         const hex = btn.dataset.seedHex;
         const hue = Number(btn.dataset.seedHue ?? 256);
-        if (hex) getApi()?.updatePrefs({ seedHex: hex, hue });
+        if (hex) getApi()?.updatePrefs({ seedHex: hex, hue, wallpaperAutoColor: false });
       });
     });
 
@@ -1593,7 +1659,7 @@ import { wallpaperConfig } from '../config';
         if (seedBadge && next?.seedHex) seedBadge.textContent = String(next.seedHex).toUpperCase();
       },
       (hue) => {
-        getApi()?.updatePrefs({ hue, seedHex: undefined });
+        getApi()?.updatePrefs({ hue, seedHex: undefined, wallpaperAutoColor: false });
       }
     );
 

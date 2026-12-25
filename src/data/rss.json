@@ -1,0 +1,12 @@
+[
+  {
+    "id": "juya-ai-daily",
+    "name": "橘鸦 AI 早报",
+    "feedUrl": "https://daily.juya.uk/rss.xml",
+    "siteUrl": "https://daily.juya.uk/",
+    "iconUrl": "https://daily.juya.uk/icon.png?v=8ab67844cce08d64",
+    "category": "AI 资讯",
+    "description": "每日精选全球 AI 前沿模型发布、论文速览与行业动态",
+    "tone": "tone-primary"
+  }
+]

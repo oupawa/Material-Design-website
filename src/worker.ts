@@ -84,14 +84,26 @@ const AFDIAN_QUERY_SPONSOR_URL = 'https://afdian.com/api/open/query-sponsor';
 const REVERSE1999_WALLPAPER_API = 'https://re.bluepoch.com/activity/official/websites/picture/query';
 const REVERSE1999_CACHE_TTL_SEC = 600;
 const REVERSE1999_POOL_CACHE_TTL_SEC = 1800;
+import rssSubscriptionsJson from './data/rss.json';
+
 const RSS_FEED_CACHE_TTL_SEC = 900;
-const BUILTIN_RSS_SUBSCRIPTIONS: Record<string, { name: string; feedUrl: string; siteUrl: string }> = {
-  'juya-ai-daily': {
-    name: '橘鸦 AI 早报',
-    feedUrl: 'https://daily.juya.uk/rss.xml',
-    siteUrl: 'https://daily.juya.uk/',
-  },
-};
+const BUILTIN_RSS_SUBSCRIPTIONS: Record<string, { name: string; feedUrl: string; siteUrl: string }> =
+  Object.fromEntries(
+    (
+      Array.isArray(rssSubscriptionsJson)
+        ? (rssSubscriptionsJson as Array<{ id?: string; name?: string; feedUrl?: string; siteUrl?: string }>)
+        : []
+    )
+      .filter((s) => s && typeof s.id === 'string' && typeof s.feedUrl === 'string')
+      .map((s) => [
+        s.id!,
+        {
+          name: String(s.name || s.id),
+          feedUrl: String(s.feedUrl),
+          siteUrl: String(s.siteUrl || s.feedUrl),
+        },
+      ])
+  );
 const BUILTIN_RANDOM_WALLPAPER_APIS: Record<string, { pc: string; mobile: string }> = {
   alcy: {
     pc: 'https://t.alcy.cc/pc',
@@ -1457,6 +1469,150 @@ async function handleAdminRoute(request: Request, env: Env, url: URL): Promise<R
     return handleBangumiSearch(q, kind);
   }
 
+  // 10. POST /api/admin/rss-probe — auto-detect title, siteUrl, icon, description from RSS/Atom URL
+  if (path === '/api/admin/rss-probe') {
+    if (request.method !== 'POST') return jsonResponse({ error: 'Method Not Allowed' }, 405);
+    let body: { feedUrl?: string };
+    try {
+      body = (await request.json()) as { feedUrl?: string };
+    } catch {
+      return jsonResponse({ error: '请求格式错误' }, 400);
+    }
+    const rawFeedUrl = typeof body.feedUrl === 'string' ? body.feedUrl.trim() : '';
+    const safeUrl = toHttpsUrl(rawFeedUrl);
+    if (!safeUrl || !isSafePublicHttpsUrl(safeUrl)) {
+      return jsonResponse({ error: '请输入有效的公网 HTTPS RSS/Atom 地址' }, 400);
+    }
+    try {
+      const upstream = await fetch(safeUrl, {
+        method: 'GET',
+        signal: AbortSignal.timeout(9000),
+        headers: {
+          Accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.1',
+          'User-Agent': 'SonettoLibraryRSS/1.0 (+https://sonetto.wiki/rss)',
+        },
+      });
+      if (!upstream.ok) {
+        return jsonResponse({ error: `拉取订阅源失败 (HTTP ${upstream.status})` }, 502);
+      }
+      const xml = await readTextWithLimit(upstream, 2 * 1024 * 1024);
+      if (!xml) return jsonResponse({ error: '订阅源响应超出 2MB 安全上限' }, 413);
+      const origin = new URL(safeUrl).origin;
+      const parsed = parseRssOrAtomXml(xml, 'probe', safeUrl, origin);
+      return jsonResponse({
+        ok: true,
+        feedUrl: safeUrl,
+        name: parsed.title || new URL(safeUrl).hostname,
+        siteUrl: parsed.siteUrl || origin,
+        iconUrl: parsed.icon || '',
+        description: parsed.description || '',
+        itemCount: parsed.items.length,
+        latestTitle: parsed.items[0]?.title || '',
+      });
+    } catch (err) {
+      return jsonResponse(
+        { error: err instanceof Error ? err.message : '无法解析该 RSS 地址' },
+        502
+      );
+    }
+  }
+
+  // 11. GET & POST /api/admin/announcement — read/edit src/data/announcement.json
+  if (path === '/api/admin/announcement') {
+    const filePath = 'src/data/announcement.json';
+    if (request.method === 'GET') {
+      const res = await githubRequest(
+        gh.token,
+        `/repos/${gh.repo}/contents/${encodeGitHubPath(filePath)}?ref=${encodeURIComponent(gh.branch)}`
+      );
+      if (res.status === 404) {
+        return jsonResponse({
+          ok: true,
+          path: filePath,
+          sha: '',
+          announcement: { enabled: true, dismissible: true, title: '站点公告', content: '', link: undefined },
+        });
+      }
+      if (!res.ok) {
+        return jsonResponse({ error: `读取 ${filePath} 失败 (${res.status})` }, 502);
+      }
+      const data = (await res.json()) as { sha?: string; content?: string };
+      let parsed: Record<string, unknown> = {};
+      try {
+        parsed = data.content ? (JSON.parse(base64ToUtf8(data.content)) as Record<string, unknown>) : {};
+      } catch {
+        return jsonResponse({ error: `${filePath} JSON 格式损坏` }, 500);
+      }
+      return jsonResponse({ ok: true, path: filePath, sha: data.sha || '', announcement: parsed });
+    }
+
+    if (request.method === 'POST') {
+      let body: Record<string, unknown>;
+      try {
+        body = (await request.json()) as Record<string, unknown>;
+      } catch {
+        return jsonResponse({ error: '请求格式错误' }, 400);
+      }
+      const title = typeof body.title === 'string' ? body.title.trim().slice(0, 80) : '';
+      const content = typeof body.content === 'string' ? body.content.trim().slice(0, 400) : '';
+      if (!title) return jsonResponse({ error: '请填写公告标题' }, 400);
+      if (!content) return jsonResponse({ error: '请填写公告正文' }, 400);
+      const linkText = typeof body.linkText === 'string' ? body.linkText.trim().slice(0, 60) : '';
+      const linkHref = typeof body.linkHref === 'string' ? body.linkHref.trim().slice(0, 300) : '';
+      if (linkHref && !isSafeAssetOrHttpUrl(linkHref)) {
+        return jsonResponse({ error: '公告按钮链接须以 / 或 http(s):// 开头' }, 400);
+      }
+
+      const nextAnnouncement: Record<string, unknown> = {
+        enabled: body.enabled !== false,
+        dismissible: body.dismissible !== false,
+        title,
+        content,
+      };
+      if (linkText && linkHref) {
+        nextAnnouncement.link = { text: linkText, href: linkHref };
+      }
+
+      let currentSha = '';
+      const curRes = await githubRequest(
+        gh.token,
+        `/repos/${gh.repo}/contents/${encodeGitHubPath(filePath)}?ref=${encodeURIComponent(gh.branch)}`
+      );
+      if (curRes.ok) {
+        const curData = (await curRes.json()) as { sha?: string };
+        currentSha = curData.sha || '';
+      }
+
+      const putBody: Record<string, string> = {
+        message: `content(announcement): update ${title}`,
+        content: utf8ToBase64(`${JSON.stringify(nextAnnouncement, null, 2)}\n`),
+        branch: gh.branch,
+      };
+      if (currentSha) putBody.sha = currentSha;
+
+      const putRes = await githubRequest(
+        gh.token,
+        `/repos/${gh.repo}/contents/${encodeGitHubPath(filePath)}`,
+        { method: 'PUT', body: JSON.stringify(putBody) }
+      );
+      if (!putRes.ok) {
+        const errText = await putRes.text();
+        return jsonResponse({ error: `保存公告失败 (${putRes.status})`, detail: errText.slice(0, 240) }, 502);
+      }
+      const putData = (await putRes.json()) as { commit?: { html_url?: string }; content?: { sha?: string } };
+      return jsonResponse({
+        ok: true,
+        path: filePath,
+        sitePath: '/',
+        sha: putData.content?.sha || '',
+        commitUrl: putData.commit?.html_url || '',
+        announcement: nextAnnouncement,
+      });
+    }
+
+    return jsonResponse({ error: 'Method Not Allowed' }, 405);
+  }
+
   return jsonResponse({ error: 'Not Found' }, 404);
 }
 
@@ -1466,6 +1622,7 @@ const ADMIN_COLLECTION_META = {
   projects: { filePath: 'src/data/projects.json', sitePath: '/projects', label: '开源项目' },
   friends: { filePath: 'src/data/friends.json', sitePath: '/friends', label: '社交友链' },
   playlists: { filePath: 'src/data/playlists.json', sitePath: '/music', label: '音乐歌单' },
+  rss: { filePath: 'src/data/rss.json', sitePath: '/rss', label: 'RSS 订阅源' },
 } as const;
 
 type AdminCollectionName = keyof typeof ADMIN_COLLECTION_META;
@@ -1497,7 +1654,14 @@ function isSafeHttpOnlyUrl(raw: string): boolean {
 }
 
 function parseCollectionName(raw: unknown): AdminCollectionName | null {
-  if (raw === 'gallery' || raw === 'anime' || raw === 'projects' || raw === 'friends' || raw === 'playlists') {
+  if (
+    raw === 'gallery' ||
+    raw === 'anime' ||
+    raw === 'projects' ||
+    raw === 'friends' ||
+    raw === 'playlists' ||
+    raw === 'rss'
+  ) {
     return raw;
   }
   return null;
@@ -1639,6 +1803,44 @@ function sanitizeCollectionItem(
       tag: str('tag') || '精选',
     };
     return { item, label: plName };
+  }
+
+  if (name === 'rss') {
+    const feedName = str('name');
+    const feedUrl = str('feedUrl');
+    const siteUrl = str('siteUrl');
+    const iconUrl = str('iconUrl');
+    if (!feedName) return { error: '请填写订阅源名称' };
+    if (!feedUrl || !isSafeHttpOnlyUrl(feedUrl)) return { error: '请填写有效的 RSS/Atom 地址（https://...）' };
+    if (siteUrl && !isSafeHttpOnlyUrl(siteUrl)) return { error: '原站地址须以 http:// 或 https:// 开头' };
+    if (iconUrl && !isSafeAssetOrHttpUrl(iconUrl)) return { error: '图标地址须以 https:// 或 / 开头' };
+    const toneRaw = str('tone');
+    const tone =
+      toneRaw === 'tone-secondary' ||
+      toneRaw === 'tone-tertiary' ||
+      toneRaw === 'tone-mix-pt' ||
+      toneRaw === 'tone-mix-st'
+        ? toneRaw
+        : 'tone-primary';
+    let resolvedSite = siteUrl;
+    if (!resolvedSite) {
+      try {
+        resolvedSite = new URL(feedUrl).origin + '/';
+      } catch {
+        resolvedSite = feedUrl;
+      }
+    }
+    const item: Record<string, unknown> = {
+      id: existingId || sanitizeSlug(str('id') || feedName, `rss-${stamp}`),
+      name: feedName,
+      feedUrl,
+      siteUrl: resolvedSite,
+      category: str('category') || '精选订阅',
+      description: str('description'),
+      tone,
+    };
+    if (iconUrl) item.iconUrl = iconUrl;
+    return { item, label: feedName };
   }
 
   // friends
@@ -3870,7 +4072,7 @@ async function serveTurnstileGatePage(env: Env, url: URL, headOnly: boolean): Pr
         `<meta name="turnstile-ttl-hours" content="${ttlHours}">`
       );
   } else {
-    html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>安全验证 · Sonetto_Library</title><meta name="robots" content="noindex,nofollow"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Google+Sans+Flex:wght@400..800&family=Noto+Sans+SC:wght@400..800&display=swap" rel="stylesheet"></head><body style="margin:0;min-height:100vh;display:grid;place-items:center;font-family:'Google Sans Flex','Noto Sans SC',sans-serif;background:#111318;color:#e2e2e9"><div style="max-width:400px;width:90%;padding:28px;border-radius:24px;background:#1d2026;text-align:center"><h1 style="margin:0 0 12px;font-size:20px">Sonetto_Library 安全验证</h1><div id="cf-slot" style="margin:20px 0"></div><p id="cf-msg" style="font-size:13px;opacity:.8">请完成下方人机验证</p></div><script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script><script>window.addEventListener('load',function(){if(!window.turnstile)return;window.turnstile.render('#cf-slot',{sitekey:${JSON.stringify(siteKey)},theme:'auto',language:'zh-cn',callback:function(token){fetch('/api/turnstile/verify',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:token})}).then(function(r){return r.json()}).then(function(d){if(d&&d.ok){location.reload()}else{document.getElementById('cf-msg').textContent='验证失败，请刷新重试'}})}})});</script></body></html>`;
+    html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>安全验证 · Sonetto_Library</title><meta name="robots" content="noindex,nofollow"><link href="/api/fonts/css?set=gate" rel="stylesheet" onerror="this.onerror=null;this.href='https://fonts.googleapis.com/css2?family=Google+Sans+Flex:wght@400..800&family=Noto+Sans+SC:wght@400..800&display=swap'"></head><body style="margin:0;min-height:100vh;display:grid;place-items:center;font-family:'Google Sans Flex','Noto Sans SC',sans-serif;background:#111318;color:#e2e2e9"><div style="max-width:400px;width:90%;padding:28px;border-radius:24px;background:#1d2026;text-align:center"><h1 style="margin:0 0 12px;font-size:20px">Sonetto_Library 安全验证</h1><div id="cf-slot" style="margin:20px 0"></div><p id="cf-msg" style="font-size:13px;opacity:.8">请完成下方人机验证</p></div><script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script><script>window.addEventListener('load',function(){if(!window.turnstile)return;window.turnstile.render('#cf-slot',{sitekey:${JSON.stringify(siteKey)},theme:'auto',language:'zh-cn',callback:function(token){fetch('/api/turnstile/verify',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:token})}).then(function(r){return r.json()}).then(function(d){if(d&&d.ok){location.reload()}else{document.getElementById('cf-msg').textContent='验证失败，请刷新重试'}})}})});</script></body></html>`;
   }
 
   return new Response(headOnly ? null : html, {
@@ -4016,6 +4218,146 @@ function withSecurityHeaders(response: Response, url: URL): Response {
   });
 }
 
+/* ============================================================================
+   Same-Origin Cloudflare Edge Google Fonts Proxy (Zero Mainland China Timeout)
+   Strictly allowlists only our 3 official Google font families (no SSRF risk).
+   ============================================================================ */
+const ALLOWED_FONT_CSS_SETS: Record<string, string> = {
+  main: 'https://fonts.googleapis.com/css2?family=Google+Sans+Code:wght@300..800&family=Noto+Sans+SC:wght@100..900&display=swap',
+  gate: 'https://fonts.googleapis.com/css2?family=Google+Sans+Flex:wght@400..800&family=Noto+Sans+SC:wght@400..800&display=swap',
+};
+const ALLOWED_GSTATIC_FONT_PATH_RE =
+  /^s\/(?:notosanssc|googlesanscode|googlesansflex)\/[a-zA-Z0-9._/-]+\.woff2$/;
+const MODERN_FONT_UA =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36';
+
+async function handleFontCssProxyRoute(request: Request, url: URL): Promise<Response> {
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    return new Response('Method Not Allowed', { status: 405 });
+  }
+  const setKey = (url.searchParams.get('set') || 'main').trim();
+  const upstreamUrl = ALLOWED_FONT_CSS_SETS[setKey];
+  if (!upstreamUrl) {
+    return new Response('/* Unknown font set */', {
+      status: 404,
+      headers: { 'Content-Type': 'text/css; charset=utf-8' },
+    });
+  }
+
+  const edgeCache = getEdgeCache();
+  const cacheKey = new Request(`https://font-css-cache.sonetto.internal/v1/${setKey}`);
+  if (edgeCache && request.method === 'GET') {
+    try {
+      const hit = await edgeCache.match(cacheKey);
+      if (hit) return hit;
+    } catch {}
+  }
+
+  try {
+    const upstream = await fetch(upstreamUrl, {
+      method: 'GET',
+      signal: AbortSignal.timeout(8000),
+      headers: {
+        'User-Agent': MODERN_FONT_UA,
+        Accept: 'text/css,*/*;q=0.1',
+      },
+    });
+    if (!upstream.ok) {
+      return new Response('/* Upstream font CSS unavailable */', {
+        status: 502,
+        headers: { 'Content-Type': 'text/css; charset=utf-8', 'Cache-Control': 'no-store' },
+      });
+    }
+    const rawCss = await readTextWithLimit(upstream, 512 * 1024);
+    if (!rawCss) {
+      return new Response('/* Font CSS too large */', {
+        status: 502,
+        headers: { 'Content-Type': 'text/css; charset=utf-8', 'Cache-Control': 'no-store' },
+      });
+    }
+    const rewrittenCss = rawCss.replace(
+      /https:\/\/fonts\.gstatic\.com\/(s\/[a-zA-Z0-9._/-]+\.woff2)/g,
+      (_match, fontPath: string) =>
+        ALLOWED_GSTATIC_FONT_PATH_RE.test(fontPath) && !fontPath.includes('..')
+          ? `/api/fonts/file?p=${encodeURIComponent(fontPath)}`
+          : `https://fonts.gstatic.com/${fontPath}`
+    );
+
+    const response = new Response(request.method === 'HEAD' ? null : rewrittenCss, {
+      status: 200,
+      headers: {
+        'Content-Type': 'text/css; charset=utf-8',
+        'Cache-Control': 'public, max-age=86400, s-maxage=604800',
+        'X-Content-Type-Options': 'nosniff',
+      },
+    });
+    if (edgeCache && request.method === 'GET') {
+      try {
+        await edgeCache.put(cacheKey, response.clone());
+      } catch {}
+    }
+    return response;
+  } catch {
+    return new Response('/* Font CSS fetch failed */', {
+      status: 502,
+      headers: { 'Content-Type': 'text/css; charset=utf-8', 'Cache-Control': 'no-store' },
+    });
+  }
+}
+
+async function handleFontFileProxyRoute(request: Request, url: URL): Promise<Response> {
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    return new Response('Method Not Allowed', { status: 405 });
+  }
+  const fontPath = (url.searchParams.get('p') || '').trim();
+  if (!fontPath || fontPath.includes('..') || !ALLOWED_GSTATIC_FONT_PATH_RE.test(fontPath)) {
+    return new Response('Invalid font path', { status: 400 });
+  }
+
+  const edgeCache = getEdgeCache();
+  const cacheKey = new Request(`https://font-file-cache.sonetto.internal/v1/${fontPath}`);
+  if (edgeCache && request.method === 'GET') {
+    try {
+      const hit = await edgeCache.match(cacheKey);
+      if (hit) return hit;
+    } catch {}
+  }
+
+  try {
+    const upstream = await fetch(`https://fonts.gstatic.com/${fontPath}`, {
+      method: 'GET',
+      signal: AbortSignal.timeout(9000),
+      headers: { 'User-Agent': MODERN_FONT_UA },
+    });
+    if (!upstream.ok) {
+      return new Response('Font file unavailable', { status: 502 });
+    }
+    const bytes = request.method === 'HEAD' ? null : await readBytesWithLimit(upstream, 4 * 1024 * 1024);
+    if (request.method !== 'HEAD' && !bytes) {
+      return new Response('Font file too large', { status: 502 });
+    }
+    const headers = new Headers({
+      'Content-Type': 'font/woff2',
+      'Cache-Control': 'public, max-age=31536000, immutable',
+      'Access-Control-Allow-Origin': url.origin,
+      'X-Content-Type-Options': 'nosniff',
+    });
+    if (bytes) headers.set('Content-Length', String(bytes.byteLength));
+    const response = new Response(bytes ? (bytes.buffer as ArrayBuffer) : null, {
+      status: 200,
+      headers,
+    });
+    if (edgeCache && request.method === 'GET' && bytes) {
+      try {
+        await edgeCache.put(cacheKey, response.clone());
+      } catch {}
+    }
+    return response;
+  } catch {
+    return new Response('Font proxy error', { status: 502 });
+  }
+}
+
 async function routeWorkerRequest(request: Request, env: Env, ctx: ExecutionContextLike, url: URL): Promise<Response> {
     // 0. Cloudflare Turnstile Human Verification API
     if (url.pathname === '/api/turnstile/verify' || url.pathname === '/api/turnstile/verify/') {
@@ -4028,6 +4370,14 @@ async function routeWorkerRequest(request: Request, env: Env, ctx: ExecutionCont
       const enabled = isTurnstileEnabled(env);
       const verified = enabled ? await hasValidHumanPass(request, env) : true;
       return jsonResponse({ enabled, verified, ttlHours: getHumanTtlHours(env) });
+    }
+
+    // 0b. Same-origin Google Fonts Edge Proxy (served before Turnstile gate so /verify also gets fonts)
+    if (url.pathname === '/api/fonts/css' || url.pathname === '/api/fonts/css/') {
+      return handleFontCssProxyRoute(request, url);
+    }
+    if (url.pathname === '/api/fonts/file' || url.pathname === '/api/fonts/file/') {
+      return handleFontFileProxyRoute(request, url);
     }
 
     // 1. Private Admin Publishing API

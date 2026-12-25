@@ -1322,8 +1322,8 @@ html[data-immersive="true"] .layout-shell {
    ============================================================================ */
 .md3-prose {
   color: var(--md-sys-color-on-surface);
-  line-height: 1.85;
-  font-size: 1.02rem;
+  line-height: var(--md-reader-line-height, 1.85);
+  font-size: var(--md-reader-font-size, 1.02rem);
 }
 
 .md3-prose h1,

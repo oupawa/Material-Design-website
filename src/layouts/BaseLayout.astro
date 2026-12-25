@@ -1,7 +1,8 @@
 ---
 import { ClientRouter } from 'astro:transitions';
-import googleSansFlexLatinUrl from '@fontsource-variable/google-sans-flex/files/google-sans-flex-latin-full-normal.woff2?url';
+import googleSansFlexLatinUrl from '@fontsource-variable/google-sans-flex/files/google-sans-flex-latin-rond-normal.woff2?url';
 import '../styles/global.css';
+import IconSprite from '../components/IconSprite.astro';
 import Navbar from '../components/Navbar.astro';
 import Footer from '../components/Footer.astro';
 import DisplaySettingsSheet from '../components/DisplaySettingsSheet.astro';
@@ -111,14 +112,25 @@ const jsonLd = article
     <meta name="twitter:image" content={ogImage} />
     {!noindex && <script is:inline type="application/ld+json" set:html={JSON.stringify(jsonLd)} />}
 
-    <!-- Pure Google Sans Typography: Preloaded self-hosted Google Sans Flex + Google Sans Code + Noto Sans SC -->
+    <!-- Pure Google Sans Typography: Preloaded compact Google Sans Flex (70 KB) + Cloudflare edge-proxied Google Sans Code & Noto Sans SC -->
     <link rel="preload" href={googleSansFlexLatinUrl} as="font" type="font/woff2" crossorigin />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Google+Sans+Code:wght@300..800&family=Noto+Sans+SC:wght@100..900&display=swap"
+      id="sonetto-webfonts-css"
       rel="stylesheet"
+      href="/api/fonts/css?set=main"
+      data-fallback="https://fonts.googleapis.com/css2?family=Google+Sans+Code:wght@300..800&family=Noto+Sans+SC:wght@100..900&display=swap"
     />
+    <script is:inline>
+      (function bindFontCssFallback() {
+        var el = document.getElementById('sonetto-webfonts-css');
+        if (!el || el.dataset.fbBound) return;
+        el.dataset.fbBound = '1';
+        el.addEventListener('error', function () {
+          var fb = el.getAttribute('data-fallback');
+          if (fb && el.getAttribute('href') !== fb) el.setAttribute('href', fb);
+        }, { once: true });
+      })();
+    </script>
 
     <!-- Prevent Astro ClientRouter's scrollend history.replaceState spam from
          triggering mobile browsers' top loading progress bar on every swipe -->
@@ -213,6 +225,9 @@ const jsonLd = article
   </head>
 
   <body class="flex min-h-screen flex-col">
+    <!-- Shared SVG Symbol Icon Sprite (single definition per page, cuts ~50 KB of repeated SVG paths) -->
+    <IconSprite />
+
     <!-- Global SVG Clip-Path Definitions for M3 Expressive Organic Shapes -->
     <svg width="0" height="0" class="pointer-events-none fixed" aria-hidden="true">
       <defs>
@@ -384,6 +399,23 @@ const jsonLd = article
       document.addEventListener('astro:page-load', () => {
         initLuminaRuntime();
       });
+      if (
+        typeof window !== 'undefined' &&
+        'serviceWorker' in navigator &&
+        !(window as unknown as Record<string, boolean>).__SONETTO_SW_REG__ &&
+        (window.location.protocol === 'https:' ||
+          window.location.hostname === 'localhost' ||
+          window.location.hostname === '127.0.0.1')
+      ) {
+        (window as unknown as Record<string, boolean>).__SONETTO_SW_REG__ = true;
+        window.addEventListener(
+          'load',
+          () => {
+            navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {});
+          },
+          { once: true }
+        );
+      }
     </script>
   </body>
 </html>

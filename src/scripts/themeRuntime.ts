@@ -2,10 +2,12 @@ import {
   M3_SEED_PRESETS,
   applyM3TokensToRoot,
   generateM3TokensFromHex,
+  hexToHue,
   hueToSeedHex,
   type M3ContrastLevel,
   type M3SchemeVariant,
 } from '../utils/m3Theme';
+import { extractCoverPalette } from '../utils/musicTheme';
 import {
   siteConfig,
   type FontPreset,
@@ -42,6 +44,7 @@ export interface UserPrefs {
   wallpaperPosX: number; // 0..100 horizontal focal position %
   wallpaperPosY: number; // 0..100 vertical focal position %
   wallpaperAutoFocus: boolean; // true = automatic face/portrait safe-zone framing
+  wallpaperAutoColor: boolean; // true = extract M3 2025 Monet seed color from active wallpaper
   wallpaperLocked: boolean; // true when current random wallpaper was locked to its concrete URL
   profileBgImage: string; // '' (default gradient), '__custom__' (local upload), '__wallpaper__' (sync site bg), or URL
   profileBgPosY: number; // 0..100 vertical focal position % for profile header image
@@ -57,6 +60,7 @@ const TOKENS_KEY = 'lumina_m3e_tokens_v3';
 const CUSTOM_BG_KEY = 'lumina_m3e_custom_bg_v1';
 const CUSTOM_PROFILE_BG_KEY = 'lumina_m3e_profile_bg_v1';
 const CUSTOM_APIS_KEY = 'lumina_m3e_random_apis_v1';
+const WP_COLOR_CACHE_KEY = 'lumina_m3e_wp_color_cache_v1';
 
 export function getDefaultPrefs(): UserPrefs {
   return {
@@ -74,6 +78,7 @@ export function getDefaultPrefs(): UserPrefs {
     wallpaperPosX: 50,
     wallpaperPosY: 50,
     wallpaperAutoFocus: true,
+    wallpaperAutoColor: false,
     wallpaperLocked: false,
     profileBgImage: profileConfig.headerImage || '',
     profileBgPosY: profileConfig.headerPosY ?? 50,
@@ -606,6 +611,88 @@ export function syncSmartWallpaperFraming(urlOverride?: string, prefsOverride?: 
   });
 }
 
+let wpColorRequestSeq = 0;
+
+function makeWpColorCacheKey(url: string): string {
+  return url.startsWith('data:image/')
+    ? `data:${url.length}:${url.slice(0, 64)}:${url.slice(-32)}`
+    : url;
+}
+
+function readCachedWpSeedHex(url: string): string | null {
+  try {
+    const raw = localStorage.getItem(WP_COLOR_CACHE_KEY);
+    if (!raw) return null;
+    const map = JSON.parse(raw) as Record<string, string>;
+    const hit = map?.[makeWpColorCacheKey(url)];
+    return typeof hit === 'string' && /^#[0-9a-fA-F]{6}$/.test(hit) ? hit : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedWpSeedHex(url: string, seedHex: string): void {
+  try {
+    const raw = localStorage.getItem(WP_COLOR_CACHE_KEY);
+    const map: Record<string, string> = raw ? (JSON.parse(raw) as Record<string, string>) : {};
+    const key = makeWpColorCacheKey(url);
+    map[key] = seedHex;
+    const keys = Object.keys(map);
+    if (keys.length > 60) {
+      for (const oldKey of keys.slice(0, keys.length - 60)) {
+        delete map[oldKey];
+      }
+    }
+    localStorage.setItem(WP_COLOR_CACHE_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export async function syncWallpaperMonetColor(
+  urlOverride?: string,
+  options?: { forceApply?: boolean; notify?: boolean }
+): Promise<string | null> {
+  if (typeof window === 'undefined') return null;
+  const prefs = loadPrefs();
+  if (!options?.forceApply && !prefs.wallpaperAutoColor) return null;
+  const url = (urlOverride || getRandomBgWindow().__SONETTO_ACTIVE_BG__ || getCurrentWallpaperUrl()).trim();
+  if (!url) return null;
+
+  const applySeed = (seedHex: string) => {
+    const latest = loadPrefs();
+    if (!options?.forceApply && !latest.wallpaperAutoColor) return;
+    if (getRandomBgWindow().__SONETTO_ACTIVE_BG__ && getRandomBgWindow().__SONETTO_ACTIVE_BG__ !== url) return;
+    const nextHue = hexToHue(seedHex);
+    if (latest.seedHex.toLowerCase() === seedHex.toLowerCase() && latest.hue === nextHue) {
+      if (options?.notify) showSnackbar(`已提取当前壁纸主色 ${seedHex.toUpperCase()}`);
+      return;
+    }
+    updatePrefs({ seedHex, hue: nextHue });
+    if (options?.notify) showSnackbar(`已提取当前壁纸主色 ${seedHex.toUpperCase()}`);
+  };
+
+  const cached = readCachedWpSeedHex(url);
+  if (cached) {
+    applySeed(cached);
+    return cached;
+  }
+
+  const seq = ++wpColorRequestSeq;
+  try {
+    const palette = await extractCoverPalette(url, url);
+    if (seq !== wpColorRequestSeq) return null;
+    if (!palette?.seedHex) return null;
+    if (palette.extracted) {
+      writeCachedWpSeedHex(url, palette.seedHex);
+    }
+    applySeed(palette.seedHex);
+    return palette.seedHex;
+  } catch {
+    return null;
+  }
+}
+
 function setRenderedWallpaperElements(url: string, prefsOverride?: UserPrefs): void {
   getRandomBgWindow().__SONETTO_ACTIVE_BG__ = url;
   const backdropImgEl = document.getElementById('global-wallpaper-img') as HTMLImageElement | null;
@@ -647,6 +734,10 @@ function setRenderedWallpaperElements(url: string, prefsOverride?: UserPrefs): v
   }
 
   syncSmartWallpaperFraming(url, prefsOverride);
+  const activePrefs = prefsOverride || loadPrefs();
+  if (activePrefs.wallpaperAutoColor) {
+    void syncWallpaperMonetColor(url);
+  }
 }
 
 async function fetchConcreteRandomWallpaper(forceNew = false, sourceIdOverride?: string): Promise<string> {
@@ -1300,10 +1391,12 @@ function mountGlidingSelectionIndicator(
       return;
     }
 
-    const x = activeEl.offsetLeft;
-    const y = activeEl.offsetTop;
-    const w = activeEl.offsetWidth;
-    const h = activeEl.offsetHeight;
+    const gRect = group.getBoundingClientRect();
+    const aRect = activeEl.getBoundingClientRect();
+    const x = Math.round(aRect.left - gRect.left + group.scrollLeft);
+    const y = Math.round(aRect.top - gRect.top + group.scrollTop);
+    const w = Math.round(aRect.width);
+    const h = Math.round(aRect.height);
 
     const instant = forceInstant || !hasPlaced;
     if (instant) {
@@ -1325,6 +1418,13 @@ function mountGlidingSelectionIndicator(
 
   sync(true);
 
+  let disposed = false;
+  if (typeof document !== 'undefined' && 'fonts' in document) {
+    document.fonts.ready.then(() => {
+      if (!disposed) sync(false);
+    });
+  }
+
   const mo = new MutationObserver(() => {
     requestAnimationFrame(() => sync(false));
   });
@@ -1343,6 +1443,7 @@ function mountGlidingSelectionIndicator(
   window.addEventListener('lumina:prefs-changed', onPrefsOrTab);
 
   return () => {
+    disposed = true;
     mo.disconnect();
     ro.disconnect();
     window.removeEventListener('lumina:prefs-changed', onPrefsOrTab);
@@ -1632,6 +1733,7 @@ export function initLuminaRuntime(): void {
       releaseAllScrollLocks,
       getAutoFocalState,
       syncSmartWallpaperFraming,
+      syncWallpaperMonetColor,
       showSnackbar,
       presets: M3_SEED_PRESETS,
     };
