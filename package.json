@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Sonetto_Library — Tranquil Repose. Personal website styled in Google Material Design 3 Expressive (2025), ready for Cloudflare.",
+  "description": "Sonetto_Library — Tranquil Repose. Personal website built with Astro 7, Tailwind CSS 4, Google Material Design 3 Expressive (2025), Babylon.js 3D MMD stage, Netease Music space, RSS reader, and Cloudflare Workers (KV & R2).",
   "engines": {
     "node": ">=22.23.4"
   },

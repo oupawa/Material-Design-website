@@ -2,32 +2,49 @@
 
 > May the peace be with us.
 
-基于 **Astro 5 + Tailwind CSS 4 + TypeScript** 构建的个人空间（GitHub: [oupawa/Material-Design-website](https://github.com/oupawa/Material-Design-website)），完整融合 [CuteLeaf/Firefly](https://github.com/CuteLeaf/Firefly) 核心功能，遵循 **Google Material Design 3 Expressive（2025 版取色规范）**，搭配 **Google Sans Flex + Noto Sans SC Variable** 字体体系，开箱支持一键部署至 **Cloudflare Pages / Workers Static Assets**。
+在线站点：**[https://sonetto.wiki](https://sonetto.wiki)**
+
+基于 **Astro 7 + Vite 8 + Tailwind CSS 4 + TypeScript + Cloudflare Workers (KV & R2)** 构建的个人网站空间，遵循 **Google Material Design 3 Expressive（2025 动态色彩规范）**，统一搭载 **Google Sans** 可变字体体系，集成跨页音乐空间、WebGL 3D MMD 角色交互舞台、全屏 RSS 订阅阅读器、私有在线管理工作台与边缘人机验证。
 
 ---
 
-## 核心特性一览
+## 核心特性
 
-### Google Material Design 3 Expressive (2025)
-- **2025 版动态色彩规范 (`SpecVersion.SPEC_2025`)**：基于 `@materialx/material-color-utilities`，默认采用 `Variant.EXPRESSIVE` + `SPEC_2025`，提供 6 款 Pixel 风格种子色、**360° 自由色相滑块**、`Expressive / Vibrant / Tonal / Neutral` 四种色盘风格与 `0.0 / 0.5 / 1.0` 对比度等级。
-- **Google Pixel 级可变字体体系**：自托管 **Google Sans Flex**（完整支持 `wght`、`opsz`、`ROND`、`wdth` 等可变轴，且侧边栏内置 `ROND` 圆润度实时滑块），中文采用 Pixel 同源 **Noto Sans SC Variable (`100..900`)**。
-- **M3 Expressive 标志性视觉与交互**：
-  - 有机形状（`Cookie-9` 头像框、`Flower-12` / `Soft-Burst` 徽章）与弹簧物理动效（CSS `linear(...)` Spring Curves）
-  - 交互形态变形（按钮按压胶囊→圆角矩形、芯片选中圆角矩形→胶囊、图标按钮圆→超椭圆）
-  - 2025 新组件：**Connected Button Group（连接式按钮组）**、**Split Button（分裂下拉按钮）** 与 **Floating Toolbar（文章阅读悬浮工具栏）**。
+### 1. Google Material Design 3 Expressive (2025)
+- **SPEC_2025 动态色彩引擎**：基于 `@materialx/material-color-utilities`，内置 6 款 Pixel 高可读种子色、360° HCT 自由色相滑块、`Tonal / Fidelity / Expressive / Neutral` 四种色盘风格、`0.0 / 0.5 / 1.0` 对比度等级，支持**跟随壁纸自动提取莫奈主题色**与动态主题色 Favicon。
+- **纯 Google Sans 字体体系**：自托管 **Google Sans Flex** 可变字体（支持 `标准 / 柔圆` 与 `ROND` 圆润度实时滑块），配合边缘代理的 **Google Sans Code** 与 **Noto Sans SC**，不随系统默认字体漂移。
+- **全站视觉与交互规范**：Expressive 分段列表、有机形态徽章（`Cookie-9` 等）、零过冲滑动指示条、单帧无闪烁浅色/深色模式切换；移动端配备 5 项对称底部导航栏（首页 / 归档 / 动态 / 展览 / 更多）与文章阅读悬浮工具栏。
 
-### CuteLeaf/Firefly 全功能对标
-- **动态侧边栏与多布局**：支持双侧栏 / 单侧栏 / 极简无栏，首页支持单列 / 双列网格 / 瀑布流实时切换。
-- **4 种壁纸模式**：横幅壁纸、全屏壁纸、毛玻璃半透明壁纸、纯粹 M3 表面。
-- **内置小组件**：个人资料卡片、可关闭公告栏、站点统计、交互式文章日历、分类与标签云、文章目录（Scroll-Spy 滚动高亮）、近期发布。
-- **全文检索与多语言**：基于 **Pagefind** 的静态分片全文搜索（`Ctrl + K` 或 `/` 呼出，开发模式自动降级至 JSON 索引），支持 简体中文 / 繁體中文 / English / 日本語 实时切换。
-- **跨页持久化音乐播放器**：借助 Astro View Transitions (`transition:persist`) 实现页面切换不中断播放；内置柔和 Web Audio 环境音合成器，同时支持自定义 MP3 链接。
-- **创作增强**：Shiki 双主题代码高亮与一键复制、KaTeX 数学公式、Mermaid 流程图、GitHub 风格 Callouts、**构建期 AES-256-GCM 静态加密文章**、**沉浸阅读模式**、**Material You 动态色彩分享海报（PNG 导出）**、多评论系统配置（Giscus / Twikoo / Waline / Artalk / Local）。
-- **完整独立页面**：首页 (`/`)、归档 (`/archive`)、动态/说说 (`/moments`)、光影相册与灯箱 (`/gallery`)、追番记录 (`/anime`)、开源项目 (`/projects`)、友人帐 (`/friends`)、赞助支持 (`/sponsor`)、关于我 (`/about`)、RSS (`/rss.xml`)、Sitemap 与 404 页面。
+### 2. 动态壁纸与智能取景
+- **4 种壁纸显示模式**：横幅壁纸、全屏壁纸、毛玻璃壁纸、纯粹 M3 表面。
+- **全量官方壁纸库与智能焦点**：默认自动同步《重返未来：1999》全量横竖屏官方壁纸库，内置画面人物/主体焦点自动识别与手动拖拽微调、遮罩浓度/模糊度调节、壁纸锁定、本地上传、个人资料栏背景自定义及外部随机图 API 管理器。
+
+### 3. Netease Music(雾 跨页音乐空间 (`/music`)
+- **跨页无缝播放**：基于 Astro View Transitions (`transition:persist`) 实现页面跳转音乐不中断，支持网易云等多平台歌单在线解析与 SWR 缓存。
+- **沉浸播放与精准歌词**：GPU 驱动波浪播放进度条、与播放条等粗的无级 M3 直线音量条、逐行平滑对齐歌词、防跳动桌面悬浮歌词、沉浸全屏视图与动态色彩音乐海报导出。
+- **系统媒体控件与多人「一起听」**：完整适配浏览器与 Windows 系统 Media Session 跨标签页控制；内置基于 Cloudflare KV 的云端多人实时「一起听」房间，支持成员列表展示与播放状态同步。
+
+### 4. WebGL 3D MMD 交互舞台（Babylon.js 9 + 私有 R2）
+- **实时 3D 角色渲染**：基于 `Babylon.js 9` + `babylon-mmd` + `fflate`，在桌面端与移动端自适应展示；模型文件托管于 Cloudflare 私有 R2 存储桶并通过同源 Worker 代理（`/api/model-asset/*`）防直链盗取，同时支持本地 `.zip` 模型包即时预览。
+- **自然交互与双语字幕**：支持呼吸、随机眨眼及鼠标视线追踪（头/颈/眼/上身 Look-At），点击或键盘聚焦回车即可切换模型表情与语音台词，提供 `仅中文 / 仅英文 / 中英双语` 三模式字幕并自动翻转避障。
+- **自由布局与低功耗**：支持按住底部透明区域自由拖拽定位、外观定制面板 60%–160% 缩放持久化、暂停/切后台自动停止渲染循环及 WebGL 上下文恢复。
+
+### 5. 全屏 RSS 订阅阅读器 (`/rss` & `/rss/read`)
+- 通过 Cloudflare Worker 边缘抓取、清洗并缓存 RSS / Atom 订阅源，提供与站内文章一致的全屏无干扰阅读体验、沉浸阅读模式与文章目录导航。
+
+### 6. 内容创作、独立页面与 PWA
+- **创作与阅读增强**：**Pagefind** 静态分片全文检索（`Ctrl + K` / `/`）、Shiki 双主题代码高亮与一键复制、KaTeX 数学公式、Mermaid 流程图、构建期 **AES-256-GCM 静态加密文章**、沉浸阅读模式、Material You 动态色彩分享海报（PNG 导出）与多评论系统支持（Giscus / Twikoo / Waline / Artalk / Local）。
+- **完整页面矩阵**：首页 (`/`)、归档 (`/archive`)、动态 (`/moments`)、图片展览室 (`/gallery`)、追番与观影 (`/anime`)、开源项目 (`/projects`)、社交友链 (`/friends`)、赞助支持 (`/sponsor`，支持爱发电实时赞助墙与 Webhook)、关于 (`/about`)、RSS 订阅 (`/rss` & `/rss.xml`)、Sitemap、PWA (`manifest.webmanifest` + `sw.js`) 与 404 页面。
+
+### 7. 私有在线管理工作台 (`/admin`) 与边缘安全
+- **一站式后台**：HttpOnly HMAC 会话鉴权，支持在线撰写/编辑/删除 Markdown 文章与动态（图片自动压缩 WebP 直传 GitHub）、可视化维护图片展览室、追番（集成 Bangumi 自动检索填充）、开源项目、社交友链、音乐歌单、RSS 订阅源与站点公告，以及浏览器端解包并一键部署 3D `.zip` 模型至私有 Cloudflare R2。
+- **人机验证与安全防护**：内置可选 **Cloudflare Turnstile** 全站首次访问验证门禁（`/verify`），本地未配置密钥时自动放行；所有代理、后台与模型端点均实施同源校验、SSRF 重定向防护与流式体积限制。
 
 ---
 
-## 本地开发
+## 本地开发与构建
+
+需要 **Node.js >= 22.23.4**（推荐 Node 24）与 **pnpm**：
 
 ```bash
 # 安装依赖
@@ -36,7 +53,10 @@ pnpm install
 # 启动本地开发服务器
 pnpm run dev
 
-# 生产构建（自动运行 Astro 静态构建 + Pagefind 全文索引生成）
+# TypeScript / Astro 静态检查
+pnpm run check
+
+# 生产构建（Astro 静态构建 + Pagefind 全文索引）
 pnpm run build
 
 # 本地预览构建产物
@@ -45,58 +65,53 @@ pnpm run preview
 
 ---
 
-## 个性化定制指南
+## 目录与配置说明
 
-所有配置集中在 `src/config/` 目录，按需修改即可：
+所有站点配置集中在 `src/config/`，动态数据集中在 `src/data/`，边缘接口集中在 `src/worker.ts`：
 
-| 配置文件 | 作用 |
+| 路径 | 说明 |
 | --- | --- |
-| `src/config/siteConfig.ts` | 站点标题、域名 (`url`)、默认主题色/语言、功能开关、Cloudflare Web Analytics Token |
-| `src/config/profileConfig.ts` | 个人头像、昵称、简介、社交链接、技能栈与个人时间线 |
-| `src/config/navBarConfig.ts` | 顶部导航栏菜单与二级下拉项 |
-| `src/config/layoutConfig.ts` | 站点公告横幅、Hero 壁纸与打字机副标题 |
-| `src/config/musicConfig.ts` | 播放列表（填入 `src` 即播放自定义音频 URL） |
+| `src/config/siteConfig.ts` | 站点标题、域名 (`url`)、默认主题色/语言、功能总开关、统计配置 |
+| `src/config/profileConfig.ts` | 个人资料、头像、简介、社交链接、技能栈与时间线 |
+| `src/config/navBarConfig.ts` | 顶部导航栏菜单与探索/关于下拉项 |
+| `src/config/layoutConfig.ts` | 站点公告、壁纸预设、随机图 API 源与打字机副标题 |
+| `src/config/musicConfig.ts` | 音乐空间与播放器默认配置（歌单数据在 `src/data/playlists.json`） |
+| `src/config/mascotConfig.ts` | 3D 模型舞台开关、缩放范围、镜头视角与默认字幕语言 |
+| `src/config/rssConfig.ts` | RSS 订阅中心配置（订阅源列表在 `src/data/rss.json`） |
+| `src/config/galleryConfig.ts` | 图片展览室配置与《重返未来：1999》兜底壁纸池 |
+| `src/config/animeConfig.ts` | 追番与观影记录配置（数据在 `src/data/anime.json`） |
+| `src/config/projectsConfig.ts` | 开源项目配置（数据在 `src/data/projects.json`） |
+| `src/config/friendsConfig.ts` | 社交友链配置（数据在 `src/data/friends.json`） |
+| `src/config/sponsorConfig.ts` | 赞助方式与 M3 语义徽章色调配置 |
 | `src/config/commentConfig.ts` | 评论系统切换（`giscus` / `twikoo` / `waline` / `artalk` / `local`） |
-| `src/config/friendsConfig.ts` | 友人帐列表与友链申请信息 |
-| `src/config/galleryConfig.ts` | 光影相册图片与 EXIF 信息 |
-| `src/config/animeConfig.ts` | 追番进度、评分与短评 |
-| `src/config/projectsConfig.ts` | 开源项目与作品展示 |
-| `src/config/sponsorConfig.ts` | 赞助方式、二维码与鸣谢列表 |
-| `src/config/footerConfig.ts` | 页脚版权、备案号与自定义 HTML |
+| `src/config/footerConfig.ts` | 页脚版权、运行时间与链接配置 |
+| `src/worker.ts` | Cloudflare Worker 入口（静态资源、管理后台、R2 模型代理、音乐/RSS/壁纸/赞助/Turnstile 接口） |
 
-写作内容存放位置：
+Markdown 内容目录：
 - **博客文章**：`src/content/posts/*.md`（或 `.mdx`）
-- **动态/说说**：`src/content/moments/*.md`
+- **生活动态**：`src/content/moments/*.md`
 
 ---
 
-## 挂载至 Cloudflare 部署指南
+## Cloudflare Workers 部署指南
 
-本项目已预置 `wrangler.jsonc`、`public/_headers`、`public/_redirects` 与 `.node-version`，提供以下三种挂载方式：
+本项目基于 **Cloudflare Workers + Static Assets** 运行（见根目录 `wrangler.jsonc`，启用了 `keep_vars: true` 以保留控制台运行时变量与机密）。
 
-### 方式一：Cloudflare Pages 关联 GitHub 自动部署（最推荐）
-1. 将本项目推送至你的 GitHub 仓库，并在 `src/config/siteConfig.ts` 中把 `url` 改为你的实际域名。
-2. 登录 [Cloudflare Dashboard](https://dash.cloudflare.com) → **Workers & Pages** → **Create** → **Pages** → **Connect to Git**。
-3. 选中你的仓库，配置构建参数：
-   - **Framework preset**: `Astro`
-   - **Build command**: `pnpm run build`
-   - **Build output directory**: `dist`
-4. 点击 **Save and Deploy**，部署完成后可在 **Custom domains** 绑定你托管在 Cloudflare 的自定义域名。
+### 1. 绑定资源
+在 Cloudflare Dashboard 或 `wrangler.jsonc` 中配置：
+- **KV 命名空间**：绑定名为 `SITE_KV`（用于动态点赞、音乐一起听房间、RSS/壁纸/赞助缓存）。
+- **私有 R2 存储桶**：绑定名为 `MODEL_R2`（关闭公开访问，用于存放 3D 模型与贴图）。
 
-### 方式二：Wrangler CLI 一键部署到 Cloudflare Workers Static Assets
-项目根目录的 `wrangler.jsonc` 已配置好 Workers Static Assets 与 404 路由：
+### 2. 运行时变量与机密（Workers Settings → Variables and Secrets）
+按需添加以下 Secret / Variable（切勿写入代码仓库）：
+- **管理后台**：`ADMIN_PASSWORD`、`GITHUB_TOKEN`（可选 `GITHUB_REPO`、`GITHUB_BRANCH`）
+- **爱发电实时赞助**：`AFDIAN_USER_ID`、`AFDIAN_TOKEN`（可选 `AFDIAN_WEBHOOK_SECRET`）
+- **Turnstile 全站门禁（可选）**：`TURNSTILE_ENABLED`、`TURNSTILE_SITE_KEY`、`TURNSTILE_SECRET_KEY`、`TURNSTILE_TTL_HOURS`
 
-```bash
-# 首次使用先登录 Cloudflare 账号
-npx wrangler login
-
-# 构建并直接发布到 Cloudflare 全球边缘网络
-pnpm run cf:deploy
-```
-
-### 方式三：GitHub Actions 自动化部署
-仓库已附带 `.github/workflows/deploy-cloudflare.yml`，只需在 GitHub 仓库的 **Settings → Secrets and variables → Actions** 中添加：
-- `CLOUDFLARE_API_TOKEN`
-- `CLOUDFLARE_ACCOUNT_ID`
-
-之后每次推送到 `main` 分支即会自动构建并部署至 Cloudflare。
+### 3. 自动构建或 CLI 发布
+- **Workers Builds（推荐）**：关联 GitHub 仓库后，构建命令填写 `pnpm run build`，每次推送至 `main` 分支自动构建并上线。
+- **Wrangler CLI**：
+  ```bash
+  npx wrangler login
+  pnpm run cf:deploy
+  ```
