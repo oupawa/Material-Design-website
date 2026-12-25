@@ -20,6 +20,7 @@ import { MmdMaterialRenderMethod } from 'babylon-mmd/esm/Loader/materialBuilderB
 import type { IArrayBufferFile } from 'babylon-mmd/esm/Loader/referenceFileResolver';
 import { SdefInjector } from 'babylon-mmd/esm/Loader/sdefInjector';
 import { unzipSync } from 'fflate';
+import { decodeZipRawNameCandidates, guessMmdMime, normalizeRelativePath } from './mmdZip';
 
 export type MascotFraming = 'upper' | 'full' | 'closeup';
 
@@ -36,69 +37,6 @@ export interface MascotEngineCallbacks {
 interface TrackedBone {
   bone: Bone;
   baseRot: Quaternion;
-}
-
-const MIME_BY_EXT: Record<string, string> = {
-  '.png': 'image/png',
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.webp': 'image/webp',
-  '.bmp': 'image/bmp',
-  '.tga': 'image/x-tga',
-  '.sph': 'image/png',
-  '.spa': 'image/png',
-  '.pmx': 'application/octet-stream',
-  '.pmd': 'application/octet-stream',
-};
-
-function guessMime(name: string): string {
-  const m = name.toLowerCase().match(/(\.[a-z0-9]+)$/);
-  return (m && MIME_BY_EXT[m[1]]) || 'application/octet-stream';
-}
-
-function decodeZipRawNameCandidates(rawName: string): string[] {
-  const cleanRaw = rawName.replace(/\\/g, '/').replace(/^\/+/, '');
-  let hasHighLatin1 = false;
-  let hasAbove255 = false;
-  for (let i = 0; i < cleanRaw.length; i++) {
-    const code = cleanRaw.charCodeAt(i);
-    if (code > 0xff) {
-      hasAbove255 = true;
-      break;
-    }
-    if (code >= 0x80) hasHighLatin1 = true;
-  }
-  // Already decoded as true Unicode (> 0xFF) or pure ASCII
-  if (hasAbove255 || !hasHighLatin1) return [cleanRaw];
-
-  const rawBytes = new Uint8Array(cleanRaw.length);
-  for (let i = 0; i < cleanRaw.length; i++) {
-    rawBytes[i] = cleanRaw.charCodeAt(i) & 0xff;
-  }
-
-  const out: string[] = [];
-  const pushUnique = (s: string) => {
-    const norm = s.replace(/\\/g, '/').replace(/^\/+/, '');
-    if (norm && !out.includes(norm)) out.push(norm);
-  };
-
-  try {
-    pushUnique(new TextDecoder('utf-8', { fatal: true }).decode(rawBytes));
-  } catch {
-    // Non-UTF8 Windows ZIP (GBK for CN models, Shift-JIS for JP models)
-    try {
-      pushUnique(new TextDecoder('gbk', { fatal: true }).decode(rawBytes));
-    } catch {}
-    try {
-      pushUnique(new TextDecoder('shift-jis', { fatal: true }).decode(rawBytes));
-    } catch {}
-  }
-  pushUnique(cleanRaw);
-  return out;
-}
-
-function normalizeRelativePath(rawPath: string): string {
-  return rawPath.replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\/+/, '');
 }
 
 function findBone(bones: Bone[], patterns: string[]): Bone | null {
@@ -529,7 +467,7 @@ export class MmdMascotEngine {
         const name = rel.slice(rel.lastIndexOf('/') + 1);
         referenceFiles.push({
           relativePath: rel,
-          mimeType: guessMime(name),
+          mimeType: guessMmdMime(name),
           data: buffer,
         });
       }

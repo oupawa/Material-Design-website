@@ -297,6 +297,7 @@ const serializedConfig = JSON.stringify({
 
       try {
         let modelUrl = (cfg.localDevModelUrl || '').trim();
+        let resolvedName = '3D 模型';
         if (!modelUrl) {
           try {
             const res = await fetch(cfg.statusEndpoint || '/api/model-asset/status', {
@@ -307,9 +308,11 @@ const serializedConfig = JSON.stringify({
                 ok?: boolean;
                 available?: boolean;
                 modelUrl?: string;
+                modelName?: string;
               };
               if (data.ok && data.available && data.modelUrl) {
                 modelUrl = data.modelUrl;
+                if (data.modelName) resolvedName = data.modelName;
               }
             }
           } catch {}
@@ -329,7 +332,7 @@ const serializedConfig = JSON.stringify({
         syncPanels('loading');
         const eng = await ensureEngine();
         eng.resume();
-        await eng.loadFromUrl(modelUrl, '3D 模型');
+        await eng.loadFromUrl(modelUrl, resolvedName);
       } catch (err) {
         if (silentIfMissing) return;
         const msg = err instanceof Error ? err.message : '模型加载失败';

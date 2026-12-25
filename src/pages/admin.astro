@@ -139,6 +139,10 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
           <Icon name="campaign" size={15} />
           <span>站点公告</span>
         </button>
+        <button type="button" role="tab" aria-selected="false" data-admin-tab="model" class="admin-tab-btn">
+          <Icon name="auto_awesome" size={15} />
+          <span>3D 模型</span>
+        </button>
         <button type="button" role="tab" aria-selected="false" data-admin-tab="manage" class="admin-tab-btn">
           <Icon name="inventory" size={15} />
           <span>文章/动态</span>
@@ -1297,6 +1301,177 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
           </form>
         </div>
       </div>
+
+      <!-- =================================================================
+           PANEL 11: Private 3D Model Manager (3D 模型 · Cloudflare R2)
+           ================================================================= -->
+      <div id="panel-model" data-admin-panel="model" class="hidden space-y-5">
+        <!-- Cloud R2 Status Card -->
+        <div class="md3-card-elevated p-5 sm:p-7">
+          <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-2.5">
+              <span class="m3e-icon-badge tone-primary h-9 w-9">
+                <Icon name="cloud" size={18} />
+              </span>
+              <div class="flex items-center gap-2">
+                <h2 class="text-sm font-extrabold text-on-surface">云端 3D 模型存储</h2>
+                <span
+                  id="model-status-pill"
+                  class="rounded-full bg-surface-container-highest px-2.5 py-0.5 text-[11px] font-bold text-on-surface-variant"
+                >
+                  读取中...
+                </span>
+              </div>
+            </div>
+            <button id="model-refresh-btn" type="button" class="md3-btn md3-btn-tonal h-9 px-3.5 text-xs">
+              <Icon name="restart_alt" size={15} />
+              <span>刷新状态</span>
+            </button>
+          </div>
+
+          <!-- Shown when MODEL_R2 binding is missing -->
+          <div
+            id="model-r2-unbound-alert"
+            class="hidden rounded-2xl border border-error/35 bg-error-container/55 p-4 text-xs leading-relaxed text-on-error-container"
+          >
+            <div class="mb-1 flex items-center gap-1.5 font-extrabold">
+              <Icon name="warning" size={16} />
+              <span>尚未绑定 Cloudflare R2 存储桶</span>
+            </div>
+            <p>
+              请先在 Cloudflare 控制台创建一个私有 R2 存储桶（不开启公开访问），然后进入
+              <span class="font-mono font-bold">material-design-website → 设置 → 绑定</span>
+              添加 R2 绑定，变量名称严格填写
+              <code class="rounded bg-surface-container-lowest/70 px-1.5 py-0.5 font-mono font-bold">MODEL_R2</code>，
+              部署完成后即可在此一键上传模型压缩包。
+            </p>
+          </div>
+
+          <!-- Shown when R2 is bound and empty -->
+          <div
+            id="model-empty-box"
+            class="hidden rounded-[20px] bg-surface-container px-4 py-5 text-center text-xs text-on-surface-variant"
+          >
+            私有 R2 存储桶已连接，当前尚未上传模型。在下方拖入或选择 <code class="font-mono text-primary">.zip</code> 压缩包即可自动解包上传。
+          </div>
+
+          <!-- Shown when a cloud model is live -->
+          <div id="model-active-box" class="hidden space-y-3 rounded-[22px] bg-surface-container p-4">
+            <div class="flex flex-wrap items-start justify-between gap-3">
+              <div class="min-w-0 space-y-1">
+                <div class="flex items-center gap-2">
+                  <span id="model-active-name" class="truncate text-sm font-extrabold text-on-surface">3D 模型</span>
+                  <span id="model-active-size" class="m3e-tabular rounded-full bg-secondary-container px-2.5 py-0.5 font-mono text-[11px] font-bold text-on-secondary-container"></span>
+                </div>
+                <p id="model-active-entry" class="truncate font-mono text-[11px] text-on-surface-variant"></p>
+                <p id="model-active-updated" class="text-[11px] text-on-surface-variant"></p>
+              </div>
+              <div class="flex shrink-0 items-center gap-2">
+                <a href="/" class="md3-btn md3-btn-tonal h-9 px-3.5 text-xs">
+                  <Icon name="open_in_new" size={14} />
+                  <span>前往首页</span>
+                </a>
+                <button id="model-delete-btn" type="button" class="md3-btn md3-btn-outlined h-9 px-3.5 text-xs text-error">
+                  <Icon name="delete" size={15} />
+                  <span>清空云端</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- One-Click ZIP Upload Card -->
+        <div class="md3-card-elevated space-y-4 p-5 sm:p-7">
+          <div class="flex items-center gap-2.5">
+            <span class="m3e-icon-badge tone-tertiary h-9 w-9">
+              <Icon name="upload" size={18} />
+            </span>
+            <h2 class="text-sm font-extrabold text-on-surface">一键上传 .zip 模型包</h2>
+          </div>
+
+          <!-- Dropzone -->
+          <label
+            id="model-zip-dropzone"
+            for="model-zip-input"
+            class="flex cursor-pointer flex-col items-center justify-center gap-2.5 rounded-[22px] border border-dashed border-outline-variant/85 bg-surface-container/75 px-5 py-8 text-center transition-colors hover:border-primary hover:bg-surface-container-high/70"
+          >
+            <span class="m3e-icon-badge tone-primary h-12 w-12">
+              <Icon name="upload" size={22} />
+            </span>
+            <p class="text-xs font-extrabold text-on-surface">
+              点击选择或将 MMD 模型 <code class="font-mono text-primary">.zip</code> 压缩包拖到此处
+            </p>
+            <p class="text-[11px] text-on-surface-variant">
+              浏览器自动解压并提取 .pmx / .pmd 与贴图，逐个直传至私有 R2（替换旧版本时自动清理残留）
+            </p>
+            <input
+              id="model-zip-input"
+              type="file"
+              accept=".zip,application/zip"
+              class="hidden"
+            />
+          </label>
+
+          <!-- Parsed ZIP Preview & Upload Controls -->
+          <div id="model-parsed-box" class="hidden space-y-4 rounded-[22px] bg-surface-container p-4 sm:p-5">
+            <div class="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label for="model-display-name" class="mb-1 block text-xs font-bold text-on-surface-variant">
+                  模型显示名称
+                </label>
+                <input
+                  id="model-display-name"
+                  type="text"
+                  maxlength="80"
+                  placeholder="例如：Marsha Rosenhart"
+                  class="admin-input w-full"
+                />
+              </div>
+              <div id="model-entry-select-wrap" class="hidden">
+                <label for="model-entry-select" class="mb-1 block text-xs font-bold text-on-surface-variant">
+                  入口模型文件（检测到多个 .pmx）
+                </label>
+                <select id="model-entry-select" class="admin-input w-full font-mono text-xs"></select>
+              </div>
+            </div>
+
+            <div class="space-y-2">
+              <div class="flex items-center justify-between text-xs">
+                <span class="font-bold text-on-surface">待上传文件清单</span>
+                <span id="model-parsed-summary" class="m3e-tabular font-mono text-[11px] font-bold text-primary"></span>
+              </div>
+              <div
+                id="model-parsed-files"
+                class="max-h-40 space-y-1 overflow-y-auto rounded-2xl bg-surface-container-low p-3 font-mono text-[11px] text-on-surface-variant"
+              ></div>
+            </div>
+
+            <!-- Live M3 Linear Upload Progress -->
+            <div id="model-upload-progress-wrap" class="hidden space-y-1.5">
+              <div class="flex items-center justify-between gap-2 text-xs">
+                <span id="model-upload-status" class="truncate font-semibold text-on-surface">准备上传...</span>
+                <span id="model-upload-pct" class="m3e-tabular shrink-0 font-mono font-bold text-primary">0%</span>
+              </div>
+              <div class="h-2 w-full overflow-hidden rounded-full bg-surface-container-highest">
+                <div
+                  id="model-upload-bar"
+                  class="h-full w-0 rounded-full bg-primary transition-[width] duration-200 ease-out"
+                ></div>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-end gap-2.5 pt-1">
+              <button id="model-clear-selection-btn" type="button" class="md3-btn md3-btn-tonal h-10 px-4 text-xs">
+                <span>重新选择</span>
+              </button>
+              <button id="model-upload-btn" type="button" class="md3-btn md3-btn-filled md3-ripple h-10 px-5 text-xs">
+                <Icon name="cloud" size={16} />
+                <span id="model-upload-btn-text">上传并部署到云端 R2</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
     </section>
   </div>
 </BaseLayout>
@@ -1578,7 +1753,7 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
     };
     bannerClose?.addEventListener('click', hideBanner);
 
-    type AdminTabName = 'moment' | 'post' | 'gallery' | 'anime' | 'projects' | 'friends' | 'playlists' | 'rss' | 'announcement' | 'manage';
+    type AdminTabName = 'moment' | 'post' | 'gallery' | 'anime' | 'projects' | 'friends' | 'playlists' | 'rss' | 'announcement' | 'model' | 'manage';
     type CollectionName = 'gallery' | 'anime' | 'projects' | 'friends' | 'playlists' | 'rss';
 
     const switchMainTab = (tabName: AdminTabName) => {
@@ -1594,6 +1769,8 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
         loadManageList(activeManageType);
       } else if (tabName === 'announcement') {
         void loadAnnouncement();
+      } else if (tabName === 'model') {
+        void loadModelStatus();
       } else if (
         tabName === 'gallery' ||
         tabName === 'anime' ||
@@ -3550,6 +3727,328 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
           else if (col === 'playlists') resetPlaylistForm();
           else if (col === 'rss') resetRssForm();
         }
+      }
+    });
+
+    /* ---------- Private 3D Model Manager (Cloudflare R2 One-Click ZIP Upload) ---------- */
+    const modelStatusPill = document.getElementById('model-status-pill');
+    const modelRefreshBtn = document.getElementById('model-refresh-btn') as HTMLButtonElement | null;
+    const modelUnboundAlert = document.getElementById('model-r2-unbound-alert');
+    const modelEmptyBox = document.getElementById('model-empty-box');
+    const modelActiveBox = document.getElementById('model-active-box');
+    const modelActiveName = document.getElementById('model-active-name');
+    const modelActiveSize = document.getElementById('model-active-size');
+    const modelActiveEntry = document.getElementById('model-active-entry');
+    const modelActiveUpdated = document.getElementById('model-active-updated');
+    const modelDeleteBtn = document.getElementById('model-delete-btn') as HTMLButtonElement | null;
+    const modelZipDropzone = document.getElementById('model-zip-dropzone');
+    const modelZipInput = document.getElementById('model-zip-input') as HTMLInputElement | null;
+    const modelParsedBox = document.getElementById('model-parsed-box');
+    const modelDisplayNameInput = document.getElementById('model-display-name') as HTMLInputElement | null;
+    const modelEntrySelectWrap = document.getElementById('model-entry-select-wrap');
+    const modelEntrySelect = document.getElementById('model-entry-select') as HTMLSelectElement | null;
+    const modelParsedSummary = document.getElementById('model-parsed-summary');
+    const modelParsedFiles = document.getElementById('model-parsed-files');
+    const modelUploadProgressWrap = document.getElementById('model-upload-progress-wrap');
+    const modelUploadStatus = document.getElementById('model-upload-status');
+    const modelUploadPct = document.getElementById('model-upload-pct');
+    const modelUploadBar = document.getElementById('model-upload-bar') as HTMLElement | null;
+    const modelClearSelectionBtn = document.getElementById('model-clear-selection-btn') as HTMLButtonElement | null;
+    const modelUploadBtn = document.getElementById('model-upload-btn') as HTMLButtonElement | null;
+    const modelUploadBtnText = document.getElementById('model-upload-btn-text');
+
+    interface AdminModelManifest {
+      modelName: string;
+      entryKey: string;
+      files: Array<{ key: string; size: number }>;
+      totalBytes: number;
+      updatedAt: string;
+    }
+
+    let modelR2Bound = false;
+    let modelUploading = false;
+    let parsedZipArchive: import('../utils/mmdZip').ParsedMmdZipArchive | null = null;
+    let preparedUploadBundle: {
+      entryRelPath: string;
+      suggestedName: string;
+      files: import('../utils/mmdZip').PreparedMmdUploadFile[];
+      totalBytes: number;
+    } | null = null;
+
+    const formatBytesHuman = (bytes: number): string => {
+      if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+      if (bytes < 1024) return `${bytes} B`;
+      if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+      return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+    };
+
+    const setModelProgress = (pct: number, text: string) => {
+      const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+      if (modelUploadProgressWrap) modelUploadProgressWrap.classList.remove('hidden');
+      if (modelUploadStatus) modelUploadStatus.textContent = text;
+      if (modelUploadPct) modelUploadPct.textContent = `${clamped}%`;
+      if (modelUploadBar) modelUploadBar.style.width = `${clamped}%`;
+    };
+
+    const loadModelStatus = async () => {
+      if (modelStatusPill) modelStatusPill.textContent = '读取中...';
+      try {
+        const res = await fetch('/api/admin/model');
+        if (res.status === 401) {
+          enterLogin();
+          return;
+        }
+        const data = (await res.json()) as {
+          ok?: boolean;
+          r2Bound?: boolean;
+          available?: boolean;
+          manifest?: AdminModelManifest | null;
+          fallbackEntry?: string;
+          error?: string;
+        };
+        if (!res.ok || !data.ok) {
+          throw new Error(data.error || `状态读取失败 (${res.status})`);
+        }
+        modelR2Bound = Boolean(data.r2Bound);
+        modelUnboundAlert?.classList.toggle('hidden', modelR2Bound);
+
+        if (!modelR2Bound) {
+          if (modelStatusPill) modelStatusPill.textContent = '未绑定 R2';
+          modelEmptyBox?.classList.add('hidden');
+          modelActiveBox?.classList.add('hidden');
+          return;
+        }
+
+        if (data.available) {
+          const mf = data.manifest;
+          if (modelStatusPill) modelStatusPill.textContent = '已上线';
+          modelEmptyBox?.classList.add('hidden');
+          modelActiveBox?.classList.remove('hidden');
+          if (modelActiveName) modelActiveName.textContent = mf?.modelName || '3D 模型';
+          if (modelActiveSize) {
+            modelActiveSize.textContent = mf
+              ? `${mf.files.length} 个文件 · ${formatBytesHuman(mf.totalBytes)}`
+              : '已就绪';
+          }
+          if (modelActiveEntry) modelActiveEntry.textContent = `入口：${mf?.entryKey || data.fallbackEntry || ''}`;
+          if (modelActiveUpdated) {
+            modelActiveUpdated.textContent = mf?.updatedAt
+              ? `更新时间：${new Date(mf.updatedAt).toLocaleString('zh-CN', { hour12: false })}`
+              : '通过 R2 默认路径加载';
+          }
+        } else {
+          if (modelStatusPill) modelStatusPill.textContent = '未上传';
+          modelActiveBox?.classList.add('hidden');
+          modelEmptyBox?.classList.remove('hidden');
+        }
+      } catch (err) {
+        if (modelStatusPill) modelStatusPill.textContent = '读取失败';
+        showBanner('error', `<strong>读取 3D 模型状态失败：</strong>${escapeHtml(err instanceof Error ? err.message : '未知错误')}`);
+      }
+    };
+
+    const renderPreparedBundle = async (selectedModelPath: string) => {
+      if (!parsedZipArchive) return;
+      const { buildUploadBundleForModel } = await import('../utils/mmdZip');
+      preparedUploadBundle = buildUploadBundleForModel(parsedZipArchive, selectedModelPath);
+      if (modelDisplayNameInput) modelDisplayNameInput.value = preparedUploadBundle.suggestedName;
+      if (modelParsedSummary) {
+        modelParsedSummary.textContent = `共 ${preparedUploadBundle.files.length} 个文件 · ${formatBytesHuman(preparedUploadBundle.totalBytes)}`;
+      }
+      if (modelParsedFiles) {
+        modelParsedFiles.innerHTML = preparedUploadBundle.files
+          .map(
+            (f) =>
+              `<div class="flex items-center justify-between gap-2"><span class="truncate">${escapeHtml(f.relPath)}</span><span class="shrink-0 text-on-surface-variant/80">${formatBytesHuman(f.bytes.byteLength)}</span></div>`
+          )
+          .join('');
+      }
+      modelParsedBox?.classList.remove('hidden');
+      modelUploadProgressWrap?.classList.add('hidden');
+    };
+
+    const resetModelSelection = () => {
+      parsedZipArchive = null;
+      preparedUploadBundle = null;
+      if (modelZipInput) modelZipInput.value = '';
+      modelParsedBox?.classList.add('hidden');
+      modelUploadProgressWrap?.classList.add('hidden');
+    };
+
+    const handleSelectedModelZip = async (file: File) => {
+      if (modelUploading) return;
+      if (!file.name.toLowerCase().endsWith('.zip')) {
+        showBanner('error', '<strong>格式错误：</strong>请选择包含 .pmx / .pmd 与贴图的 .zip 压缩包');
+        return;
+      }
+      hideBanner();
+      try {
+        const { parseMmdZipFile } = await import('../utils/mmdZip');
+        const archive = await parseMmdZipFile(file);
+        parsedZipArchive = archive;
+        if (modelEntrySelect && modelEntrySelectWrap) {
+          modelEntrySelect.innerHTML = archive.modelEntries
+            .map((m) => `<option value="${escapeHtml(m.path)}">${escapeHtml(m.path)}</option>`)
+            .join('');
+          modelEntrySelectWrap.classList.toggle('hidden', archive.modelEntries.length <= 1);
+        }
+        await renderPreparedBundle(archive.modelEntries[0].path);
+      } catch (err) {
+        resetModelSelection();
+        showBanner('error', `<strong>解析压缩包失败：</strong>${escapeHtml(err instanceof Error ? err.message : '未知错误')}`);
+      }
+    };
+
+    modelZipInput?.addEventListener('change', () => {
+      const f = modelZipInput.files?.[0];
+      if (f) void handleSelectedModelZip(f);
+    });
+
+    modelEntrySelect?.addEventListener('change', () => {
+      if (modelEntrySelect.value) void renderPreparedBundle(modelEntrySelect.value);
+    });
+
+    modelClearSelectionBtn?.addEventListener('click', () => {
+      if (!modelUploading) resetModelSelection();
+    });
+
+    modelZipDropzone?.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      modelZipDropzone.classList.add('border-primary', 'bg-primary-container/20');
+    });
+    modelZipDropzone?.addEventListener('dragleave', () => {
+      modelZipDropzone.classList.remove('border-primary', 'bg-primary-container/20');
+    });
+    modelZipDropzone?.addEventListener('drop', (e) => {
+      e.preventDefault();
+      modelZipDropzone.classList.remove('border-primary', 'bg-primary-container/20');
+      const f = e.dataTransfer?.files?.[0];
+      if (f) void handleSelectedModelZip(f);
+    });
+
+    modelRefreshBtn?.addEventListener('click', () => void loadModelStatus());
+
+    modelUploadBtn?.addEventListener('click', async () => {
+      if (modelUploading || !preparedUploadBundle) return;
+      if (!modelR2Bound) {
+        showBanner(
+          'error',
+          '<strong>尚未绑定 R2 存储桶：</strong>请先在 Cloudflare 控制台将私有 R2 存储桶绑定为 <code>MODEL_R2</code> 后再上传。'
+        );
+        return;
+      }
+
+      modelUploading = true;
+      if (modelUploadBtn) modelUploadBtn.disabled = true;
+      if (modelClearSelectionBtn) modelClearSelectionBtn.disabled = true;
+      if (modelUploadBtnText) modelUploadBtnText.textContent = '上传中...';
+      hideBanner();
+
+      const bundle = preparedUploadBundle;
+      const versionPrefix = `mmd/v-${Date.now().toString(36)}`;
+      const uploadedFiles: Array<{ key: string; size: number }> = [];
+      let uploadedBytes = 0;
+      const totalBytes = Math.max(1, bundle.totalBytes);
+
+      const uploadOneFile = async (key: string, bytes: Uint8Array, mimeType: string) => {
+        const blob = new Blob([bytes as BlobPart], { type: mimeType });
+        for (let attempt = 0; attempt < 2; attempt++) {
+          const res = await fetch(`/api/admin/model/file?key=${encodeURIComponent(key)}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': mimeType },
+            body: blob,
+          });
+          if (res.status === 401) {
+            enterLogin();
+            throw new Error('登录已过期，请重新登录');
+          }
+          if (res.ok) return;
+          const errData = (await res.json().catch(() => ({}))) as { error?: string };
+          if (attempt === 1 || (res.status >= 400 && res.status < 500)) {
+            throw new Error(errData.error || `上传 ${key} 失败 (${res.status})`);
+          }
+        }
+      };
+
+      try {
+        for (let i = 0; i < bundle.files.length; i++) {
+          const f = bundle.files[i];
+          const r2Key = `${versionPrefix}/${f.relPath}`;
+          setModelProgress(
+            (uploadedBytes / totalBytes) * 92,
+            `正在上传 (${i + 1}/${bundle.files.length})：${f.relPath}`
+          );
+          await uploadOneFile(r2Key, f.bytes, f.mimeType);
+          uploadedFiles.push({ key: r2Key, size: f.bytes.byteLength });
+          uploadedBytes += f.bytes.byteLength;
+          setModelProgress(
+            (uploadedBytes / totalBytes) * 94,
+            `已上传 (${i + 1}/${bundle.files.length})：${f.relPath}`
+          );
+        }
+
+        setModelProgress(96, '正在写入清单并清理旧版本文件...');
+        const entryKey = `${versionPrefix}/${bundle.entryRelPath}`;
+        const modelName = (modelDisplayNameInput?.value || '').trim() || bundle.suggestedName;
+        const manifestRes = await fetch('/api/admin/model/manifest', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ modelName, entryKey, files: uploadedFiles }),
+        });
+        const manifestData = (await manifestRes.json().catch(() => ({}))) as {
+          ok?: boolean;
+          cleanedCount?: number;
+          error?: string;
+        };
+        if (!manifestRes.ok || !manifestData.ok) {
+          throw new Error(manifestData.error || `激活模型失败 (${manifestRes.status})`);
+        }
+
+        setModelProgress(100, '上传完成，已上线！');
+        const cleanedHint =
+          manifestData.cleanedCount && manifestData.cleanedCount > 0
+            ? `，已自动清理 ${manifestData.cleanedCount} 个旧版本文件`
+            : '';
+        showBanner(
+          'success',
+          `<strong>3D 模型「${escapeHtml(modelName)}」已上传至私有 R2！</strong>共 ${uploadedFiles.length} 个文件（${formatBytesHuman(bundle.totalBytes)}）${cleanedHint}。现在即可在首页「外观定制 → 布局 → 3D 模型展示」中开启展示。`
+        );
+        resetModelSelection();
+        await loadModelStatus();
+      } catch (err) {
+        showBanner(
+          'error',
+          `<strong>上传失败：</strong>${escapeHtml(err instanceof Error ? err.message : '未知错误')}`
+        );
+      } finally {
+        modelUploading = false;
+        if (modelUploadBtn) modelUploadBtn.disabled = false;
+        if (modelClearSelectionBtn) modelClearSelectionBtn.disabled = false;
+        if (modelUploadBtnText) modelUploadBtnText.textContent = '上传并部署到云端 R2';
+      }
+    });
+
+    modelDeleteBtn?.addEventListener('click', async () => {
+      if (modelUploading) return;
+      if (!window.confirm('确定要清空云端私有 R2 中已上传的 3D 模型与贴图文件吗？')) return;
+      if (modelDeleteBtn) modelDeleteBtn.disabled = true;
+      hideBanner();
+      try {
+        const res = await fetch('/api/admin/model', { method: 'DELETE' });
+        if (res.status === 401) {
+          enterLogin();
+          return;
+        }
+        const data = (await res.json()) as { ok?: boolean; deletedCount?: number; error?: string };
+        if (!res.ok || !data.ok) {
+          throw new Error(data.error || `清空失败 (${res.status})`);
+        }
+        showBanner('success', `<strong>已清空云端 3D 模型</strong>（共移除 ${data.deletedCount ?? 0} 个对象）。`);
+        await loadModelStatus();
+      } catch (err) {
+        showBanner('error', `<strong>清空失败：</strong>${escapeHtml(err instanceof Error ? err.message : '未知错误')}`);
+      } finally {
+        if (modelDeleteBtn) modelDeleteBtn.disabled = false;
       }
     });
 
