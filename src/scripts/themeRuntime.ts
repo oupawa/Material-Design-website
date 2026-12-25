@@ -52,6 +52,7 @@ export interface UserPrefs {
   sidebar: SidebarLayoutMode;
   font: FontPreset;
   lang: LanguageCode;
+  mascotDock: boolean; // desktop bottom-left 3D mascot dock visibility
 }
 
 // Bumped to v3 so users immediately receive the high-legibility SPEC_2025 palette
@@ -86,6 +87,7 @@ export function getDefaultPrefs(): UserPrefs {
     sidebar: siteConfig.layout.defaultSidebarLayout,
     font: siteConfig.layout.defaultFont,
     lang: siteConfig.lang,
+    mascotDock: true,
   };
 }
 

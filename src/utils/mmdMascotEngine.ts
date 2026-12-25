@@ -1,0 +1,718 @@
+import { Engine } from '@babylonjs/core/Engines/engine';
+import { Scene } from '@babylonjs/core/scene';
+import { ArcRotateCamera } from '@babylonjs/core/Cameras/arcRotateCamera';
+import { HemisphericLight } from '@babylonjs/core/Lights/hemisphericLight';
+import { DirectionalLight } from '@babylonjs/core/Lights/directionalLight';
+import { Color3, Color4 } from '@babylonjs/core/Maths/math.color';
+import { Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector';
+import { LoadAssetContainerAsync } from '@babylonjs/core/Loading/sceneLoader';
+import type { AssetContainer } from '@babylonjs/core/assetContainer';
+import type { Bone } from '@babylonjs/core/Bones/bone';
+import type { MorphTarget } from '@babylonjs/core/Morph/morphTarget';
+import '@babylonjs/core/Materials/standardMaterial';
+import '@babylonjs/core/Materials/Textures/texture';
+import '@babylonjs/core/Meshes/mesh';
+import '@babylonjs/core/Bones/skeleton';
+import { RegisterPmxLoader } from 'babylon-mmd/esm/Loader/pmxLoader';
+import 'babylon-mmd/esm/Loader/pmdLoader';
+import { MmdStandardMaterialBuilder } from 'babylon-mmd/esm/Loader/mmdStandardMaterialBuilder';
+import { MmdMaterialRenderMethod } from 'babylon-mmd/esm/Loader/materialBuilderBase';
+import type { IArrayBufferFile } from 'babylon-mmd/esm/Loader/referenceFileResolver';
+import { SdefInjector } from 'babylon-mmd/esm/Loader/sdefInjector';
+import { unzipSync } from 'fflate';
+
+export type MascotFraming = 'upper' | 'full' | 'closeup';
+
+export interface MascotExpressionInfo {
+  id: string;
+  label: string;
+}
+
+export interface MascotEngineCallbacks {
+  onProgress?: (pct: number) => void;
+  onModelReady?: (info: { name: string; expressions: MascotExpressionInfo[] }) => void;
+}
+
+interface TrackedBone {
+  bone: Bone;
+  baseRot: Quaternion;
+}
+
+const MIME_BY_EXT: Record<string, string> = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.bmp': 'image/bmp',
+  '.tga': 'image/x-tga',
+  '.sph': 'image/png',
+  '.spa': 'image/png',
+  '.pmx': 'application/octet-stream',
+  '.pmd': 'application/octet-stream',
+};
+
+function guessMime(name: string): string {
+  const m = name.toLowerCase().match(/(\.[a-z0-9]+)$/);
+  return (m && MIME_BY_EXT[m[1]]) || 'application/octet-stream';
+}
+
+function decodeZipRawNameCandidates(rawName: string): string[] {
+  const cleanRaw = rawName.replace(/\\/g, '/').replace(/^\/+/, '');
+  let hasHighLatin1 = false;
+  let hasAbove255 = false;
+  for (let i = 0; i < cleanRaw.length; i++) {
+    const code = cleanRaw.charCodeAt(i);
+    if (code > 0xff) {
+      hasAbove255 = true;
+      break;
+    }
+    if (code >= 0x80) hasHighLatin1 = true;
+  }
+  // Already decoded as true Unicode (> 0xFF) or pure ASCII
+  if (hasAbove255 || !hasHighLatin1) return [cleanRaw];
+
+  const rawBytes = new Uint8Array(cleanRaw.length);
+  for (let i = 0; i < cleanRaw.length; i++) {
+    rawBytes[i] = cleanRaw.charCodeAt(i) & 0xff;
+  }
+
+  const out: string[] = [];
+  const pushUnique = (s: string) => {
+    const norm = s.replace(/\\/g, '/').replace(/^\/+/, '');
+    if (norm && !out.includes(norm)) out.push(norm);
+  };
+
+  try {
+    pushUnique(new TextDecoder('utf-8', { fatal: true }).decode(rawBytes));
+  } catch {
+    // Non-UTF8 Windows ZIP (GBK for CN models, Shift-JIS for JP models)
+    try {
+      pushUnique(new TextDecoder('gbk', { fatal: true }).decode(rawBytes));
+    } catch {}
+    try {
+      pushUnique(new TextDecoder('shift-jis', { fatal: true }).decode(rawBytes));
+    } catch {}
+  }
+  pushUnique(cleanRaw);
+  return out;
+}
+
+function normalizeRelativePath(rawPath: string): string {
+  return rawPath.replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\/+/, '');
+}
+
+function findBone(bones: Bone[], patterns: string[]): Bone | null {
+  for (const p of patterns) {
+    const exact = bones.find((b) => b.name === p);
+    if (exact) return exact;
+  }
+  for (const p of patterns) {
+    const lower = p.toLowerCase();
+    const hit = bones.find((b) => b.name.toLowerCase().includes(lower));
+    if (hit) return hit;
+  }
+  return null;
+}
+
+const BLINK_PATTERNS = ['まばたき', '瞬き', '眨眼', 'blink', '両目閉じ', 'ウィンク両'];
+const SMILE_PATTERNS = ['笑い', 'にっこり', '微笑', '笑顔', '笑', '开心', 'happy', 'smile'];
+const EXPRESSION_PRESET_CANDIDATES: Array<{ patterns: string[]; label: string }> = [
+  { patterns: ['笑い', 'にっこり', '微笑', '笑顔', '开心', 'smile', 'happy'], label: '微笑' },
+  { patterns: ['ウィンク', 'ウィンク右', 'ウィンク2', 'wink', '眨单眼'], label: '眨眼' },
+  { patterns: ['驚き', 'びっくり', '惊讶', 'surprise'], label: '惊讶' },
+  { patterns: ['困る', '悲しい', '委屈', '难过', 'sad'], label: '困倦' },
+  { patterns: ['怒り', '真面目', '生气', 'angry'], label: '认真' },
+  { patterns: ['照れ', '頬染め', '脸红', 'blush'], label: '害羞' },
+  { patterns: ['星目', 'はぁと', '星星眼', 'star', 'heart'], label: '闪亮' },
+];
+
+export class MmdMascotEngine {
+  private readonly canvas: HTMLCanvasElement;
+  private readonly engine: Engine;
+  private readonly scene: Scene;
+  private readonly camera: ArcRotateCamera;
+  private readonly hemiLight: HemisphericLight;
+  private readonly keyLight: DirectionalLight;
+  private readonly rimLight: DirectionalLight;
+  private readonly callbacks: MascotEngineCallbacks;
+
+  private container: AssetContainer | null = null;
+  private modelBounds = { minY: 0, maxY: 18, height: 18, centerX: 0, centerZ: 0, headY: 15.2 };
+  private framing: MascotFraming = 'upper';
+  private paused = false;
+  private disposed = false;
+  private reducedMotion = false;
+
+  // Procedural living-character rigs
+  private trackedBones: Record<string, TrackedBone | null> = {
+    upperBody: null,
+    upperBody2: null,
+    neck: null,
+    head: null,
+    leftShoulder: null,
+    rightShoulder: null,
+    leftArm: null,
+    rightArm: null,
+    leftElbow: null,
+    rightElbow: null,
+    leftEye: null,
+    rightEye: null,
+  };
+  private blinkMorphs: MorphTarget[] = [];
+  private smileMorphs: MorphTarget[] = [];
+  private expressionMap = new Map<string, MorphTarget[]>();
+  private expressionList: MascotExpressionInfo[] = [];
+  private activeExpressionId: string | null = null;
+
+  // Smooth interaction states
+  private elapsedSec = 0;
+  private nextBlinkAt = 2.6;
+  private blinkTimer = -1;
+  private pointerTargetX = 0;
+  private pointerTargetY = 0;
+  private pointerSmoothX = 0;
+  private pointerSmoothY = 0;
+  private tapBoost = 0;
+  private cameraAlphaBase = Math.PI / 2;
+  private cameraBetaBase = Math.PI / 2 - 0.04;
+
+  private readonly onPointerMoveBound: (e: PointerEvent) => void;
+  private readonly onWindowBlurBound: () => void;
+
+  constructor(canvas: HTMLCanvasElement, callbacks: MascotEngineCallbacks = {}) {
+    this.canvas = canvas;
+    this.callbacks = callbacks;
+    this.reducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    RegisterPmxLoader();
+
+    this.engine = new Engine(canvas, true, {
+      alpha: true,
+      antialias: true,
+      premultipliedAlpha: true,
+      preserveDrawingBuffer: false,
+      powerPreference: 'default',
+      stencil: true,
+    });
+    this.engine.setHardwareScalingLevel(1 / Math.min(window.devicePixelRatio || 1, 2));
+    SdefInjector.OverrideEngineCreateEffect(this.engine);
+
+    this.scene = new Scene(this.engine);
+    this.scene.clearColor = new Color4(0, 0, 0, 0);
+    this.scene.ambientColor = new Color3(0.42, 0.42, 0.45);
+    this.scene.skipPointerMovePicking = true;
+
+    // Front-facing ArcRotateCamera (MMD faces -Z in Babylon right/left-handed space -> alpha = -PI/2 faces front)
+    this.cameraAlphaBase = -Math.PI / 2 + 0.08;
+    this.cameraBetaBase = Math.PI / 2 - 0.03;
+    this.camera = new ArcRotateCamera(
+      'mascot-camera',
+      this.cameraAlphaBase,
+      this.cameraBetaBase,
+      16,
+      new Vector3(0, 12.8, 0),
+      this.scene
+    );
+    this.camera.fov = 0.52;
+    this.camera.minZ = 0.05;
+    this.camera.maxZ = 300;
+    this.camera.lowerBetaLimit = Math.PI * 0.28;
+    this.camera.upperBetaLimit = Math.PI * 0.64;
+    this.camera.lowerRadiusLimit = 2.0;
+    this.camera.upperRadiusLimit = 45;
+    this.camera.wheelPrecision = 24;
+    this.camera.panningSensibility = 0; // Lock panning so model stays cleanly centered in the dock
+    this.camera.inertia = 0.82;
+    this.camera.attachControl(canvas, true);
+
+    // Soft Anime Three-Point Lighting tailored for pure base-texture MMD models
+    this.hemiLight = new HemisphericLight('mascot-hemi', new Vector3(0, 1, 0.45), this.scene);
+    this.hemiLight.intensity = 1.12;
+    this.hemiLight.diffuse = new Color3(1, 0.99, 0.98);
+    this.hemiLight.groundColor = new Color3(0.76, 0.78, 0.85);
+    this.hemiLight.specular = Color3.Black();
+
+    this.keyLight = new DirectionalLight('mascot-key', new Vector3(-0.32, -0.38, 0.86), this.scene);
+    this.keyLight.intensity = 0.48;
+    this.keyLight.diffuse = new Color3(1, 0.98, 0.95);
+    this.keyLight.specular = new Color3(0.1, 0.1, 0.12);
+
+    this.rimLight = new DirectionalLight('mascot-rim', new Vector3(0.45, -0.2, -0.88), this.scene);
+    this.rimLight.intensity = 0.34;
+    this.rimLight.diffuse = new Color3(0.86, 0.9, 1);
+    this.rimLight.specular = Color3.Black();
+
+    this.setTheme(document.documentElement.classList.contains('dark'));
+
+    this.onPointerMoveBound = (e: PointerEvent) => {
+      if (this.paused || this.disposed) return;
+      const rect = this.canvas.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const cx = rect.left + rect.width * 0.5;
+      const cy = rect.top + rect.height * 0.32;
+      const nx = (e.clientX - cx) / Math.max(260, window.innerWidth * 0.45);
+      const ny = (e.clientY - cy) / Math.max(220, window.innerHeight * 0.45);
+      this.pointerTargetX = Math.max(-1, Math.min(1, nx));
+      this.pointerTargetY = Math.max(-1, Math.min(1, ny));
+    };
+    this.onWindowBlurBound = () => {
+      this.pointerTargetX = 0;
+      this.pointerTargetY = 0;
+    };
+
+    window.addEventListener('pointermove', this.onPointerMoveBound, { passive: true });
+    window.addEventListener('blur', this.onWindowBlurBound);
+
+    this.engine.runRenderLoop(() => {
+      if (this.paused || this.disposed) return;
+      const dt = Math.min(0.05, Math.max(0.001, this.engine.getDeltaTime() / 1000));
+      this.updateProceduralRig(dt);
+      this.scene.render();
+    });
+  }
+
+  private createAnimeMaterialBuilder(): MmdStandardMaterialBuilder {
+    const builder = new MmdStandardMaterialBuilder();
+    builder.renderMethod = MmdMaterialRenderMethod.DepthWriteAlphaBlendingWithEvaluation;
+    builder.alphaEvaluationResolution = 256;
+    builder.deleteTextureBufferAfterLoad = true;
+    builder.afterBuildSingleMaterial = (material) => {
+      // Soften specular glare and enable gentle directional shading on pure base-texture anime models
+      material.specularColor = new Color3(0.04, 0.04, 0.05);
+      material.specularPower = 28;
+      material.ignoreDiffuseWhenToonTextureIsNull = false;
+      material.applyAmbientColorToDiffuse = true;
+      material.clampAlpha = true;
+      if (material.outlineWidth > 0.02) {
+        material.outlineWidth = 0.012;
+      }
+    };
+    return builder;
+  }
+
+  private clearCurrentModel(): void {
+    if (this.container) {
+      this.container.removeAllFromScene();
+      this.container.dispose();
+      this.container = null;
+    }
+    for (const k of Object.keys(this.trackedBones)) {
+      this.trackedBones[k] = null;
+    }
+    this.blinkMorphs = [];
+    this.smileMorphs = [];
+    this.expressionMap.clear();
+    this.expressionList = [];
+    this.activeExpressionId = null;
+  }
+
+  private finalizeLoadedContainer(container: AssetContainer, displayName: string): void {
+    this.clearCurrentModel();
+    container.addAllToScene();
+    this.container = container;
+
+    // Measure exact vertex bounds directly (avoids MmdModelLoader's +12 boundingBoxMargin inflation!)
+    let minY = Infinity;
+    let maxY = -Infinity;
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+
+    for (const mesh of container.meshes) {
+      const positions = mesh.getVerticesData('position');
+      if (!positions || positions.length < 3) continue;
+      for (let i = 0; i < positions.length; i += 3) {
+        const x = positions[i];
+        const y = positions[i + 1];
+        const z = positions[i + 2];
+        if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) continue;
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+        if (z < minZ) minZ = z;
+        if (z > maxZ) maxZ = z;
+      }
+    }
+
+    if (!Number.isFinite(minY) || !Number.isFinite(maxY) || maxY - minY < 0.2) {
+      this.modelBounds = { minY: 0, maxY: 18, height: 18, centerX: 0, centerZ: 0, headY: 15.2 };
+    } else {
+      const h = maxY - minY;
+      this.modelBounds = {
+        minY,
+        maxY,
+        height: h,
+        centerX: (minX + maxX) * 0.5,
+        centerZ: (minZ + maxZ) * 0.5,
+        headY: minY + h * 0.85,
+      };
+    }
+
+    // Bind procedural bones from loaded skeleton
+    const skeleton = container.skeletons[0];
+    if (skeleton && skeleton.bones.length > 0) {
+      const bones = skeleton.bones;
+      const capture = (key: string, patterns: string[]) => {
+        const bone = findBone(bones, patterns);
+        if (!bone) {
+          this.trackedBones[key] = null;
+          return;
+        }
+        const cur = bone.rotationQuaternion
+          ? bone.rotationQuaternion.clone()
+          : Quaternion.FromEulerVector(bone.rotation || Vector3.Zero());
+        this.trackedBones[key] = { bone, baseRot: cur };
+      };
+
+      capture('upperBody', ['上半身']);
+      capture('upperBody2', ['上半身2']);
+      capture('neck', ['首']);
+      capture('head', ['頭', '头']);
+      capture('leftShoulder', ['左肩']);
+      capture('rightShoulder', ['右肩']);
+      capture('leftArm', ['左腕']);
+      capture('rightArm', ['右腕']);
+      capture('leftElbow', ['左ひじ', '左肘']);
+      capture('rightElbow', ['右ひじ', '右肘']);
+      capture('leftEye', ['左目', '左眼']);
+      capture('rightEye', ['右目', '右眼']);
+    }
+
+    this.camera.lowerRadiusLimit = Math.max(1.5, this.modelBounds.height * 0.28);
+    this.camera.upperRadiusLimit = Math.max(30, this.modelBounds.height * 3.2);
+
+    // Discover blink, smile, and selectable facial morph targets
+    const allMorphs: MorphTarget[] = [];
+    for (const mesh of container.meshes) {
+      const mgr = mesh.morphTargetManager;
+      if (!mgr) continue;
+      for (let i = 0; i < mgr.numTargets; i++) {
+        const t = mgr.getTarget(i);
+        if (t) allMorphs.push(t);
+      }
+    }
+
+    const matchMorphs = (patterns: string[]): MorphTarget[] => {
+      for (const pat of patterns) {
+        const exact = allMorphs.filter((m) => m.name === pat);
+        if (exact.length > 0) return exact;
+      }
+      for (const pat of patterns) {
+        const lower = pat.toLowerCase();
+        const partial = allMorphs.filter((m) => m.name.toLowerCase().includes(lower));
+        if (partial.length > 0) return partial;
+      }
+      return [];
+    };
+
+    this.blinkMorphs = matchMorphs(BLINK_PATTERNS);
+    this.smileMorphs = matchMorphs(SMILE_PATTERNS);
+
+    const discovered: MascotExpressionInfo[] = [];
+    for (const preset of EXPRESSION_PRESET_CANDIDATES) {
+      const targets = matchMorphs(preset.patterns);
+      if (targets.length > 0) {
+        const id = `exp-${discovered.length}`;
+        this.expressionMap.set(id, targets);
+        discovered.push({ id, label: preset.label });
+      }
+    }
+    // If model uses custom Chinese morph names not in standard Japanese preset list, surface top 5 distinct morphs
+    if (discovered.length === 0 && allMorphs.length > 0) {
+      const seen = new Set<string>();
+      for (const m of allMorphs) {
+        const n = (m.name || '').trim();
+        if (!n || seen.has(n) || BLINK_PATTERNS.some((p) => n.includes(p))) continue;
+        seen.add(n);
+        const sameName = allMorphs.filter((t) => t.name === n);
+        const id = `exp-${discovered.length}`;
+        this.expressionMap.set(id, sameName);
+        discovered.push({ id, label: n.slice(0, 6) });
+        if (discovered.length >= 5) break;
+      }
+    }
+    this.expressionList = discovered;
+
+    this.setFraming(this.framing);
+    this.callbacks.onProgress?.(100);
+    this.callbacks.onModelReady?.({
+      name: displayName,
+      expressions: [...this.expressionList],
+    });
+  }
+
+  async loadFromUrl(modelUrl: string, displayName = 'Marsha Rosenhart'): Promise<void> {
+    if (this.disposed) return;
+    const cleanUrl = modelUrl.trim();
+    const lastSlash = cleanUrl.lastIndexOf('/');
+    const rootUrl = lastSlash >= 0 ? cleanUrl.slice(0, lastSlash + 1) : '/';
+    const fileName = lastSlash >= 0 ? cleanUrl.slice(lastSlash + 1) : cleanUrl;
+    const ext = fileName.toLowerCase().endsWith('.pmd') ? '.pmd' : '.pmx';
+
+    const materialBuilder = this.createAnimeMaterialBuilder();
+    const container = await LoadAssetContainerAsync(fileName, this.scene, {
+      rootUrl,
+      pluginExtension: ext,
+      onProgress: (ev) => {
+        if (ev.lengthComputable && ev.total > 0) {
+          this.callbacks.onProgress?.(Math.min(95, Math.round((ev.loaded / ev.total) * 100)));
+        }
+      },
+      pluginOptions: {
+        mmdmodel: {
+          materialBuilder,
+          useSdef: true,
+          buildSkeleton: true,
+          buildMorph: true,
+          boundingBoxMargin: 12,
+        },
+      },
+    });
+    if (this.disposed) {
+      container.dispose();
+      return;
+    }
+    this.finalizeLoadedContainer(container, displayName);
+  }
+
+  async loadFromZipFile(zipFile: File): Promise<void> {
+    if (this.disposed) return;
+    this.callbacks.onProgress?.(10);
+    const buffer = new Uint8Array(await zipFile.arrayBuffer());
+    this.callbacks.onProgress?.(30);
+
+    const unzipped = unzipSync(buffer);
+    const entries = Object.entries(unzipped);
+    if (entries.length === 0) {
+      throw new Error('压缩包为空或格式不受支持');
+    }
+
+    // Re-decode entry paths safely (handles UTF-8, GBK Chinese, and Shift-JIS Japanese Windows ZIPs)
+    const files: Array<{ path: string; aliases: string[]; bytes: Uint8Array }> = [];
+    for (const [rawName, bytes] of entries) {
+      if (!bytes || bytes.byteLength === 0 || rawName.endsWith('/')) continue;
+      const candidates = decodeZipRawNameCandidates(rawName);
+      const primaryPath = candidates[0] || rawName.replace(/\\/g, '/').replace(/^\/+/, '');
+      if (primaryPath.startsWith('__MACOSX/')) continue;
+      files.push({ path: primaryPath, aliases: candidates, bytes });
+    }
+
+    const modelEntry = files.find((f) => /\.(pmx|pmd)$/i.test(f.path));
+    if (!modelEntry) {
+      throw new Error('压缩包内未找到 .pmx 或 .pmd 模型文件');
+    }
+
+    const lastSlash = modelEntry.path.lastIndexOf('/');
+    const baseDir = lastSlash >= 0 ? modelEntry.path.slice(0, lastSlash + 1) : '';
+    const modelBaseName = lastSlash >= 0 ? modelEntry.path.slice(lastSlash + 1) : modelEntry.path;
+    const ext = modelBaseName.toLowerCase().endsWith('.pmd') ? '.pmd' : '.pmx';
+
+    // Pass IArrayBufferFile[] so babylon-mmd's ReferenceFileResolver applies the exact same rootUrl
+    // prefix when indexing reference files AND when resolving PMX relative texture paths
+    const referenceFiles: IArrayBufferFile[] = [];
+    for (const f of files) {
+      if (f === modelEntry) continue;
+      const copy = new Uint8Array(f.bytes.byteLength);
+      copy.set(f.bytes);
+      const buffer = copy.buffer;
+      const seenRel = new Set<string>();
+      for (const alias of f.aliases) {
+        const rel = normalizeRelativePath(
+          baseDir && alias.startsWith(baseDir) ? alias.slice(baseDir.length) : alias
+        );
+        if (!rel || seenRel.has(rel)) continue;
+        seenRel.add(rel);
+        const name = rel.slice(rel.lastIndexOf('/') + 1);
+        referenceFiles.push({
+          relativePath: rel,
+          mimeType: guessMime(name),
+          data: buffer,
+        });
+      }
+    }
+
+    const modelCopy = new Uint8Array(modelEntry.bytes.byteLength);
+    modelCopy.set(modelEntry.bytes);
+
+    this.callbacks.onProgress?.(55);
+    const materialBuilder = this.createAnimeMaterialBuilder();
+    const container = await LoadAssetContainerAsync(modelCopy, this.scene, {
+      rootUrl: '',
+      pluginExtension: ext,
+      pluginOptions: {
+        mmdmodel: {
+          materialBuilder,
+          referenceFiles: referenceFiles as unknown as readonly File[],
+          useSdef: true,
+          buildSkeleton: true,
+          buildMorph: true,
+          boundingBoxMargin: 12,
+        },
+      },
+    });
+    if (this.disposed) {
+      container.dispose();
+      return;
+    }
+    const cleanName = modelBaseName.replace(/\.(pmx|pmd)$/i, '').replace(/配布用/g, '').trim() || 'MMD Model';
+    this.finalizeLoadedContainer(container, cleanName);
+  }
+
+  private applyBoneOffset(key: string, rx: number, ry: number, rz: number): void {
+    const tracked = this.trackedBones[key];
+    if (!tracked) return;
+    const delta = Quaternion.FromEulerAngles(rx, ry, rz);
+    const next = tracked.baseRot.multiply(delta);
+    tracked.bone.setRotationQuaternion(next, 0);
+  }
+
+  private updateProceduralRig(dt: number): void {
+    if (!this.container) return;
+
+    this.elapsedSec += dt;
+    const smoothFactor = 1 - Math.exp(-dt * 6.5);
+    this.pointerSmoothX += (this.pointerTargetX - this.pointerSmoothX) * smoothFactor;
+    this.pointerSmoothY += (this.pointerTargetY - this.pointerSmoothY) * smoothFactor;
+
+    if (this.tapBoost > 0) {
+      this.tapBoost = Math.max(0, this.tapBoost - dt * 1.45);
+    }
+
+    const breath = this.reducedMotion ? 0 : Math.sin(this.elapsedSec * 1.55);
+    const sway = this.reducedMotion ? 0 : Math.sin(this.elapsedSec * 0.72);
+    const tapNod = Math.sin(this.tapBoost * Math.PI) * 0.14;
+
+    // Natural relaxed posture (reduces stiff MMD A-pose arms smoothly to natural resting hang)
+    this.applyBoneOffset('leftShoulder', 0, 0, -0.05 + breath * 0.012);
+    this.applyBoneOffset('rightShoulder', 0, 0, 0.05 - breath * 0.012);
+    this.applyBoneOffset('leftArm', 0.06, 0.04, -0.56 + breath * 0.018);
+    this.applyBoneOffset('rightArm', 0.06, -0.04, 0.56 - breath * 0.018);
+    this.applyBoneOffset('leftElbow', 0, 0.14, -0.08);
+    this.applyBoneOffset('rightElbow', 0, -0.14, 0.08);
+
+    // Subtle breathing on upper body
+    this.applyBoneOffset('upperBody', breath * 0.014, sway * 0.018, sway * 0.009);
+    this.applyBoneOffset('upperBody2', breath * 0.018, this.pointerSmoothX * 0.05, 0);
+
+    // Smooth cursor Look-At on neck, head & eyes
+    const lookYaw = this.reducedMotion ? 0 : -this.pointerSmoothX * 0.24;
+    const lookPitch = this.reducedMotion ? 0 : this.pointerSmoothY * 0.15 + tapNod;
+    this.applyBoneOffset('neck', lookPitch * 0.42, lookYaw * 0.42, 0);
+    this.applyBoneOffset('head', lookPitch * 0.58, lookYaw * 0.58, -this.pointerSmoothX * 0.045);
+    this.applyBoneOffset('leftEye', lookPitch * 0.25, lookYaw * 0.35, 0);
+    this.applyBoneOffset('rightEye', lookPitch * 0.25, lookYaw * 0.35, 0);
+
+    // Natural randomized blinking (skipped when an explicit eye expression is selected)
+    let blinkWeight = 0;
+    if (!this.reducedMotion && !this.activeExpressionId) {
+      if (this.blinkTimer < 0 && this.elapsedSec >= this.nextBlinkAt) {
+        this.blinkTimer = 0;
+      }
+      if (this.blinkTimer >= 0) {
+        this.blinkTimer += dt;
+        const duration = 0.18;
+        if (this.blinkTimer >= duration) {
+          this.blinkTimer = -1;
+          this.nextBlinkAt = this.elapsedSec + 2.6 + Math.random() * 3.8;
+        } else {
+          blinkWeight = Math.sin((this.blinkTimer / duration) * Math.PI);
+        }
+      }
+    }
+    for (const m of this.blinkMorphs) {
+      m.influence = blinkWeight;
+    }
+
+    // Expression & tap smile morph blending
+    const tapSmile = !this.activeExpressionId ? Math.sin(this.tapBoost * Math.PI) * 0.85 : 0;
+    for (const [id, morphs] of this.expressionMap.entries()) {
+      const targetVal = id === this.activeExpressionId ? 0.92 : 0;
+      for (const m of morphs) {
+        if (this.blinkMorphs.includes(m)) continue;
+        const desired = this.smileMorphs.includes(m) ? Math.max(targetVal, tapSmile) : targetVal;
+        m.influence += (desired - m.influence) * Math.min(1, dt * 10);
+      }
+    }
+    if (this.expressionMap.size === 0 && this.smileMorphs.length > 0) {
+      for (const m of this.smileMorphs) {
+        m.influence += (tapSmile - m.influence) * Math.min(1, dt * 10);
+      }
+    }
+  }
+
+  setFraming(mode: MascotFraming): void {
+    this.framing = mode;
+    const { minY, height, centerX, centerZ } = this.modelBounds;
+    // Exact perspective framing for vertical fov = 0.52 rad (visible height ≈ 0.532 * radius)
+    if (mode === 'full') {
+      this.camera.setTarget(new Vector3(centerX, minY + height * 0.51, centerZ));
+      this.camera.radius = height * 2.16;
+      this.camera.alpha = this.cameraAlphaBase;
+      this.camera.beta = Math.PI / 2 - 0.02;
+    } else if (mode === 'closeup') {
+      this.camera.setTarget(new Vector3(centerX, minY + height * 0.875, centerZ));
+      this.camera.radius = height * 0.52;
+      this.camera.alpha = this.cameraAlphaBase;
+      this.camera.beta = Math.PI / 2 - 0.01;
+    } else {
+      // 'upper': crisp waist-up mascot framing with headroom above hair
+      this.camera.setTarget(new Vector3(centerX, minY + height * 0.74, centerZ));
+      this.camera.radius = height * 1.04;
+      this.camera.alpha = this.cameraAlphaBase;
+      this.camera.beta = this.cameraBetaBase;
+    }
+  }
+
+  getFraming(): MascotFraming {
+    return this.framing;
+  }
+
+  setExpression(id: string | null): void {
+    this.activeExpressionId = id && this.expressionMap.has(id) ? id : null;
+  }
+
+  getExpressions(): MascotExpressionInfo[] {
+    return [...this.expressionList];
+  }
+
+  triggerTapReaction(): void {
+    this.tapBoost = 1;
+  }
+
+  setTheme(isDark: boolean): void {
+    // Soft anime lighting harmonized with both Dark obsidian and Light surfaces
+    this.hemiLight.intensity = isDark ? 1.04 : 1.15;
+    this.keyLight.intensity = isDark ? 0.44 : 0.52;
+    this.rimLight.intensity = isDark ? 0.4 : 0.28;
+  }
+
+  pause(): void {
+    this.paused = true;
+  }
+
+  resume(): void {
+    if (this.disposed) return;
+    this.paused = false;
+    this.engine.resize();
+  }
+
+  resize(): void {
+    if (!this.disposed) {
+      this.engine.resize();
+    }
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    window.removeEventListener('pointermove', this.onPointerMoveBound);
+    window.removeEventListener('blur', this.onWindowBlurBound);
+    this.clearCurrentModel();
+    this.scene.dispose();
+    this.engine.dispose();
+  }
+}

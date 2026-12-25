@@ -19,3 +19,7 @@ Thumbs.db
 !.vscode/extensions.json
 *.log
 _tmp_*
+
+# Private local 3D / MMD models (never commit distributed models to public Git)
+local-models/
+public/local-models/

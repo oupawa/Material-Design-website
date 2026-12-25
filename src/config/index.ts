@@ -11,3 +11,4 @@ export * from './projectsConfig';
 export * from './sponsorConfig';
 export * from './footerConfig';
 export * from './rssConfig';
+export * from './mascotConfig';

@@ -1,0 +1,771 @@
+---
+import Icon from './Icon.astro';
+import ExpressiveShape from './ExpressiveShape.astro';
+import M3LoadingIndicator from './M3LoadingIndicator.astro';
+import { mascotConfig, siteConfig } from '../config';
+
+const enabled = siteConfig.features.mascot && mascotConfig.enabled;
+const serializedConfig = JSON.stringify({
+  statusEndpoint: mascotConfig.statusEndpoint,
+  localDevModelUrl: mascotConfig.localDevModelUrl,
+  defaultFraming: mascotConfig.defaultFraming,
+  greetings: mascotConfig.greetings,
+});
+---
+
+{enabled && (
+  <div
+    id="lumina-mascot-root"
+    transition:persist="lumina-3d-mascot"
+    data-mascot-config={serializedConfig}
+    data-open="false"
+    data-expanded="false"
+    data-visible="true"
+    class="mascot-root fixed bottom-5 left-5 z-[44] hidden lg:block"
+  >
+    <!-- Expanded 3D Mascot Floating Stage -->
+    <div
+      id="mascot-stage-shell"
+      data-open="false"
+      data-expanded="false"
+      aria-hidden="true"
+      class="mascot-stage-shell relative flex flex-col justify-end"
+    >
+      <!-- Subtle Greeting Speech Pill (appears gently on tap) -->
+      <div
+        id="mascot-speech-pill"
+        data-visible="false"
+        role="status"
+        aria-live="polite"
+        class="mascot-speech-pill pointer-events-none mb-2 max-w-[240px] self-start rounded-[18px] bg-surface-container-high/95 px-3.5 py-2 text-xs font-semibold leading-snug text-on-surface shadow-lg ring-1 ring-outline-variant/45 backdrop-blur-md"
+      />
+
+      <!-- Live Transparent 3D Stage -->
+      <div
+        id="mascot-viewport"
+        class="mascot-viewport relative overflow-hidden rounded-[28px]"
+      >
+        <!-- Soft Monet Ground Halo (visible only when a 3D model is active) -->
+        <div
+          id="mascot-halo"
+          aria-hidden="true"
+          class="pointer-events-none absolute inset-x-6 bottom-2 hidden h-14 rounded-full bg-primary-container/35 blur-2xl"
+        />
+
+        <!-- WebGL Transparent Canvas -->
+        <canvas
+          id="mascot-canvas"
+          class="relative z-10 block h-full w-full cursor-grab touch-none active:cursor-grabbing"
+          aria-label="3D 看板娘交互舞台（拖动旋转视角，点击互动）"
+        />
+
+        <!-- State 1: Loading Overlay -->
+        <div
+          id="mascot-loading-panel"
+          class="hidden absolute inset-0 z-20 flex-col items-center justify-center gap-3 rounded-[28px] bg-surface-container-high/92 p-5 text-center shadow-xl ring-1 ring-outline-variant/45 backdrop-blur-md"
+        >
+          <M3LoadingIndicator size="sm" contained label="正在加载 3D 模型" />
+          <div class="space-y-1">
+            <p class="text-xs font-extrabold text-on-surface">正在加载 3D 看板娘...</p>
+            <p id="mascot-loading-pct" class="m3e-tabular font-mono text-[11px] font-semibold text-primary">0%</p>
+          </div>
+        </div>
+
+        <!-- State 2: R2 Waiting / Private Local Preview Card -->
+        <div
+          id="mascot-setup-panel"
+          class="hidden absolute inset-0 z-20 flex-col justify-between rounded-[28px] bg-surface-container-high/95 p-4 text-on-surface shadow-2xl ring-1 ring-outline-variant/45 backdrop-blur-md"
+        >
+          <div class="flex items-start justify-between gap-2">
+            <div class="flex items-center gap-2.5">
+              <span class="m3e-icon-badge tone-primary h-9 w-9">
+                <Icon name="auto_awesome" size={18} />
+              </span>
+              <div class="min-w-0">
+                <p class="truncate text-xs font-extrabold text-on-surface">{mascotConfig.credits.character}</p>
+                <p id="mascot-setup-subtitle" class="truncate text-[11px] text-on-surface-variant">私有 R2 托管待就绪</p>
+              </div>
+            </div>
+            <button
+              id="mascot-setup-close"
+              type="button"
+              class="md3-icon-btn h-8 w-8 shrink-0"
+              aria-label="收起看板娘"
+              title="收起"
+            >
+              <Icon name="close" size={18} />
+            </button>
+          </div>
+
+          <div
+            id="mascot-dropzone"
+            class="my-2 flex flex-1 flex-col items-center justify-center gap-2.5 rounded-[20px] border border-dashed border-outline-variant/80 bg-surface-container/75 px-3.5 py-4 text-center transition-colors"
+          >
+            <Icon name="upload" size={24} class="text-primary" />
+            <p id="mascot-setup-message" class="text-[11px] leading-relaxed text-on-surface-variant">
+              获授权并上传至 Cloudflare 私有 R2 后将自动加载；现在也可在本地拖入 <code class="font-mono text-primary">.zip</code> 直接在浏览器内存预览（不上传服务器）。
+            </p>
+            <label class="md3-btn md3-btn-filled md3-ripple h-9 cursor-pointer px-4 text-xs">
+              <Icon name="upload" size={15} />
+              <span>选择本地 .zip 预览</span>
+              <input
+                id="mascot-zip-input"
+                type="file"
+                accept=".zip,application/zip"
+                class="hidden"
+              />
+            </label>
+          </div>
+
+          <div class="flex items-center justify-between gap-2">
+            <button
+              id="mascot-retry-r2-btn"
+              type="button"
+              class="md3-btn md3-btn-tonal h-8 px-3 text-[11px]"
+            >
+              <Icon name="restart_alt" size={14} />
+              <span>检测云端模型</span>
+            </button>
+            <button
+              id="mascot-setup-credits-btn"
+              type="button"
+              class="md3-btn md3-btn-text h-8 px-2.5 text-[11px]"
+            >
+              <Icon name="info" size={14} />
+              <span>借物表</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Compact M3 Expressive Floating Action Pill (shown when model is loaded) -->
+      <div
+        id="mascot-controls-bar"
+        class="mascot-controls-bar hidden mt-1.5 items-center gap-1 self-start rounded-full bg-surface-container-high/92 p-1 text-on-surface shadow-lg ring-1 ring-outline-variant/45 backdrop-blur-md"
+      >
+        <button
+          id="mascot-framing-btn"
+          type="button"
+          class="md3-chip h-8 border-0 bg-surface-container px-2.5 text-[11px] font-bold"
+          title="切换视角（半身 / 全身 / 近景）"
+        >
+          <span id="mascot-framing-label">半身</span>
+        </button>
+
+        <button
+          id="mascot-exp-btn"
+          type="button"
+          class="md3-chip hidden h-8 border-0 bg-surface-container px-2.5 text-[11px] font-bold"
+          title="切换模型表情"
+        >
+          <span id="mascot-exp-label">表情</span>
+        </button>
+
+        <button
+          id="mascot-size-btn"
+          type="button"
+          class="md3-icon-btn h-8 w-8"
+          aria-label="切换舞台尺寸"
+          title="放大 / 还原尺寸"
+        >
+          <Icon name="fullscreen" size={16} />
+        </button>
+
+        <label
+          class="md3-icon-btn h-8 w-8 cursor-pointer"
+          aria-label="切换本地压缩包预览"
+          title="加载本地 .zip 预览"
+        >
+          <Icon name="upload" size={16} />
+          <input
+            id="mascot-toolbar-zip-input"
+            type="file"
+            accept=".zip,application/zip"
+            class="hidden"
+          />
+        </label>
+
+        <button
+          id="mascot-credits-btn"
+          type="button"
+          class="md3-icon-btn h-8 w-8"
+          aria-label="查看模型借物表与版权声明"
+          aria-expanded="false"
+          title="借物表 / Credits"
+        >
+          <Icon name="info" size={16} />
+        </button>
+
+        <button
+          id="mascot-collapse-btn"
+          type="button"
+          class="md3-icon-btn h-8 w-8"
+          aria-label="收起 3D 看板娘"
+          title="收起并暂停渲染"
+        >
+          <Icon name="expand_more" size={18} />
+        </button>
+      </div>
+
+      <!-- M3 Expressive Credits / 借物表 Popover -->
+      <div
+        id="mascot-credits-popover"
+        data-open="false"
+        aria-hidden="true"
+        role="dialog"
+        aria-label="3D 模型借物表与规约"
+        class="mascot-credits-popover absolute bottom-12 left-0 z-30 w-[296px] rounded-[24px] bg-surface-container-high/98 p-4 text-on-surface shadow-2xl ring-1 ring-outline-variant/50 backdrop-blur-xl"
+      >
+        <div class="mb-2.5 flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <span class="m3e-icon-badge tone-tertiary h-8 w-8">
+              <Icon name="badge" size={16} />
+            </span>
+            <span class="text-xs font-extrabold text-on-surface">模型借物表 · Credits</span>
+          </div>
+          <button id="mascot-credits-close" type="button" class="md3-icon-btn h-7 w-7" aria-label="关闭借物表">
+            <Icon name="close" size={16} />
+          </button>
+        </div>
+
+        <div class="m3e-seg-group surface-mid text-[11px]">
+          <div class="m3e-seg-item flex items-center justify-between gap-2 px-3 py-2">
+            <span class="text-on-surface-variant">角色 / 原作</span>
+            <span class="truncate font-bold text-on-surface">{mascotConfig.credits.character}</span>
+          </div>
+          <div class="m3e-seg-item flex items-center justify-between gap-2 px-3 py-2">
+            <span class="text-on-surface-variant">版权归属</span>
+            <span class="truncate font-bold text-on-surface">{mascotConfig.credits.copyright}</span>
+          </div>
+          <div class="m3e-seg-item flex items-center justify-between gap-2 px-3 py-2">
+            <span class="text-on-surface-variant">模型制作</span>
+            <a
+              href={mascotConfig.credits.authorUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              class="inline-flex items-center gap-1 font-bold text-primary hover:underline"
+            >
+              <span>@{mascotConfig.credits.author}</span>
+              <Icon name="open_in_new" size={12} />
+            </a>
+          </div>
+          <div class="m3e-seg-item flex items-center justify-between gap-2 px-3 py-2">
+            <span class="text-on-surface-variant">物理绑定</span>
+            <span class="truncate font-bold text-on-surface">{mascotConfig.credits.physicsRig}</span>
+          </div>
+        </div>
+
+        <p class="mt-2.5 rounded-2xl bg-surface-container px-3 py-2 text-[10px] leading-relaxed text-on-surface-variant">
+          {mascotConfig.credits.notice}
+        </p>
+      </div>
+    </div>
+
+    <!-- Compact M3 Expressive Bottom-Left Dock FAB (48×48, symmetrical twin of Music FAB) -->
+    <button
+      id="mascot-dock-toggle"
+      type="button"
+      data-open="false"
+      class="mascot-dock-fab md3-ripple relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden bg-surface-container-high text-on-surface shadow-lg ring-1 ring-outline-variant/50"
+      aria-label="展开或收起 3D 看板娘"
+      aria-expanded="false"
+      title="展开 3D 看板娘"
+    >
+      <span class="relative flex h-9 w-9 shrink-0 items-center justify-center">
+        <ExpressiveShape
+          variant="soft-burst"
+          size={36}
+          class="mascot-fab-shape h-9 w-9 text-tertiary-container transition-transform duration-300"
+        />
+        <Icon name="auto_awesome" size={16} class="absolute text-on-tertiary-container" />
+      </span>
+    </button>
+  </div>
+)}
+
+<script>
+  import type { MascotExpressionInfo, MascotFraming, MmdMascotEngine } from '../utils/mmdMascotEngine';
+
+  interface MascotClientConfig {
+    statusEndpoint: string;
+    localDevModelUrl: string;
+    defaultFraming: MascotFraming;
+    greetings: string[];
+  }
+
+  const FRAMING_ORDER: MascotFraming[] = ['upper', 'full', 'closeup'];
+  const FRAMING_LABELS: Record<MascotFraming, string> = {
+    upper: '半身',
+    full: '全身',
+    closeup: '近景',
+  };
+
+  function initMascotWidget() {
+    const root = document.getElementById('lumina-mascot-root');
+    if (!root || root.dataset.bound === 'true') return;
+    root.dataset.bound = 'true';
+
+    const cfg: MascotClientConfig = JSON.parse(root.dataset.mascotConfig || '{}');
+    const stageShell = document.getElementById('mascot-stage-shell');
+    const viewport = document.getElementById('mascot-viewport');
+    const halo = document.getElementById('mascot-halo');
+    const canvas = document.getElementById('mascot-canvas') as HTMLCanvasElement | null;
+    const dockToggle = document.getElementById('mascot-dock-toggle');
+    const speechPill = document.getElementById('mascot-speech-pill');
+
+    const loadingPanel = document.getElementById('mascot-loading-panel');
+    const loadingPct = document.getElementById('mascot-loading-pct');
+    const setupPanel = document.getElementById('mascot-setup-panel');
+    const setupSubtitle = document.getElementById('mascot-setup-subtitle');
+    const setupMessage = document.getElementById('mascot-setup-message');
+    const setupCloseBtn = document.getElementById('mascot-setup-close');
+    const dropzone = document.getElementById('mascot-dropzone');
+    const zipInput = document.getElementById('mascot-zip-input') as HTMLInputElement | null;
+    const toolbarZipInput = document.getElementById('mascot-toolbar-zip-input') as HTMLInputElement | null;
+    const retryR2Btn = document.getElementById('mascot-retry-r2-btn');
+    const setupCreditsBtn = document.getElementById('mascot-setup-credits-btn');
+
+    const controlsBar = document.getElementById('mascot-controls-bar');
+    const framingBtn = document.getElementById('mascot-framing-btn');
+    const framingLabel = document.getElementById('mascot-framing-label');
+    const expBtn = document.getElementById('mascot-exp-btn');
+    const expLabel = document.getElementById('mascot-exp-label');
+    const sizeBtn = document.getElementById('mascot-size-btn');
+    const creditsBtn = document.getElementById('mascot-credits-btn');
+    const collapseBtn = document.getElementById('mascot-collapse-btn');
+
+    const creditsPopover = document.getElementById('mascot-credits-popover');
+    const creditsCloseBtn = document.getElementById('mascot-credits-close');
+
+    let isOpen = false;
+    let isExpanded = false;
+    let isLoading = false;
+    let hasLoadedModel = false;
+    let engine: MmdMascotEngine | null = null;
+    let framing: MascotFraming = cfg.defaultFraming || 'upper';
+    let expressions: MascotExpressionInfo[] = [];
+    let expIdx = -1; // -1 = neutral
+    let greetingIdx = 0;
+    let speechTimer: number | null = null;
+    let pointerDownPos: { x: number; y: number } | null = null;
+
+    const showSnackbar = (msg: string) => {
+      (window as unknown as Record<string, { showSnackbar?: (m: string) => void }>).__LUMINA__?.showSnackbar?.(msg);
+    };
+
+    const syncDockVisibilityFromPrefs = () => {
+      try {
+        const api = (window as unknown as Record<string, { loadPrefs?: () => { mascotDock?: boolean } }>).__LUMINA__;
+        const prefs = api?.loadPrefs?.();
+        const showDock = prefs ? prefs.mascotDock !== false : true;
+        root.dataset.visible = showDock ? 'true' : 'false';
+        if (!showDock && isOpen) {
+          setOpen(false);
+        }
+      } catch {}
+    };
+
+    const showSpeech = (text: string) => {
+      if (!speechPill || !text) return;
+      speechPill.textContent = text;
+      speechPill.dataset.visible = 'true';
+      if (speechTimer !== null) window.clearTimeout(speechTimer);
+      speechTimer = window.setTimeout(() => {
+        speechPill.dataset.visible = 'false';
+        speechTimer = null;
+      }, 3600);
+    };
+
+    const setCreditsOpen = (open: boolean) => {
+      if (!creditsPopover) return;
+      creditsPopover.dataset.open = open ? 'true' : 'false';
+      creditsPopover.setAttribute('aria-hidden', open ? 'false' : 'true');
+      creditsBtn?.setAttribute('aria-expanded', open ? 'true' : 'false');
+    };
+
+    const syncPanels = (mode: 'loading' | 'setup' | 'ready', subtitle?: string, msg?: string) => {
+      loadingPanel?.classList.toggle('hidden', mode !== 'loading');
+      loadingPanel?.classList.toggle('flex', mode === 'loading');
+      setupPanel?.classList.toggle('hidden', mode !== 'setup');
+      setupPanel?.classList.toggle('flex', mode === 'setup');
+      controlsBar?.classList.toggle('hidden', mode !== 'ready');
+      controlsBar?.classList.toggle('flex', mode === 'ready');
+      halo?.classList.toggle('hidden', mode !== 'ready');
+      if (subtitle && setupSubtitle) setupSubtitle.textContent = subtitle;
+      if (msg && setupMessage) setupMessage.textContent = msg;
+    };
+
+    const ensureEngine = async (): Promise<MmdMascotEngine> => {
+      if (engine) return engine;
+      if (!canvas) throw new Error('WebGL canvas unavailable');
+      const mod = await import('../utils/mmdMascotEngine');
+      engine = new mod.MmdMascotEngine(canvas, {
+        onProgress: (pct) => {
+          if (loadingPct) loadingPct.textContent = `${pct}%`;
+        },
+        onModelReady: (info) => {
+          hasLoadedModel = true;
+          expressions = info.expressions;
+          expIdx = -1;
+          if (expBtn && expLabel) {
+            expBtn.classList.toggle('hidden', expressions.length === 0);
+            expLabel.textContent = '表情';
+          }
+          if (framingLabel) framingLabel.textContent = FRAMING_LABELS[framing];
+          syncPanels('ready');
+          showSpeech(`${info.name} 已就绪`);
+        },
+      });
+      engine.setFraming(framing);
+      return engine;
+    };
+
+    const probeAndLoadCloudModel = async (manualRetry = false) => {
+      if (isLoading) return;
+      isLoading = true;
+      if (loadingPct) loadingPct.textContent = '0%';
+      syncPanels('loading');
+
+      try {
+        let modelUrl = (cfg.localDevModelUrl || '').trim();
+        let reason = '';
+
+        if (!modelUrl) {
+          try {
+            const res = await fetch(cfg.statusEndpoint || '/api/model-asset/status', {
+              headers: { Accept: 'application/json' },
+            });
+            if (res.ok && (res.headers.get('content-type') || '').includes('application/json')) {
+              const data = (await res.json()) as {
+                ok?: boolean;
+                available?: boolean;
+                modelUrl?: string;
+                reason?: string;
+              };
+              if (data.ok && data.available && data.modelUrl) {
+                modelUrl = data.modelUrl;
+              } else {
+                reason = data.reason || 'r2_unbound';
+              }
+            }
+          } catch {
+            reason = 'preview_offline';
+          }
+        }
+
+        if (!modelUrl) {
+          const subtitle = reason === 'model_missing' ? '私有 R2 尚未上传模型' : '私有 R2 托管待就绪';
+          const msg =
+            '获作者授权并上传至 Cloudflare 私有 R2 后会自动加载；现在也可直接选择或拖入本地 .zip 压缩包在浏览器内存实时预览（不上传服务器）。';
+          syncPanels('setup', subtitle, msg);
+          if (manualRetry) showSnackbar('未检测到云端私有模型，可使用本地 .zip 预览');
+          return;
+        }
+
+        const eng = await ensureEngine();
+        eng.resume();
+        await eng.loadFromUrl(modelUrl, '玛尔莎');
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : '3D 模型加载失败';
+        syncPanels('setup', '模型加载异常', `${msg}。可点击重试，或选择本地 .zip 压缩包预览。`);
+      } finally {
+        isLoading = false;
+      }
+    };
+
+    const loadLocalZip = async (file: File) => {
+      if (!file || isLoading) return;
+      isLoading = true;
+      setCreditsOpen(false);
+      if (loadingPct) loadingPct.textContent = '10%';
+      syncPanels('loading');
+      try {
+        const eng = await ensureEngine();
+        eng.resume();
+        await eng.loadFromZipFile(file);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : '压缩包解析失败';
+        syncPanels('setup', '本地预览失败', `${msg}。请确认压缩包内包含 .pmx 与 textures/ 贴图。`);
+        showSnackbar(msg);
+      } finally {
+        isLoading = false;
+      }
+    };
+
+    const setOpen = (open: boolean) => {
+      isOpen = open;
+      root.dataset.open = open ? 'true' : 'false';
+      if (stageShell) {
+        stageShell.dataset.open = open ? 'true' : 'false';
+        stageShell.setAttribute('aria-hidden', open ? 'false' : 'true');
+      }
+      if (dockToggle) {
+        dockToggle.dataset.open = open ? 'true' : 'false';
+        dockToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+        dockToggle.title = open ? '收起 3D 看板娘' : '展开 3D 看板娘';
+      }
+      if (!open) {
+        setCreditsOpen(false);
+        engine?.pause();
+      } else {
+        if (hasLoadedModel) {
+          syncPanels('ready');
+          engine?.resume();
+          requestAnimationFrame(() => engine?.resize());
+        } else {
+          void probeAndLoadCloudModel(false);
+        }
+      }
+    };
+
+    // Controls bindings
+    dockToggle?.addEventListener('click', () => setOpen(!isOpen));
+    collapseBtn?.addEventListener('click', () => setOpen(false));
+    setupCloseBtn?.addEventListener('click', () => setOpen(false));
+    retryR2Btn?.addEventListener('click', () => void probeAndLoadCloudModel(true));
+
+    framingBtn?.addEventListener('click', () => {
+      framing = FRAMING_ORDER[(FRAMING_ORDER.indexOf(framing) + 1) % FRAMING_ORDER.length];
+      if (framingLabel) framingLabel.textContent = FRAMING_LABELS[framing];
+      engine?.setFraming(framing);
+    });
+
+    expBtn?.addEventListener('click', () => {
+      if (expressions.length === 0) return;
+      expIdx += 1;
+      if (expIdx >= expressions.length) {
+        expIdx = -1;
+        engine?.setExpression(null);
+        if (expLabel) expLabel.textContent = '表情';
+      } else {
+        const exp = expressions[expIdx];
+        engine?.setExpression(exp.id);
+        if (expLabel) expLabel.textContent = exp.label;
+      }
+    });
+
+    sizeBtn?.addEventListener('click', () => {
+      isExpanded = !isExpanded;
+      root.dataset.expanded = isExpanded ? 'true' : 'false';
+      if (stageShell) stageShell.dataset.expanded = isExpanded ? 'true' : 'false';
+      window.setTimeout(() => engine?.resize(), 260);
+    });
+
+    const toggleCredits = () => {
+      const next = creditsPopover?.dataset.open !== 'true';
+      setCreditsOpen(next);
+    };
+    creditsBtn?.addEventListener('click', toggleCredits);
+    setupCreditsBtn?.addEventListener('click', toggleCredits);
+    creditsCloseBtn?.addEventListener('click', () => setCreditsOpen(false));
+
+    const bindZipInput = (input: HTMLInputElement | null) => {
+      input?.addEventListener('change', () => {
+        const file = input.files?.[0];
+        if (file) void loadLocalZip(file);
+        input.value = '';
+      });
+    };
+    bindZipInput(zipInput);
+    bindZipInput(toolbarZipInput);
+
+    // Drag & drop local .zip directly onto stage/setup panel
+    const onDragOver = (e: DragEvent) => {
+      e.preventDefault();
+      dropzone?.classList.add('border-primary', 'bg-primary-container/20');
+    };
+    const onDragLeave = () => {
+      dropzone?.classList.remove('border-primary', 'bg-primary-container/20');
+    };
+    const onDrop = (e: DragEvent) => {
+      e.preventDefault();
+      dropzone?.classList.remove('border-primary', 'bg-primary-container/20');
+      const file = e.dataTransfer?.files?.[0];
+      if (file && file.name.toLowerCase().endsWith('.zip')) {
+        void loadLocalZip(file);
+      } else if (file) {
+        showSnackbar('请拖入包含 .pmx 与贴图的 .zip 压缩包');
+      }
+    };
+    viewport?.addEventListener('dragover', onDragOver);
+    viewport?.addEventListener('dragleave', onDragLeave);
+    viewport?.addEventListener('drop', onDrop);
+
+    // Tap canvas (without orbit drag) triggers greeting + gentle nod/smile
+    canvas?.addEventListener('pointerdown', (e) => {
+      pointerDownPos = { x: e.clientX, y: e.clientY };
+    });
+    canvas?.addEventListener('pointerup', (e) => {
+      if (!pointerDownPos || !hasLoadedModel) return;
+      const dist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
+      pointerDownPos = null;
+      if (dist < 6) {
+        engine?.triggerTapReaction();
+        const lines = Array.isArray(cfg.greetings) && cfg.greetings.length > 0 ? cfg.greetings : ['Keep on, keeping on.'];
+        showSpeech(lines[greetingIdx % lines.length]);
+        greetingIdx += 1;
+      }
+    });
+
+    // Global theme, visibility & overlay sync
+    window.addEventListener('lumina:prefs-changed', () => {
+      syncDockVisibilityFromPrefs();
+      engine?.setTheme(document.documentElement.classList.contains('dark'));
+    });
+
+    window.addEventListener('lumina:close-overlays', () => {
+      setCreditsOpen(false);
+    });
+
+    document.addEventListener('visibilitychange', () => {
+      if (!engine || !isOpen) return;
+      if (document.hidden) engine.pause();
+      else engine.resume();
+    });
+
+    window.addEventListener('resize', () => {
+      if (isOpen && engine) engine.resize();
+    });
+
+    // Pause WebGL automatically when fullscreen music stage is active
+    const mo = new MutationObserver(() => {
+      if (!engine || !isOpen) return;
+      const fs =
+        document.documentElement.dataset.musicFullscreen === 'true' ||
+        document.documentElement.dataset.immersive === 'true';
+      if (fs) engine.pause();
+      else engine.resume();
+    });
+    mo.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-music-fullscreen', 'data-immersive'],
+    });
+
+    syncDockVisibilityFromPrefs();
+  }
+
+  if (document.readyState !== 'loading') {
+    initMascotWidget();
+  }
+  document.addEventListener('astro:page-load', initMascotWidget);
+</script>
+
+<style>
+  .mascot-root[data-visible="false"] {
+    display: none !important;
+  }
+
+  /* Hide mascot automatically in immersive reading or fullscreen music stage */
+  :global(html[data-immersive="true"]) .mascot-root,
+  :global(html[data-music-fullscreen="true"]) .mascot-root {
+    opacity: 0 !important;
+    pointer-events: none !important;
+    visibility: hidden !important;
+  }
+
+  .mascot-stage-shell {
+    position: absolute;
+    bottom: 3.75rem;
+    left: 0;
+    transform-origin: bottom left;
+    will-change: opacity, transform;
+  }
+  .mascot-stage-shell[data-open="false"] {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.92);
+    visibility: hidden;
+    pointer-events: none;
+    transition:
+      opacity 180ms var(--md-sys-motion-emphasized),
+      transform 220ms var(--md-sys-motion-emphasized),
+      visibility 0ms linear 220ms;
+  }
+  .mascot-stage-shell[data-open="true"] {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    visibility: visible;
+    pointer-events: auto;
+    transition:
+      opacity 220ms var(--md-sys-motion-emphasized),
+      transform 320ms var(--md-sys-motion-emphasized),
+      visibility 0ms linear 0ms;
+  }
+
+  .mascot-viewport {
+    width: 248px;
+    height: 328px;
+    transition:
+      width 240ms var(--md-sys-motion-shape),
+      height 240ms var(--md-sys-motion-shape);
+  }
+  .mascot-stage-shell[data-expanded="true"] .mascot-viewport {
+    width: 312px;
+    height: 412px;
+  }
+
+  .mascot-speech-pill {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0) scale(0.96);
+    visibility: hidden;
+    transition:
+      opacity 200ms var(--md-sys-motion-emphasized),
+      transform 240ms var(--md-sys-motion-emphasized),
+      visibility 0ms linear 240ms;
+  }
+  .mascot-speech-pill[data-visible="true"] {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    visibility: visible;
+    transition:
+      opacity 200ms var(--md-sys-motion-emphasized),
+      transform 260ms var(--md-sys-motion-emphasized),
+      visibility 0ms linear 0ms;
+  }
+
+  .mascot-credits-popover[data-open="false"] {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.96);
+    visibility: hidden;
+    pointer-events: none;
+    transition:
+      opacity 160ms var(--md-sys-motion-emphasized),
+      transform 180ms var(--md-sys-motion-emphasized),
+      visibility 0ms linear 180ms;
+  }
+  .mascot-credits-popover[data-open="true"] {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    visibility: visible;
+    pointer-events: auto;
+    transition:
+      opacity 200ms var(--md-sys-motion-emphasized),
+      transform 260ms var(--md-sys-motion-emphasized),
+      visibility 0ms linear 0ms;
+  }
+
+  .mascot-dock-fab {
+    border-radius: 16px;
+    cursor: pointer;
+    transition:
+      border-radius 220ms var(--md-sys-motion-shape),
+      background-color 200ms var(--md-sys-motion-emphasized),
+      transform 200ms var(--md-sys-motion-shape);
+  }
+  .mascot-dock-fab:active {
+    transform: scale(0.94);
+    border-radius: 12px;
+  }
+  .mascot-dock-fab[data-open="true"] {
+    border-radius: 24px;
+    background-color: var(--md-sys-color-tertiary-container);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .mascot-dock-fab:hover {
+      border-radius: 24px;
+      background-color: var(--md-sys-color-surface-container-highest);
+    }
+    .mascot-dock-fab[data-open="true"]:hover {
+      background-color: var(--md-sys-color-tertiary-container);
+    }
+  }
+</style>

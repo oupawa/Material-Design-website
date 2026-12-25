@@ -34,6 +34,7 @@ export interface SiteConfig {
   features: {
     search: boolean;
     musicPlayer: boolean;
+    mascot: boolean;
     comments: boolean;
     moments: boolean;
     gallery: boolean;
@@ -82,6 +83,7 @@ export const siteConfig: SiteConfig = {
   features: {
     search: true,
     musicPlayer: true,
+    mascot: true,
     comments: true,
     moments: true,
     gallery: true,

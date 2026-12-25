@@ -1,4 +1,4 @@
-const CACHE_NAME = 'sonetto-pwa-v3';
+const CACHE_NAME = 'sonetto-pwa-v4';
 const PRECACHE_URLS = ['/', '/manifest.webmanifest', '/favicon.svg'];
 
 const BYPASS_PREFIXES = [
@@ -6,6 +6,7 @@ const BYPASS_PREFIXES = [
   '/api/turnstile',
   '/api/likes',
   '/api/music',
+  '/api/model-asset',
   '/api/rss-feed',
   '/api/sponsors',
   '/api/afdian-webhook',

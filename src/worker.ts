@@ -45,10 +45,26 @@ interface ExecutionContextLike {
   waitUntil(promise: Promise<unknown>): void;
 }
 
+interface R2ObjectBodyLike {
+  body: ReadableStream<Uint8Array>;
+  size: number;
+  etag?: string;
+  httpMetadata?: {
+    contentType?: string;
+  };
+}
+
+interface R2BucketLike {
+  get(key: string): Promise<R2ObjectBodyLike | null>;
+  head(key: string): Promise<{ size: number; etag?: string; httpMetadata?: { contentType?: string } } | null>;
+}
+
 interface Env {
   ASSETS: FetcherLike;
   SITE_KV?: KVNamespaceLike;
   SPONSORS_KV?: KVNamespaceLike;
+  MODEL_R2?: R2BucketLike;
+  MODEL_ASSET_ENTRY?: string;
   AFDIAN_USER_ID?: string;
   AFDIAN_TOKEN?: string;
   AFDIAN_WEBHOOK_SECRET?: string;
@@ -4466,6 +4482,173 @@ async function handleFontFileProxyRoute(request: Request, url: URL): Promise<Res
   }
 }
 
+/* ============================================================================
+   Private 3D / MMD Model Asset Proxy (Cloudflare R2 -> Same-Origin + Turnstile)
+   Keeps distributed .pmx / texture files completely out of public GitHub repos,
+   blocks direct URL downloads & external hotlinking, and fails gracefully when
+   MODEL_R2 is not yet bound or populated.
+   ============================================================================ */
+const DEFAULT_MODEL_R2_ENTRY = 'mmd/marsha/Marsha Rosenhart配布用.pmx';
+const ALLOWED_MODEL_ASSET_EXT_RE = /\.(pmx|pmd|vmd|vpd|png|jpe?g|webp|bmp|tga|sph|spa)$/i;
+
+function guessModelAssetContentType(key: string): string {
+  const lower = key.toLowerCase();
+  if (lower.endsWith('.png')) return 'image/png';
+  if (lower.endsWith('.webp')) return 'image/webp';
+  if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
+  if (lower.endsWith('.bmp')) return 'image/bmp';
+  if (lower.endsWith('.tga')) return 'image/x-tga';
+  if (lower.endsWith('.sph') || lower.endsWith('.spa')) return 'image/png';
+  return 'application/octet-stream';
+}
+
+function normalizeModelR2Key(rawPath: string): string | null {
+  let decoded = '';
+  try {
+    decoded = decodeURIComponent(rawPath);
+  } catch {
+    return null;
+  }
+  const normalized = decoded.replace(/\\/g, '/').replace(/^\/+/, '').trim();
+  if (
+    !normalized ||
+    normalized.length > 240 ||
+    normalized.includes('..') ||
+    normalized.includes('//') ||
+    /[\x00-\x1f\x7f]/.test(normalized)
+  ) {
+    return null;
+  }
+  if (!normalized.startsWith('mmd/') || !ALLOWED_MODEL_ASSET_EXT_RE.test(normalized)) {
+    return null;
+  }
+  return normalized;
+}
+
+function isProtectedModelFetchAllowed(request: Request, url: URL): boolean {
+  const secFetchMode = (request.headers.get('Sec-Fetch-Mode') || '').toLowerCase();
+  const secFetchDest = (request.headers.get('Sec-Fetch-Dest') || '').toLowerCase();
+  // Block direct address-bar / iframe / document navigation to raw .pmx or texture files
+  if (secFetchMode === 'navigate' || secFetchDest === 'document' || secFetchDest === 'iframe') {
+    return false;
+  }
+  const secFetchSite = (request.headers.get('Sec-Fetch-Site') || '').toLowerCase();
+  if (secFetchSite) {
+    if (secFetchSite !== 'same-origin') return false;
+  }
+  const origin = request.headers.get('Origin');
+  if (origin && origin !== url.origin) {
+    return false;
+  }
+  const referer = request.headers.get('Referer');
+  if (referer) {
+    try {
+      if (new URL(referer).origin !== url.origin) return false;
+    } catch {
+      return false;
+    }
+  }
+  // Require at least one explicit same-origin browser fetch signal
+  return secFetchSite === 'same-origin' || origin === url.origin || Boolean(referer);
+}
+
+async function handleModelAssetRoute(request: Request, env: Env, url: URL): Promise<Response> {
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    return jsonResponse({ ok: false, error: 'Method Not Allowed' }, 405, 'no-store');
+  }
+
+  const subPath = url.pathname.replace(/^\/api\/model-asset\/?/, '');
+  const entryKey = normalizeModelR2Key(env.MODEL_ASSET_ENTRY?.trim() || DEFAULT_MODEL_R2_ENTRY) || DEFAULT_MODEL_R2_ENTRY;
+
+  // Lightweight availability check for the 3D mascot UI
+  if (subPath === 'status' || subPath === 'status/') {
+    if (!env.MODEL_R2) {
+      return jsonResponse(
+        { ok: true, available: false, reason: 'r2_unbound', modelUrl: '' },
+        200,
+        'no-store'
+      );
+    }
+    try {
+      const head = await env.MODEL_R2.head(entryKey);
+      if (!head) {
+        return jsonResponse(
+          { ok: true, available: false, reason: 'model_missing', modelUrl: '' },
+          200,
+          'no-store'
+        );
+      }
+      const encodedPath = entryKey
+        .split('/')
+        .map((seg) => encodeURIComponent(seg))
+        .join('/');
+      return jsonResponse(
+        { ok: true, available: true, modelUrl: `/api/model-asset/${encodedPath}` },
+        200,
+        'private, max-age=60'
+      );
+    } catch {
+      return jsonResponse(
+        { ok: true, available: false, reason: 'r2_error', modelUrl: '' },
+        200,
+        'no-store'
+      );
+    }
+  }
+
+  if (!env.MODEL_R2) {
+    return jsonResponse({ ok: false, error: 'Private model storage not configured' }, 404, 'no-store');
+  }
+
+  if (!isProtectedModelFetchAllowed(request, url)) {
+    return jsonResponse({ ok: false, error: 'Direct download or hotlinking is not permitted' }, 403, 'no-store');
+  }
+
+  if (isTurnstileEnabled(env) && !(await hasValidHumanPass(request, env))) {
+    return jsonResponse({ ok: false, error: 'Human verification required' }, 403, 'no-store');
+  }
+
+  const key = normalizeModelR2Key(subPath);
+  if (!key) {
+    return jsonResponse({ ok: false, error: 'Invalid model asset path' }, 400, 'no-store');
+  }
+
+  try {
+    if (request.method === 'HEAD') {
+      const head = await env.MODEL_R2.head(key);
+      if (!head) return new Response(null, { status: 404, headers: { 'Cache-Control': 'no-store' } });
+      return new Response(null, {
+        status: 200,
+        headers: {
+          'Content-Type': head.httpMetadata?.contentType || guessModelAssetContentType(key),
+          'Content-Length': String(head.size),
+          'Cache-Control': 'private, max-age=3600',
+          'Content-Disposition': 'inline',
+          'X-Robots-Tag': 'noindex, nofollow',
+        },
+      });
+    }
+
+    const obj = await env.MODEL_R2.get(key);
+    if (!obj) {
+      return jsonResponse({ ok: false, error: 'Asset not found' }, 404, 'no-store');
+    }
+
+    const headers = new Headers({
+      'Content-Type': obj.httpMetadata?.contentType || guessModelAssetContentType(key),
+      'Content-Length': String(obj.size),
+      'Cache-Control': 'private, max-age=3600',
+      'Content-Disposition': 'inline',
+      'X-Robots-Tag': 'noindex, nofollow',
+      'Vary': 'Origin, Referer, Cookie',
+    });
+    if (obj.etag) headers.set('ETag', obj.etag);
+    return new Response(obj.body, { status: 200, headers });
+  } catch {
+    return jsonResponse({ ok: false, error: 'Failed to read private model asset' }, 502, 'no-store');
+  }
+}
+
 async function routeWorkerRequest(request: Request, env: Env, ctx: ExecutionContextLike, url: URL): Promise<Response> {
     // 0. Cloudflare Turnstile Human Verification API
     if (url.pathname === '/api/turnstile/verify' || url.pathname === '/api/turnstile/verify/') {
@@ -4536,6 +4719,11 @@ async function routeWorkerRequest(request: Request, env: Env, ctx: ExecutionCont
     }
     if (url.pathname === '/api/music/room' || url.pathname === '/api/music/room/') {
       return handleMusicRoomRoute(request, env, url);
+    }
+
+    // 4d. Private Cloudflare R2 3D / MMD Model Proxy (same-origin + Turnstile protected)
+    if (url.pathname === '/api/model-asset' || url.pathname.startsWith('/api/model-asset/')) {
+      return handleModelAssetRoute(request, env, url);
     }
 
     // 5. Live Sponsors Endpoint

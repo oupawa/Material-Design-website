@@ -745,6 +745,22 @@ import { wallpaperConfig } from '../config';
             </div>
           </section>
 
+          <!-- Desktop Bottom-Left 3D Mascot Dock -->
+          <section class="m3e-seg-item hidden space-y-3 p-4 lg:block">
+            <div class="flex items-center gap-3">
+              <span class="m3e-icon-badge tone-mix-pt h-8 w-8">
+                <Icon name="auto_awesome" size={16} />
+              </span>
+              <h3 class="text-xs font-bold tracking-wide text-on-surface">
+                左下角 3D 看板娘
+              </h3>
+            </div>
+            <div class="md3-segmented grid w-full grid-cols-2" data-setting-group="mascotDock">
+              <button type="button" data-value="true">显示</button>
+              <button type="button" data-value="false">隐藏</button>
+            </div>
+          </section>
+
           <!-- Language (i18n) -->
           <section class="m3e-seg-item space-y-3 p-4">
             <div class="flex items-center gap-3">
@@ -1541,10 +1557,11 @@ import { wallpaperConfig } from '../config';
         btn.classList.toggle('active', isMatch);
       });
 
-      const groups = ['mode', 'variant', 'contrast', 'wallpaper', 'postLayout', 'sidebar', 'font', 'lang'] as const;
+      const groups = ['mode', 'variant', 'contrast', 'wallpaper', 'postLayout', 'sidebar', 'font', 'lang', 'mascotDock'] as const;
       for (const group of groups) {
         document.querySelectorAll<HTMLElement>(`[data-setting-group="${group}"] [data-value]`).forEach((btn) => {
-          const active = String(btn.dataset.value) === String(prefs[group]);
+          const val = group === 'mascotDock' ? String(prefs.mascotDock !== false) : String(prefs[group]);
+          const active = String(btn.dataset.value) === val;
           btn.classList.toggle('active', active);
           btn.setAttribute('aria-pressed', active ? 'true' : 'false');
           btn.dataset.selected = active ? 'true' : 'false';
@@ -1976,6 +1993,8 @@ import { wallpaperConfig } from '../config';
           if (val === undefined) return;
           if (key === 'contrast') {
             getApi()?.updatePrefs({ contrast: Number(val) });
+          } else if (key === 'mascotDock') {
+            getApi()?.updatePrefs({ mascotDock: val === 'true' });
           } else {
             getApi()?.updatePrefs({ [key]: val });
           }
