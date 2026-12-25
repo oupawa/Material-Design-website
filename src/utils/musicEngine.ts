@@ -200,6 +200,8 @@ export class SonettoMusicEngine {
   private consecutiveErrors = 0;
   private skipTimer: number | null = null;
   private fadeRafId = 0;
+  private fadeTimerId: number | null = null;
+  private fadeFinishFn: (() => void) | null = null;
   private listeners = new Set<MusicListener>();
   private timeListeners = new Set<MusicTimeListener>();
   private lastMediaPosSyncMs = 0;
@@ -275,6 +277,8 @@ export class SonettoMusicEngine {
     });
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) {
+        // Complete any in-flight volume crossfade immediately because Chromium freezes rAF in background tabs
+        this.flushFadeNow();
         this.stopPlaybackClock();
       } else if (this.isPlaying && !this.audio.paused) {
         this.smoothTime = this.audio.currentTime || 0;
@@ -542,7 +546,14 @@ export class SonettoMusicEngine {
 
     this.audio.addEventListener('playing', () => {
       this.smoothTime = this.audio.currentTime || 0;
+      this.syncMediaSessionPlaybackState();
+      this.syncMediaPosition();
       this.startPlaybackClock();
+    });
+
+    this.audio.addEventListener('seeked', () => {
+      this.smoothTime = this.audio.currentTime || 0;
+      this.syncMediaPosition();
     });
 
     this.audio.addEventListener('waiting', () => {
@@ -554,9 +565,10 @@ export class SonettoMusicEngine {
       this.smoothTime = this.audio.currentTime || 0;
       if (!this.isPlaying) {
         this.isPlaying = true;
-        this.syncMediaSessionPlaybackState();
         this.emit();
       }
+      this.syncMediaSessionPlaybackState();
+      this.syncMediaPosition();
       if (this.audio.readyState >= 2) {
         this.startPlaybackClock();
       }
@@ -567,8 +579,11 @@ export class SonettoMusicEngine {
       this.flushListeningTick();
       if (this.isPlaying && !this.audio.ended) {
         this.isPlaying = false;
-        this.syncMediaSessionPlaybackState();
         this.emit();
+      }
+      if (!this.audio.ended) {
+        this.syncMediaSessionPlaybackState();
+        this.syncMediaPosition();
       }
     });
 
@@ -603,8 +618,15 @@ export class SonettoMusicEngine {
         ms.setActionHandler(action, handler);
       } catch {}
     };
-    safeHandler('play', () => void this.playCurrentTrack());
-    safeHandler('pause', () => this.pause());
+    safeHandler('play', () => {
+      void this.playCurrentTrack(document.hidden);
+    });
+    safeHandler('pause', () => {
+      this.pause(document.hidden);
+    });
+    safeHandler('stop', () => {
+      this.pause(true);
+    });
     safeHandler('previoustrack', () => this.prev());
     safeHandler('nexttrack', () => this.next());
     safeHandler('seekbackward', (details) => {
@@ -760,29 +782,57 @@ export class SonettoMusicEngine {
       cancelAnimationFrame(this.fadeRafId);
       this.fadeRafId = 0;
     }
+    if (this.fadeTimerId !== null) {
+      window.clearTimeout(this.fadeTimerId);
+      this.fadeTimerId = null;
+    }
+    this.fadeFinishFn = null;
+  }
+
+  private flushFadeNow(): void {
+    const finish = this.fadeFinishFn;
+    if (finish) {
+      finish();
+    }
   }
 
   private fadeAudioVolume(from: number, to: number, durationMs: number, onDone?: () => void): void {
     this.cancelFade();
-    if (!this.prefs.crossfade || durationMs <= 0) {
-      this.audio.volume = Math.max(0, Math.min(1, to));
+    const clampedTo = Math.max(0, Math.min(1, to));
+    // Never depend on requestAnimationFrame when tab is hidden — browsers suspend rAF in background tabs,
+    // which would freeze Windows SMTC play/pause volume fades and prevent doPause() from firing!
+    if (!this.prefs.crossfade || durationMs <= 0 || document.hidden) {
+      this.audio.volume = clampedTo;
       onDone?.();
       return;
     }
+
+    let finished = false;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      this.cancelFade();
+      this.audio.volume = clampedTo;
+      onDone?.();
+    };
+    this.fadeFinishFn = finish;
+
     const start = performance.now();
     const step = (ts: number) => {
+      if (finished) return;
       const t = Math.min(1, (ts - start) / durationMs);
       const eased = 1 - Math.pow(1 - t, 3);
-      this.audio.volume = Math.max(0, Math.min(1, from + (to - from) * eased));
-      if (t < 1) {
+      this.audio.volume = Math.max(0, Math.min(1, from + (clampedTo - from) * eased));
+      if (t < 1 && !document.hidden) {
         this.fadeRafId = requestAnimationFrame(step);
       } else {
-        this.fadeRafId = 0;
-        onDone?.();
+        finish();
       }
     };
     this.audio.volume = Math.max(0, Math.min(1, from));
     this.fadeRafId = requestAnimationFrame(step);
+    // Safety timer guarantees fade completion even if rAF is throttled right as user switches tabs
+    this.fadeTimerId = window.setTimeout(finish, durationMs + 90);
   }
 
   async loadPlaylist(playlistId: string, forceRefresh = false, autoPlay = false): Promise<void> {
@@ -1044,6 +1094,7 @@ export class SonettoMusicEngine {
   }
 
   async playCurrentTrack(skipFade = false): Promise<void> {
+    this.cancelFade();
     if (!this.hasLoadedRemotePlaylist && this.cfg.mode === 'meting') {
       await this.ensurePlaylistLoaded();
     }
@@ -1053,24 +1104,21 @@ export class SonettoMusicEngine {
       this.emit();
       return;
     }
-    this.statusHint = '加载音频中...';
     const switchedTrack = this.loadedTrackSrc !== t.src;
     if (switchedTrack) {
+      this.statusHint = '加载音频中...';
       this.loadedTrackSrc = t.src;
       this.audio.src = t.src;
       this.syncMediaSessionMetadata();
       void this.loadLyricsForTrack(t);
       void this.refreshCoverPalette(t);
+      this.emit();
     }
-    this.emit();
 
     const targetVol = this.isMuted ? 0 : this.volume;
+    const shouldFade = !skipFade && !document.hidden && this.prefs.crossfade && targetVol > 0.02;
     try {
-      if (!skipFade && this.prefs.crossfade && targetVol > 0.02) {
-        this.audio.volume = 0.01;
-      } else {
-        this.audio.volume = targetVol;
-      }
+      this.audio.volume = shouldFade ? 0.01 : targetVol;
       await this.audio.play();
       this.isPlaying = true;
       this.consecutiveErrors = 0;
@@ -1080,10 +1128,14 @@ export class SonettoMusicEngine {
         this.playedTrackMarks.add(t.id);
         recordTrackPlay({ id: t.id, title: t.title, artist: t.artist, cover: t.cover });
       }
-      if (!skipFade && this.prefs.crossfade && targetVol > 0.02) {
+      if (shouldFade) {
         this.fadeAudioVolume(0.01, targetVol, 210);
+      } else {
+        this.audio.volume = targetVol;
       }
+      this.syncMediaSessionMetadata();
       this.syncMediaSessionPlaybackState();
+      this.syncMediaPosition();
       this.emit();
       this.broadcastRoomStateIfActive();
     } catch {
@@ -1091,23 +1143,33 @@ export class SonettoMusicEngine {
     }
   }
 
-  pause(): void {
+  pause(skipFade = false): void {
     if (this.skipTimer !== null) {
       window.clearTimeout(this.skipTimer);
       this.skipTimer = null;
     }
+    this.cancelFade();
     this.consecutiveErrors = 0;
     this.flushListeningTick();
     const doPause = () => {
+      this.cancelFade();
       this.audio.pause();
       this.audio.volume = this.isMuted ? 0 : this.volume;
       this.isPlaying = false;
       this.statusHint = '';
       this.syncMediaSessionPlaybackState();
+      this.syncMediaPosition();
       this.emit();
       this.broadcastRoomStateIfActive();
     };
-    if (this.prefs.crossfade && !this.audio.paused && !this.isMuted && this.audio.volume > 0.03) {
+    const shouldFade =
+      !skipFade &&
+      !document.hidden &&
+      this.prefs.crossfade &&
+      !this.audio.paused &&
+      !this.isMuted &&
+      this.audio.volume > 0.03;
+    if (shouldFade) {
       this.fadeAudioVolume(this.audio.volume, 0.01, 150, doPause);
     } else {
       doPause();
@@ -1144,7 +1206,7 @@ export class SonettoMusicEngine {
     }
     this.emit();
     if (autoPlay) {
-      void this.playCurrentTrack();
+      void this.playCurrentTrack(document.hidden);
     } else {
       if (t) void this.loadLyricsForTrack(t);
       this.broadcastRoomStateIfActive();
