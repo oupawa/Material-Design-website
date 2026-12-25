@@ -55,6 +55,7 @@ export interface UserPrefs {
   mascotAutoShow: boolean; // auto-show 3D model when cloud asset is configured
   mascotScale: number; // 60..160 % scale for 3D mascot viewport
   mascotFraming: 'upper' | 'full' | 'closeup'; // camera framing preset
+  mascotSubtitleLang: 'zh' | 'en' | 'both'; // subtitle display mode (Chinese, English, or Bilingual)
 }
 
 // Bumped to v3 so users immediately receive the high-legibility SPEC_2025 palette
@@ -92,6 +93,7 @@ export function getDefaultPrefs(): UserPrefs {
     mascotAutoShow: false,
     mascotScale: 100,
     mascotFraming: 'upper',
+    mascotSubtitleLang: 'both',
   };
 }
 
@@ -1221,7 +1223,13 @@ export function updatePrefs(partial: Partial<UserPrefs>): UserPrefs {
   const themeOnly = keys.length > 0 && keys.every((k) => k === 'mode');
   const mascotOnly =
     keys.length > 0 &&
-    keys.every((k) => k === 'mascotScale' || k === 'mascotFraming' || k === 'mascotAutoShow');
+    keys.every(
+      (k) =>
+        k === 'mascotScale' ||
+        k === 'mascotFraming' ||
+        k === 'mascotAutoShow' ||
+        k === 'mascotSubtitleLang'
+    );
   applyPrefs(next, true, { themeOnly, mascotOnly });
   return next;
 }

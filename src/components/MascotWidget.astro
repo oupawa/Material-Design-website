@@ -8,6 +8,8 @@ const serializedConfig = JSON.stringify({
   statusEndpoint: mascotConfig.statusEndpoint,
   localDevModelUrl: mascotConfig.localDevModelUrl,
   defaultFraming: mascotConfig.defaultFraming,
+  defaultSubtitleLang: mascotConfig.defaultSubtitleLang,
+  dialogues: mascotConfig.dialogues,
 });
 ---
 
@@ -17,38 +19,78 @@ const serializedConfig = JSON.stringify({
     transition:persist="lumina-3d-mascot"
     data-mascot-config={serializedConfig}
     data-open="false"
-    class="mascot-root pointer-events-none fixed bottom-5 left-5 z-[44] hidden lg:block"
+    class="mascot-root pointer-events-none fixed bottom-[5.25rem] left-3 z-[44] lg:bottom-5 lg:left-5"
   >
     <!-- Expanded 3D Mascot Floating Stage -->
     <div
       id="mascot-stage-shell"
       data-open="false"
       aria-hidden="true"
-      class="mascot-stage-shell relative flex flex-col justify-end"
+      class="mascot-stage-shell relative flex flex-col items-start justify-end"
     >
+      <!-- M3 Expressive Voice Subtitle Card (adapts cleanly to ZH / EN / Bilingual on Desktop & Mobile) -->
+      <aside
+        id="mascot-subtitle-card"
+        data-visible="false"
+        data-sub-lang={mascotConfig.defaultSubtitleLang}
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+        class="mascot-subtitle-card mb-2 self-start rounded-[20px] bg-surface-container-high/94 px-3.5 py-2.5 text-on-surface shadow-xl ring-1 ring-outline-variant/45 backdrop-blur-md sm:mb-2.5 sm:px-4 sm:py-3"
+      >
+        <div class="mb-1.5 flex items-center justify-between gap-2">
+          <div class="flex min-w-0 items-center gap-1.5">
+            <span
+              id="mascot-sub-title"
+              class="shrink-0 rounded-full bg-secondary-container/90 px-2 py-0.5 text-[10px] font-bold tracking-wide text-on-secondary-container"
+            >
+              初遇
+            </span>
+            <span class="truncate text-[10px] font-bold tracking-wider text-on-surface-variant/75">
+              Marsha
+            </span>
+          </div>
+          <button
+            id="mascot-sub-close"
+            type="button"
+            class="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full text-on-surface-variant transition-colors hover:bg-on-surface/10 hover:text-on-surface"
+            aria-label="关闭当前字幕"
+            title="关闭字幕"
+          >
+            <Icon name="close" size={14} />
+          </button>
+        </div>
+
+        <div class="mascot-sub-scroll max-h-[28vh] overflow-y-auto overscroll-contain sm:max-h-[196px]">
+          <p id="mascot-sub-zh" class="mascot-sub-zh" lang="zh-CN"></p>
+          <p id="mascot-sub-en" class="mascot-sub-en" lang="en"></p>
+        </div>
+      </aside>
+
       <!-- Live Transparent 3D Stage -->
       <div
         id="mascot-viewport"
-        class="mascot-viewport relative overflow-hidden overscroll-contain rounded-[28px]"
+        data-mode="idle"
+        class="mascot-viewport relative overflow-hidden overscroll-contain rounded-[24px] sm:rounded-[28px]"
       >
         <!-- Soft Monet Ground Halo (visible only when a 3D model is active) -->
         <div
           id="mascot-halo"
           aria-hidden="true"
-          class="pointer-events-none absolute inset-x-6 bottom-2 hidden h-14 rounded-full bg-primary-container/35 blur-2xl"
+          class="pointer-events-none absolute inset-x-5 bottom-1.5 hidden h-12 rounded-full bg-primary-container/35 blur-2xl sm:inset-x-6 sm:bottom-2 sm:h-14"
         />
 
         <!-- WebGL Transparent Canvas -->
         <canvas
           id="mascot-canvas"
           class="relative z-10 block h-full w-full cursor-pointer touch-none overscroll-contain active:cursor-grabbing"
-          aria-label="3D 模型交互舞台，点击切换表情"
+          aria-label="3D 模型交互舞台，点击切换表情与台词"
         />
 
         <!-- State 1: Loading Overlay -->
         <div
           id="mascot-loading-panel"
-          class="hidden absolute inset-0 z-20 flex-col items-center justify-center gap-3 rounded-[28px] bg-surface-container-high/92 p-5 text-center shadow-xl ring-1 ring-outline-variant/45 backdrop-blur-md"
+          class="hidden absolute inset-0 z-20 flex-col items-center justify-center gap-3 rounded-[24px] bg-surface-container-high/92 p-4 text-center shadow-xl ring-1 ring-outline-variant/45 backdrop-blur-md sm:rounded-[28px] sm:p-5"
         >
           <M3LoadingIndicator size="sm" contained label="正在加载 3D 模型" />
           <div class="space-y-1">
@@ -60,7 +102,7 @@ const serializedConfig = JSON.stringify({
         <!-- State 2: Local Preview / Waiting Card -->
         <div
           id="mascot-setup-panel"
-          class="hidden absolute inset-0 z-20 flex-col justify-between rounded-[28px] bg-surface-container-high/95 p-4 text-on-surface shadow-2xl ring-1 ring-outline-variant/45 backdrop-blur-md"
+          class="hidden absolute inset-0 z-20 flex-col justify-between rounded-[24px] bg-surface-container-high/95 p-4 text-on-surface shadow-2xl ring-1 ring-outline-variant/45 backdrop-blur-md sm:rounded-[28px]"
         >
           <div class="flex items-center justify-between gap-2">
             <div class="flex items-center gap-2.5">
@@ -118,11 +160,14 @@ const serializedConfig = JSON.stringify({
 
 <script>
   import type { MascotExpressionInfo, MascotFraming, MmdMascotEngine } from '../utils/mmdMascotEngine';
+  import type { MascotDialogueLine, MascotSubtitleLang } from '../data/mascotDialogues';
 
   interface MascotClientConfig {
     statusEndpoint: string;
     localDevModelUrl: string;
     defaultFraming: MascotFraming;
+    defaultSubtitleLang: MascotSubtitleLang;
+    dialogues: MascotDialogueLine[];
   }
 
   interface MascotPublicState {
@@ -153,6 +198,12 @@ const serializedConfig = JSON.stringify({
     const halo = document.getElementById('mascot-halo');
     const canvas = document.getElementById('mascot-canvas') as HTMLCanvasElement | null;
 
+    const subtitleCard = document.getElementById('mascot-subtitle-card');
+    const subTitleEl = document.getElementById('mascot-sub-title');
+    const subZhEl = document.getElementById('mascot-sub-zh');
+    const subEnEl = document.getElementById('mascot-sub-en');
+    const subCloseBtn = document.getElementById('mascot-sub-close');
+
     const loadingPanel = document.getElementById('mascot-loading-panel');
     const loadingPct = document.getElementById('mascot-loading-pct');
     const setupPanel = document.getElementById('mascot-setup-panel');
@@ -163,17 +214,24 @@ const serializedConfig = JSON.stringify({
     const zipInput = document.getElementById('mascot-zip-input') as HTMLInputElement | null;
     const openSettingsBtn = document.getElementById('mascot-open-settings-btn');
 
+    const dialogues: MascotDialogueLine[] = Array.isArray(cfg.dialogues) ? cfg.dialogues : [];
+
     let isOpen = false;
     let isLoading = false;
     let hasLoadedModel = false;
     let cloudAvailable = false;
     let engine: MmdMascotEngine | null = null;
     let framing: MascotFraming = cfg.defaultFraming || 'upper';
+    let subtitleLang: MascotSubtitleLang = cfg.defaultSubtitleLang || 'both';
     let expressions: MascotExpressionInfo[] = [];
     let activeExpressionId: string | null = null;
     let modelName = '';
     let pointerDownPos: { x: number; y: number } | null = null;
     let lastAutoProbeAt = 0;
+
+    let currentDialogueIndex = -1;
+    let subtitleTimer: number | null = null;
+    let subtitleHovering = false;
 
     const getLumina = () =>
       (window as unknown as Record<
@@ -183,6 +241,7 @@ const serializedConfig = JSON.stringify({
             mascotAutoShow?: boolean;
             mascotScale?: number;
             mascotFraming?: MascotFraming;
+            mascotSubtitleLang?: MascotSubtitleLang;
           };
           updatePrefs?: (patch: Record<string, unknown>) => void;
           showSnackbar?: (m: string) => void;
@@ -203,6 +262,69 @@ const serializedConfig = JSON.stringify({
       window.dispatchEvent(new CustomEvent('lumina:mascot-state', { detail: state }));
     };
 
+    const clearSubtitleTimer = () => {
+      if (subtitleTimer !== null) {
+        window.clearTimeout(subtitleTimer);
+        subtitleTimer = null;
+      }
+    };
+
+    const hideSubtitle = () => {
+      clearSubtitleTimer();
+      if (subtitleCard) {
+        subtitleCard.dataset.visible = 'false';
+      }
+    };
+
+    const pickInitialDialogueIndex = (): number => {
+      if (dialogues.length === 0) return -1;
+      const hour = new Date().getHours();
+      const targetTitle =
+        hour >= 5 && hour < 11 ? '朝晨' : hour >= 19 || hour < 5 ? '夜暮' : '初遇';
+      const idx = dialogues.findIndex((d) => d.title === targetTitle);
+      return idx >= 0 ? idx : 0;
+    };
+
+    const scheduleSubtitleAutoHide = (line: MascotDialogueLine) => {
+      clearSubtitleTimer();
+      if (subtitleHovering) return;
+      const zhLen = subtitleLang === 'en' ? 0 : line.zh.length;
+      const enLen = subtitleLang === 'zh' ? 0 : Math.round(line.en.length * 0.52);
+      const readingMs = Math.max(6800, Math.min(13500, 3400 + (zhLen + enLen) * 58));
+      subtitleTimer = window.setTimeout(() => {
+        if (!subtitleHovering) {
+          hideSubtitle();
+        }
+      }, readingMs);
+    };
+
+    const renderSubtitleLine = (index: number, forceShow = true) => {
+      if (!subtitleCard || dialogues.length === 0) return;
+      const safeIdx = ((index % dialogues.length) + dialogues.length) % dialogues.length;
+      const line = dialogues[safeIdx];
+      currentDialogueIndex = safeIdx;
+
+      subtitleCard.dataset.subLang = subtitleLang;
+      if (subTitleEl) subTitleEl.textContent = line.title;
+      if (subZhEl) subZhEl.textContent = line.zh;
+      if (subEnEl) subEnEl.textContent = line.en;
+
+      const scrollWrap = subtitleCard.querySelector<HTMLElement>('.mascot-sub-scroll');
+      if (scrollWrap) scrollWrap.scrollTop = 0;
+
+      if (forceShow && isOpen && hasLoadedModel) {
+        subtitleCard.dataset.visible = 'true';
+        scheduleSubtitleAutoHide(line);
+      }
+    };
+
+    const showNextDialogue = () => {
+      if (dialogues.length === 0 || !isOpen || !hasLoadedModel) return;
+      const nextIdx =
+        currentDialogueIndex < 0 ? pickInitialDialogueIndex() : (currentDialogueIndex + 1) % dialogues.length;
+      renderSubtitleLine(nextIdx, true);
+    };
+
     const syncFromPrefs = () => {
       try {
         const prefs = getLumina()?.loadPrefs?.();
@@ -218,6 +340,19 @@ const serializedConfig = JSON.stringify({
           engine?.setFraming(framing);
         }
 
+        const nextSubLang = prefs?.mascotSubtitleLang;
+        if (
+          (nextSubLang === 'zh' || nextSubLang === 'en' || nextSubLang === 'both') &&
+          nextSubLang !== subtitleLang
+        ) {
+          subtitleLang = nextSubLang;
+          if (subtitleCard) subtitleCard.dataset.subLang = subtitleLang;
+          if (isOpen && hasLoadedModel && dialogues.length > 0) {
+            const idx = currentDialogueIndex >= 0 ? currentDialogueIndex : pickInitialDialogueIndex();
+            renderSubtitleLine(idx, true);
+          }
+        }
+
         if (isOpen && engine) {
           requestAnimationFrame(() => engine?.resize());
         }
@@ -225,11 +360,13 @@ const serializedConfig = JSON.stringify({
     };
 
     const syncPanels = (mode: 'loading' | 'setup' | 'ready', title?: string, msg?: string) => {
+      if (viewport) viewport.dataset.mode = mode;
       loadingPanel?.classList.toggle('hidden', mode !== 'loading');
       loadingPanel?.classList.toggle('flex', mode === 'loading');
       setupPanel?.classList.toggle('hidden', mode !== 'setup');
       setupPanel?.classList.toggle('flex', mode === 'setup');
       halo?.classList.toggle('hidden', mode !== 'ready');
+      if (mode !== 'ready') hideSubtitle();
       if (title && setupTitle) setupTitle.textContent = title;
       if (msg && setupMessage) setupMessage.textContent = msg;
     };
@@ -250,6 +387,9 @@ const serializedConfig = JSON.stringify({
           syncPanels('ready');
           publishState();
           requestAnimationFrame(() => engine?.resize());
+          if (isOpen && dialogues.length > 0) {
+            renderSubtitleLine(pickInitialDialogueIndex(), true);
+          }
         },
       });
       engine.setFraming(framing);
@@ -319,7 +459,7 @@ const serializedConfig = JSON.stringify({
     };
 
     const autoProbeCloudSilently = async (force = false) => {
-      if (isLoading || hasLoadedModel || window.innerWidth < 1024) return;
+      if (isLoading || hasLoadedModel) return;
       const now = Date.now();
       if (!force && now - lastAutoProbeAt < 4000) return;
       lastAutoProbeAt = now;
@@ -376,16 +516,40 @@ const serializedConfig = JSON.stringify({
         stageShell.setAttribute('aria-hidden', open ? 'false' : 'true');
       }
       if (!open) {
+        hideSubtitle();
         engine?.pause();
       } else if (hasLoadedModel) {
         syncPanels('ready');
         engine?.resume();
         requestAnimationFrame(() => engine?.resize());
+        if (dialogues.length > 0) {
+          const idx = currentDialogueIndex >= 0 ? currentDialogueIndex : pickInitialDialogueIndex();
+          renderSubtitleLine(idx, true);
+        }
       } else if (autoProbe) {
         void probeAndLoadCloudModel(false);
       }
       publishState();
     };
+
+    // Subtitle card interactions
+    subCloseBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      hideSubtitle();
+    });
+    subtitleCard?.addEventListener('pointerenter', () => {
+      subtitleHovering = true;
+      clearSubtitleTimer();
+    });
+    subtitleCard?.addEventListener('pointerleave', () => {
+      subtitleHovering = false;
+      if (subtitleCard.dataset.visible === 'true' && currentDialogueIndex >= 0) {
+        clearSubtitleTimer();
+        subtitleTimer = window.setTimeout(() => {
+          if (!subtitleHovering) hideSubtitle();
+        }, 2800);
+      }
+    });
 
     // Controls bindings
     setupCloseBtn?.addEventListener('click', () => {
@@ -424,7 +588,7 @@ const serializedConfig = JSON.stringify({
     viewport?.addEventListener('dragleave', onDragLeave);
     viewport?.addEventListener('drop', onDrop);
 
-    // Tap canvas (without orbit drag) cycles through available facial expressions
+    // Tap canvas (without orbit drag): cycle facial expression AND advance Marsha's bilingual subtitle
     canvas?.addEventListener('pointerdown', (e) => {
       pointerDownPos = { x: e.clientX, y: e.clientY };
     });
@@ -441,6 +605,7 @@ const serializedConfig = JSON.stringify({
           publishState();
         }
         engine?.triggerTapReaction();
+        showNextDialogue();
       }
     });
 
@@ -493,19 +658,20 @@ const serializedConfig = JSON.stringify({
       if (!engine || !isOpen) return;
       const fs =
         document.documentElement.dataset.musicFullscreen === 'true' ||
-        document.documentElement.dataset.immersive === 'true';
+        document.documentElement.dataset.immersive === 'true' ||
+        document.documentElement.dataset.readerBar === 'true';
       if (fs) engine.pause();
       else engine.resume();
     });
     mo.observe(document.documentElement, {
       attributes: true,
-      attributeFilter: ['data-music-fullscreen', 'data-immersive'],
+      attributeFilter: ['data-music-fullscreen', 'data-immersive', 'data-reader-bar'],
     });
 
     syncFromPrefs();
     publishState();
 
-    // Automatically detect cloud-hosted 3D model on desktop page load
+    // Automatically detect cloud-hosted 3D model on page load
     void autoProbeCloudSilently(true);
   }
 
@@ -517,7 +683,8 @@ const serializedConfig = JSON.stringify({
 
 <style>
   :global(html[data-immersive="true"]) .mascot-root,
-  :global(html[data-music-fullscreen="true"]) .mascot-root {
+  :global(html[data-music-fullscreen="true"]) .mascot-root,
+  :global(html[data-reader-bar="true"]) .mascot-root {
     opacity: 0 !important;
     pointer-events: none !important;
     visibility: hidden !important;
@@ -544,21 +711,152 @@ const serializedConfig = JSON.stringify({
     opacity: 1;
     transform: translate3d(0, 0, 0) scale(1);
     visibility: visible;
-    pointer-events: auto;
+    pointer-events: none;
     transition:
       opacity 220ms var(--md-sys-motion-emphasized),
       transform 320ms var(--md-sys-motion-emphasized),
       visibility 0ms linear 0ms;
   }
+  .mascot-stage-shell[data-open="true"] .mascot-viewport {
+    pointer-events: auto;
+  }
 
+  /* Responsive 3D Viewport Sizing: compact & non-intrusive on Mobile, generous on Desktop */
   .mascot-viewport {
-    width: clamp(148px, calc(248px * var(--md-mascot-scale, 1)), min(420px, 42vw));
-    height: clamp(196px, calc(328px * var(--md-mascot-scale, 1)), min(560px, 72vh));
+    width: clamp(118px, calc(156px * var(--md-mascot-scale, 1)), min(216px, 55vw));
+    height: clamp(156px, calc(206px * var(--md-mascot-scale, 1)), min(286px, 38vh));
     transition:
       width 180ms var(--md-sys-motion-shape),
       height 180ms var(--md-sys-motion-shape);
   }
+  .mascot-viewport[data-mode="setup"] {
+    min-width: min(244px, calc(100vw - 24px));
+    min-height: 244px;
+  }
+
+  @media (min-width: 640px) {
+    .mascot-viewport {
+      width: clamp(138px, calc(198px * var(--md-mascot-scale, 1)), min(296px, 40vw));
+      height: clamp(184px, calc(262px * var(--md-mascot-scale, 1)), min(392px, 54vh));
+    }
+  }
+
+  @media (min-width: 1024px) {
+    .mascot-viewport {
+      width: clamp(148px, calc(248px * var(--md-mascot-scale, 1)), min(420px, 42vw));
+      height: clamp(196px, calc(328px * var(--md-mascot-scale, 1)), min(560px, 72vh));
+    }
+  }
+
   :global(html.md3-mascot-resizing) .mascot-viewport {
     transition: none !important;
+  }
+
+  /* M3 Expressive 3-Mode Bilingual Subtitle Card */
+  .mascot-subtitle-card {
+    width: min(calc(100vw - 24px), 366px);
+    max-width: calc(100vw - 24px);
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.97);
+    visibility: hidden;
+    pointer-events: none;
+    transform-origin: bottom left;
+    transition:
+      opacity 200ms var(--md-sys-motion-emphasized),
+      transform 240ms var(--md-sys-motion-emphasized),
+      width 220ms var(--md-sys-motion-shape),
+      visibility 0ms linear 220ms;
+  }
+  .mascot-subtitle-card[data-visible="true"] {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    visibility: visible;
+    pointer-events: auto;
+    transition:
+      opacity 220ms var(--md-sys-motion-emphasized),
+      transform 260ms var(--md-sys-motion-emphasized),
+      width 220ms var(--md-sys-motion-shape),
+      visibility 0ms linear 0ms;
+  }
+
+  @media (min-width: 640px) {
+    .mascot-subtitle-card[data-sub-lang="zh"] {
+      width: clamp(256px, 27vw, 360px);
+    }
+    .mascot-subtitle-card[data-sub-lang="en"] {
+      width: clamp(272px, 29vw, 392px);
+    }
+    .mascot-subtitle-card[data-sub-lang="both"] {
+      width: clamp(288px, 31vw, 420px);
+    }
+  }
+
+  /* Subtle hidden scrollbar inside subtitle overflow container */
+  .mascot-sub-scroll {
+    scrollbar-width: none;
+  }
+  .mascot-sub-scroll::-webkit-scrollbar {
+    display: none;
+  }
+
+  /* 3-Mode Typography Adaptation */
+  .mascot-sub-zh {
+    font-size: 0.8125rem;
+    line-height: 1.62;
+    font-weight: 500;
+    color: var(--md-sys-color-on-surface);
+    word-break: break-word;
+  }
+  .mascot-sub-en {
+    font-size: 0.75rem;
+    line-height: 1.54;
+    font-weight: 400;
+    color: var(--md-sys-color-on-surface-variant);
+    overflow-wrap: break-word;
+  }
+
+  /* Mode 1: Chinese Only */
+  .mascot-subtitle-card[data-sub-lang="zh"] .mascot-sub-en {
+    display: none;
+  }
+
+  /* Mode 2: English Only — elevate English to crisp primary legibility */
+  .mascot-subtitle-card[data-sub-lang="en"] .mascot-sub-zh {
+    display: none;
+  }
+  .mascot-subtitle-card[data-sub-lang="en"] .mascot-sub-en {
+    font-size: 0.8125rem;
+    line-height: 1.58;
+    font-weight: 500;
+    color: var(--md-sys-color-on-surface);
+  }
+
+  /* Mode 3: Bilingual — clear primary Chinese + hairline divider + calm secondary English */
+  .mascot-subtitle-card[data-sub-lang="both"] .mascot-sub-zh {
+    font-weight: 600;
+    line-height: 1.58;
+  }
+  .mascot-subtitle-card[data-sub-lang="both"] .mascot-sub-en {
+    margin-top: 0.5rem;
+    padding-top: 0.5rem;
+    border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 42%, transparent);
+  }
+
+  @media (min-width: 640px) {
+    .mascot-sub-zh,
+    .mascot-subtitle-card[data-sub-lang="en"] .mascot-sub-en {
+      font-size: 0.84375rem;
+    }
+    .mascot-subtitle-card[data-sub-lang="both"] .mascot-sub-en {
+      font-size: 0.78125rem;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .mascot-stage-shell,
+    .mascot-viewport,
+    .mascot-subtitle-card {
+      transition-duration: 0.01ms !important;
+    }
   }
 </style>
