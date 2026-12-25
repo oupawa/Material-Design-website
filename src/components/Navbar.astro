@@ -206,6 +206,9 @@ function getBadgeTone(key?: string, fallbackIdx = 0): string {
 <div
   id="mobile-drawer-overlay"
   data-open="false"
+  role="dialog"
+  aria-modal="true"
+  aria-label="移动端导航菜单"
   class="mobile-drawer-backdrop fixed inset-0 z-50 overflow-hidden bg-black/45 backdrop-blur-[3px] lg:hidden"
   aria-hidden="true"
 >
@@ -252,6 +255,7 @@ function getBadgeTone(key?: string, fallbackIdx = 0): string {
                     <a
                       href={sub.href}
                       target={sub.external ? '_blank' : undefined}
+                      rel={sub.external ? 'noopener noreferrer' : undefined}
                       aria-current={subActive ? 'page' : undefined}
                       class:list={[
                         'md3-ripple flex h-12 items-center gap-3 rounded-full pl-2.5 pr-4 text-sm font-bold transition-colors',
@@ -529,6 +533,8 @@ function getBadgeTone(key?: string, fallbackIdx = 0): string {
 </style>
 
 <script>
+  import { createFocusTrapController } from '../utils/focusTrap';
+
   function setupNavbar() {
     const topbar = document.getElementById('site-topbar');
     if (!topbar || topbar.dataset.bound === 'true') return;
@@ -702,6 +708,7 @@ function getBadgeTone(key?: string, fallbackIdx = 0): string {
 
     const closeBtn = document.getElementById('mobile-menu-close');
     const overlay = document.getElementById('mobile-drawer-overlay');
+    const drawerFocusTrap = overlay ? createFocusTrapController(overlay) : null;
 
     const setMoreExpanded = (expanded: boolean) => {
       document.getElementById('mobile-nav-more-btn')?.setAttribute('aria-expanded', expanded ? 'true' : 'false');
@@ -720,12 +727,14 @@ function getBadgeTone(key?: string, fallbackIdx = 0): string {
       overlay.dataset.open = 'true';
       overlay.setAttribute('aria-hidden', 'false');
       setMoreExpanded(true);
+      drawerFocusTrap?.activate(closeBtn);
     };
     const closeDrawer = () => {
       if (!overlay || overlay.dataset.open !== 'true') return;
       overlay.dataset.open = 'false';
       overlay.setAttribute('aria-hidden', 'true');
       setMoreExpanded(false);
+      drawerFocusTrap?.deactivate(true);
       getLuminaApi()?.unlockPageScroll?.('mobile-drawer', 260);
     };
 
@@ -778,6 +787,7 @@ function getBadgeTone(key?: string, fallbackIdx = 0): string {
       () => {
         closeTimers.forEach((id) => window.clearTimeout(id));
         closeTimers.clear();
+        drawerFocusTrap?.deactivate(false);
         ac.abort();
       },
       { once: true }

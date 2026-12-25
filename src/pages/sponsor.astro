@@ -150,7 +150,7 @@ import { sponsorConfig } from '../config';
     const safeAvatar = s.avatar && /^https:\/\//i.test(s.avatar) ? escapeHtml(s.avatar) : '';
 
     const avatarHtml = safeAvatar
-      ? `<img src="${safeAvatar}" alt="${safeName}" loading="lazy" referrerpolicy="no-referrer" class="h-10 w-10 shrink-0 rounded-full object-cover bg-primary-container" onerror="this.style.display='none';this.nextElementSibling.style.display='inline-flex'" /><span style="display:none" class="m3e-icon-badge tone-primary h-10 w-10 text-sm font-extrabold">${initial}</span>`
+      ? `<img src="${safeAvatar}" alt="${safeName}" loading="lazy" referrerpolicy="no-referrer" data-sponsor-avatar="true" class="h-10 w-10 shrink-0 rounded-full object-cover bg-primary-container" /><span class="sponsor-avatar-fallback m3e-icon-badge tone-primary hidden h-10 w-10 text-sm font-extrabold">${initial}</span>`
       : `<span class="m3e-icon-badge tone-primary h-10 w-10 text-sm font-extrabold">${initial}</span>`;
 
     return `
@@ -190,6 +190,16 @@ import { sponsorConfig } from '../config';
       // Remove any previously injected live cards before inserting fresh ones
       grid.querySelectorAll('[data-live-supporter="true"]').forEach((el) => el.remove());
       grid.insertAdjacentHTML('afterbegin', liveList.map(buildSponsorCardHtml).join(''));
+      grid.querySelectorAll<HTMLImageElement>('img[data-sponsor-avatar="true"]').forEach((img) => {
+        img.addEventListener(
+          'error',
+          () => {
+            img.classList.add('hidden');
+            img.nextElementSibling?.classList.remove('hidden');
+          },
+          { once: true }
+        );
+      });
       section.classList.remove('hidden');
 
       if (badge) {
@@ -203,15 +213,23 @@ import { sponsorConfig } from '../config';
   }
 
   function setupSponsorPage() {
-    const tabs = Array.from(document.querySelectorAll<HTMLButtonElement>('#sponsor-method-tabs [data-method-idx]'));
-    const panels = Array.from(document.querySelectorAll<HTMLElement>('.sponsor-panel'));
-    tabs.forEach((tab) => {
-      tab.addEventListener('click', () => {
-        const idx = tab.dataset.methodIdx;
-        tabs.forEach((t) => t.classList.toggle('active', t === tab));
-        panels.forEach((p) => p.classList.toggle('hidden', p.dataset.panelIdx !== idx));
+    const tabGroup = document.getElementById('sponsor-method-tabs');
+    if (tabGroup && tabGroup.dataset.bound !== 'true') {
+      tabGroup.dataset.bound = 'true';
+      const tabs = Array.from(tabGroup.querySelectorAll<HTMLButtonElement>('[data-method-idx]'));
+      const panels = Array.from(document.querySelectorAll<HTMLElement>('.sponsor-panel'));
+      tabs.forEach((tab) => {
+        tab.addEventListener('click', () => {
+          const idx = tab.dataset.methodIdx;
+          tabs.forEach((t) => {
+            const active = t === tab;
+            t.classList.toggle('active', active);
+            t.setAttribute('aria-selected', active ? 'true' : 'false');
+          });
+          panels.forEach((p) => p.classList.toggle('hidden', p.dataset.panelIdx !== idx));
+        });
       });
-    });
+    }
 
     loadLiveSponsors();
   }

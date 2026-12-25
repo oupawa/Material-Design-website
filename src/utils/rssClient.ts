@@ -54,31 +54,110 @@ export function estimateReadingMetrics(text: string): { wordCount: number; readi
   return { wordCount, readingMinutes };
 }
 
+const CLIENT_RSS_ALLOWED_TAGS = new Set([
+  'P', 'BR', 'HR', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6',
+  'STRONG', 'B', 'EM', 'I', 'U', 'S', 'DEL', 'MARK', 'CODE', 'PRE',
+  'BLOCKQUOTE', 'UL', 'OL', 'LI', 'DL', 'DT', 'DD',
+  'A', 'IMG', 'FIGURE', 'FIGCAPTION',
+  'TABLE', 'THEAD', 'TBODY', 'TFOOT', 'TR', 'TH', 'TD',
+  'SPAN', 'DIV', 'SUP', 'SUB', 'SMALL', 'ABBR', 'DETAILS', 'SUMMARY',
+]);
+const CLIENT_RSS_DROP_SUBTREE = new Set([
+  'SCRIPT', 'STYLE', 'SVG', 'MATH', 'IFRAME', 'OBJECT', 'EMBED',
+  'NOSCRIPT', 'TEMPLATE', 'FORM', 'INPUT', 'BUTTON', 'TEXTAREA', 'SELECT',
+  'META', 'LINK', 'BASE',
+]);
+
+function sanitizeClientRssUrl(raw: string, allowMailto: boolean): string {
+  const cleaned = raw.replace(/[\u0000-\u001f\u007f]+/g, '').trim();
+  if (!cleaned) return '';
+  try {
+    const u = new URL(cleaned);
+    if (u.protocol === 'https:' || u.protocol === 'http:') {
+      return u.protocol === 'http:' ? u.toString().replace(/^http:\/\//i, 'https://') : u.toString();
+    }
+    if (allowMailto && u.protocol === 'mailto:') {
+      return u.toString();
+    }
+  } catch {
+    // Reject relative/malformed/javascript URLs
+  }
+  return '';
+}
+
 export function sanitizeRssClientHtml(rawHtml: string): string {
   if (!rawHtml) return '';
   const parser = new DOMParser();
   const doc = parser.parseFromString(rawHtml, 'text/html');
-  const blockedTags = 'script,style,iframe,object,embed,form,input,button,textarea,select,meta,link,base';
-  doc.querySelectorAll(blockedTags).forEach((el) => el.remove());
-  doc.querySelectorAll('*').forEach((el) => {
-    for (const attr of Array.from(el.attributes)) {
-      const name = attr.name.toLowerCase();
-      const val = attr.value.trim();
-      if (name.startsWith('on') || name === 'style') {
-        el.removeAttribute(attr.name);
-      } else if ((name === 'href' || name === 'src') && /^(?:javascript|vbscript|data):/i.test(val)) {
-        el.setAttribute(attr.name, '#');
-      }
+  const outDoc = document.implementation.createHTMLDocument('');
+
+  const cloneSafeNode = (node: Node): Node | null => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      return outDoc.createTextNode(node.textContent || '');
     }
-    if (el.tagName === 'A') {
-      el.setAttribute('target', '_blank');
-      el.setAttribute('rel', 'noopener noreferrer');
-    } else if (el.tagName === 'IMG') {
-      el.setAttribute('loading', 'lazy');
-      el.setAttribute('referrerpolicy', 'no-referrer');
+    if (node.nodeType !== Node.ELEMENT_NODE) return null;
+    const el = node as Element;
+    const tag = el.tagName.toUpperCase();
+    if (CLIENT_RSS_DROP_SUBTREE.has(tag)) return null;
+
+    if (!CLIENT_RSS_ALLOWED_TAGS.has(tag)) {
+      const frag = outDoc.createDocumentFragment();
+      el.childNodes.forEach((child) => {
+        const safeChild = cloneSafeNode(child);
+        if (safeChild) frag.appendChild(safeChild);
+      });
+      return frag;
     }
+
+    const safeEl = outDoc.createElement(tag.toLowerCase());
+    if (tag === 'A') {
+      const safeHref = sanitizeClientRssUrl(el.getAttribute('href') || '', true);
+      if (safeHref) safeEl.setAttribute('href', safeHref);
+      const title = (el.getAttribute('title') || '').trim();
+      if (title) safeEl.setAttribute('title', title.slice(0, 200));
+      safeEl.setAttribute('target', '_blank');
+      safeEl.setAttribute('rel', 'noopener noreferrer');
+    } else if (tag === 'IMG') {
+      const safeSrc = sanitizeClientRssUrl(el.getAttribute('src') || '', false);
+      if (!safeSrc) return null;
+      safeEl.setAttribute('src', safeSrc);
+      const alt = (el.getAttribute('alt') || '').trim();
+      if (alt) safeEl.setAttribute('alt', alt.slice(0, 240));
+      const title = (el.getAttribute('title') || '').trim();
+      if (title) safeEl.setAttribute('title', title.slice(0, 200));
+      const w = (el.getAttribute('width') || '').trim();
+      const h = (el.getAttribute('height') || '').trim();
+      if (/^\d{1,4}$/.test(w)) safeEl.setAttribute('width', w);
+      if (/^\d{1,4}$/.test(h)) safeEl.setAttribute('height', h);
+      safeEl.setAttribute('loading', 'lazy');
+      safeEl.setAttribute('decoding', 'async');
+      safeEl.setAttribute('referrerpolicy', 'no-referrer');
+      return safeEl;
+    } else if (tag === 'TH' || tag === 'TD') {
+      const cs = (el.getAttribute('colspan') || '').trim();
+      const rs = (el.getAttribute('rowspan') || '').trim();
+      if (/^\d{1,2}$/.test(cs)) safeEl.setAttribute('colspan', cs);
+      if (/^\d{1,2}$/.test(rs)) safeEl.setAttribute('rowspan', rs);
+    } else if (tag === 'ABBR') {
+      const title = (el.getAttribute('title') || '').trim();
+      if (title) safeEl.setAttribute('title', title.slice(0, 200));
+    }
+
+    el.childNodes.forEach((child) => {
+      const safeChild = cloneSafeNode(child);
+      if (safeChild) safeEl.appendChild(safeChild);
+    });
+    return safeEl;
+  };
+
+  const frag = outDoc.createDocumentFragment();
+  doc.body.childNodes.forEach((child) => {
+    const safeChild = cloneSafeNode(child);
+    if (safeChild) frag.appendChild(safeChild);
   });
-  return doc.body.innerHTML.trim();
+  const wrapper = outDoc.createElement('div');
+  wrapper.appendChild(frag);
+  return wrapper.innerHTML.trim();
 }
 
 export function parseRssXmlClientSide(xmlText: string, source: RssSubscriptionSource): RssFeedPayload {

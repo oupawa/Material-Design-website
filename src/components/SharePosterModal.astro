@@ -52,6 +52,8 @@ const { title, description, category, date } = Astro.props;
 </div>
 
 <script>
+  import { createFocusTrapController } from '../utils/focusTrap';
+
   function wrapText(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, maxWidth: number, lineHeight: number, maxLines: number): number {
     const chars = Array.from(text);
     let line = '';
@@ -102,15 +104,17 @@ const { title, description, category, date } = Astro.props;
       if (!ctx) return;
 
       const styles = getComputedStyle(document.documentElement);
-      const cSurface = styles.getPropertyValue('--md-sys-color-surface').trim() || '#f9f9ff';
-      const cContainer = styles.getPropertyValue('--md-sys-color-surface-container-low').trim() || '#f3f3fa';
-      const cPrimary = styles.getPropertyValue('--md-sys-color-primary').trim() || '#295da5';
-      const cPrimaryCont = styles.getPropertyValue('--md-sys-color-primary-container').trim() || '#d6e3ff';
-      const cOnPrimaryCont = styles.getPropertyValue('--md-sys-color-on-primary-container').trim() || '#001b3d';
-      const cTertiaryCont = styles.getPropertyValue('--md-sys-color-tertiary-container').trim() || '#f9d8fe';
-      const cOnSurface = styles.getPropertyValue('--md-sys-color-on-surface').trim() || '#191c20';
-      const cOnSurfaceVar = styles.getPropertyValue('--md-sys-color-on-surface-variant').trim() || '#44474e';
-      const cOutline = styles.getPropertyValue('--md-sys-color-outline-variant').trim() || '#c4c6d0';
+      const isDark = document.documentElement.classList.contains('dark');
+      const cSurface = styles.getPropertyValue('--md-sys-color-surface').trim() || (isDark ? '#121318' : '#faf8ff');
+      const cContainer = styles.getPropertyValue('--md-sys-color-surface-container-low').trim() || (isDark ? '#1a1b21' : '#f4f3fa');
+      const cPrimary = styles.getPropertyValue('--md-sys-color-primary').trim() || (isDark ? '#bbc5ee' : '#4a5c92');
+      const cOnPrimary = styles.getPropertyValue('--md-sys-color-on-primary').trim() || (isDark ? '#1a2c5b' : '#ffffff');
+      const cPrimaryCont = styles.getPropertyValue('--md-sys-color-primary-container').trim() || (isDark ? '#324478' : '#dbe1ff');
+      const cOnPrimaryCont = styles.getPropertyValue('--md-sys-color-on-primary-container').trim() || (isDark ? '#dbe1ff' : '#01174b');
+      const cTertiaryCont = styles.getPropertyValue('--md-sys-color-tertiary-container').trim() || (isDark ? '#5a3b58' : '#fdd6f7');
+      const cOnSurface = styles.getPropertyValue('--md-sys-color-on-surface').trim() || (isDark ? '#e3e2e9' : '#1a1b21');
+      const cOnSurfaceVar = styles.getPropertyValue('--md-sys-color-on-surface-variant').trim() || (isDark ? '#c5c6d0' : '#45464f');
+      const cOutline = styles.getPropertyValue('--md-sys-color-outline-variant').trim() || (isDark ? '#45464f' : '#c5c6d0');
 
       const w = canvas.width;
       const h = canvas.height;
@@ -152,7 +156,7 @@ const { title, description, category, date } = Astro.props;
       roundRect(ctx, 92, 240, catW, 50, 25);
       ctx.fillStyle = cPrimary;
       ctx.fill();
-      ctx.fillStyle = '#ffffff';
+      ctx.fillStyle = cOnPrimary;
       ctx.fillText(catText, 114, 273);
 
       // Date Pill
@@ -206,16 +210,20 @@ const { title, description, category, date } = Astro.props;
         showSnackbar?: (msg: string) => void;
       }>).__LUMINA__;
 
+    const posterFocusTrap = createFocusTrapController(backdrop);
+
     const open = () => {
       drawPoster();
       getApi()?.lockPageScroll?.('poster-modal');
       backdrop.dataset.open = 'true';
       backdrop.setAttribute('aria-hidden', 'false');
+      posterFocusTrap.activate(closeBtn);
     };
     const close = () => {
       if (backdrop.dataset.open !== 'true') return;
       backdrop.dataset.open = 'false';
       backdrop.setAttribute('aria-hidden', 'true');
+      posterFocusTrap.deactivate(true);
       getApi()?.unlockPageScroll?.('poster-modal', 220);
     };
 
@@ -242,7 +250,14 @@ const { title, description, category, date } = Astro.props;
       { signal }
     );
 
-    document.addEventListener('astro:before-swap', () => ac.abort(), { once: true });
+    document.addEventListener(
+      'astro:before-swap',
+      () => {
+        posterFocusTrap.deactivate(false);
+        ac.abort();
+      },
+      { once: true }
+    );
   }
 
   document.addEventListener('astro:page-load', setupPosterModal);

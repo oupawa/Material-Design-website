@@ -119,13 +119,16 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
               aria-label={`切换查看 ${sub.name}`}
             >
               {sub.iconUrl ? (
-                <span class="relative flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-surface-container-highest">
+                <span class:list={['m3e-icon-badge relative h-10 w-10 overflow-hidden', sub.tone]}>
+                  <Icon name="rss" size={19} />
                   <img
                     src={sub.iconUrl}
                     alt={sub.name}
                     loading="lazy"
+                    decoding="async"
                     referrerpolicy="no-referrer"
-                    class="h-full w-full object-cover"
+                    data-rss-icon="true"
+                    class="absolute inset-0 h-full w-full object-cover"
                   />
                 </span>
               ) : (
@@ -135,13 +138,13 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
               )}
               <div class="min-w-0 flex-1">
                 <div class="flex flex-wrap items-center gap-2">
-                  <span class="truncate text-sm font-extrabold text-on-surface">{sub.name}</span>
+                  <span class="text-sm font-extrabold leading-snug text-on-surface line-clamp-2 sm:truncate">{sub.name}</span>
                   <span class="shrink-0 rounded-full bg-primary-container px-2 py-0.5 text-[10px] font-bold text-on-primary-container">
                     {sub.category}
                   </span>
                 </div>
-                <p class="mt-0.5 line-clamp-1 text-xs text-on-surface-variant">{sub.description}</p>
-                <p class="mt-0.5 truncate font-mono text-[11px] text-primary">{sub.feedUrl}</p>
+                <p class="mt-0.5 line-clamp-2 text-xs leading-relaxed text-on-surface-variant">{sub.description}</p>
+                <p class="mt-0.5 break-all font-mono text-[11px] text-primary line-clamp-1">{sub.feedUrl}</p>
               </div>
             </button>
 
@@ -399,6 +402,9 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
 
     const loadFeed = async (source: RssSubscriptionSource, forceRefresh = false) => {
       activeSource = source;
+      root.querySelectorAll<HTMLElement>('[data-feed-source-row]').forEach((row) => {
+        row.classList.toggle('is-active-source', row.dataset.feedSourceRow === source.id);
+      });
       const seq = ++fetchSeq;
       renderLoading(source);
 
@@ -461,6 +467,15 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
     );
 
     document.addEventListener('astro:before-swap', () => ac.abort(), { once: true });
+
+    root.querySelectorAll<HTMLImageElement>('img[data-rss-icon="true"]').forEach((img) => {
+      const hideBroken = () => img.classList.add('hidden');
+      if (img.complete && img.naturalWidth === 0) {
+        hideBroken();
+      } else {
+        img.addEventListener('error', hideBroken, { once: true, signal });
+      }
+    });
 
     if (activeSource) {
       void loadFeed(activeSource, false);

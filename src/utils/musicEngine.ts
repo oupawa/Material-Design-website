@@ -211,6 +211,7 @@ export class SonettoMusicEngine {
   private lyricReqSeq = 0;
   private paletteReqSeq = 0;
   private playlistReqSeq = 0;
+  private hasLoadedRemotePlaylist = false;
   private lastStatTickMs = 0;
   private statTimerId: number | null = null;
   private playedTrackMarks = new Set<string>();
@@ -281,15 +282,28 @@ export class SonettoMusicEngine {
       }
     });
 
-    // Auto-load initial playlist
+    // Defer heavy remote playlist/lyric/cover network requests until user enters /music, opens player, or plays
     const allPl = this.getAllPlaylists();
     const initialPl =
       allPl.find((p) => p.id === this.prefs.activePlaylistId) || allPl[0] || null;
     if (cfg.mode === 'meting' && initialPl) {
       this.prefs.activePlaylistId = initialPl.id;
-      void this.loadPlaylist(initialPl.id, false, false);
+      if (window.location.pathname.startsWith('/music')) {
+        void this.ensurePlaylistLoaded();
+      }
     } else if (this.tracks[0]) {
       void this.refreshCoverPalette(this.tracks[0]);
+    }
+  }
+
+  async ensurePlaylistLoaded(): Promise<void> {
+    if (this.hasLoadedRemotePlaylist || this.cfg.mode !== 'meting') return;
+    this.hasLoadedRemotePlaylist = true;
+    const allPl = this.getAllPlaylists();
+    const initialPl =
+      allPl.find((p) => p.id === this.prefs.activePlaylistId) || allPl[0] || null;
+    if (initialPl) {
+      await this.loadPlaylist(initialPl.id, false, false);
     }
   }
 
@@ -703,8 +717,13 @@ export class SonettoMusicEngine {
       this.emit();
     });
     if (typeof MutationObserver !== 'undefined') {
+      let lastIsDark = document.documentElement.classList.contains('dark');
       const mo = new MutationObserver(() => {
-        this.emit();
+        const nextIsDark = document.documentElement.classList.contains('dark');
+        if (nextIsDark !== lastIsDark) {
+          lastIsDark = nextIsDark;
+          this.emit();
+        }
       });
       mo.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
     }
@@ -767,6 +786,7 @@ export class SonettoMusicEngine {
   }
 
   async loadPlaylist(playlistId: string, forceRefresh = false, autoPlay = false): Promise<void> {
+    this.hasLoadedRemotePlaylist = true;
     const all = this.getAllPlaylists();
     const pl = all.find((p) => p.id === playlistId) || all[0];
     if (!pl) return;
@@ -1024,6 +1044,9 @@ export class SonettoMusicEngine {
   }
 
   async playCurrentTrack(skipFade = false): Promise<void> {
+    if (!this.hasLoadedRemotePlaylist && this.cfg.mode === 'meting') {
+      await this.ensurePlaylistLoaded();
+    }
     const t = this.getCurrentTrack();
     if (!t || !t.src) {
       this.statusHint = '当前曲目无音频链接';
@@ -1237,6 +1260,9 @@ export class SonettoMusicEngine {
   }
 
   setFullscreenOpen(open: boolean): void {
+    if (open) {
+      void this.ensurePlaylistLoaded();
+    }
     const changed = this.isFullscreenOpen !== open;
     this.isFullscreenOpen = open;
     const api = (window as unknown as Record<string, any>).__LUMINA__;

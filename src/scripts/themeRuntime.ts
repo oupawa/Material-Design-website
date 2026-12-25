@@ -889,6 +889,16 @@ function updateDynamicMonetFavicon(bgHex: string, fgHex: string): void {
   });
 }
 
+function ensureSerifFontLoaded(): void {
+  if (typeof document === 'undefined') return;
+  if (document.getElementById('sonetto-serif-font-link')) return;
+  const link = document.createElement('link');
+  link.id = 'sonetto-serif-font-link';
+  link.rel = 'stylesheet';
+  link.href = 'https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@400..900&display=swap';
+  document.head.appendChild(link);
+}
+
 export function applyPrefs(prefs: UserPrefs, persist = true, options?: { silent?: boolean }): void {
   const root = document.documentElement;
   const isDark = resolveIsDark(prefs.mode);
@@ -897,6 +907,9 @@ export function applyPrefs(prefs: UserPrefs, persist = true, options?: { silent?
   root.dataset.wallpaper = prefs.wallpaper;
   root.dataset.sidebar = prefs.sidebar;
   root.dataset.font = prefs.font;
+  if (prefs.font === 'serif') {
+    ensureSerifFontLoaded();
+  }
   root.dataset.postLayout = prefs.postLayout;
   root.dataset.colorSpec = '2025';
   root.dataset.variant = prefs.variant;

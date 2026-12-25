@@ -1,4 +1,8 @@
 User-agent: *
 Allow: /
+Disallow: /admin
+Disallow: /verify
+Disallow: /api/
+Disallow: /rss/read
 
 Sitemap: https://sonetto.wiki/sitemap-index.xml

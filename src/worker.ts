@@ -1,7 +1,7 @@
 /**
  * Cloudflare Worker entrypoint for Sonetto_Library (Static Assets + Live Sponsor API + Private Admin CMS).
  *
- * Routes handled by Worker (`run_worker_first: ["/api/*"]` in wrangler.jsonc):
+ * Routes handled by Worker (`run_worker_first: ["/*", ...]` in wrangler.jsonc):
  *  - GET    /api/sponsors           -> Live Afdian sponsors (KV or Edge Cache)
  *  - POST   /api/afdian-webhook     -> Afdian order webhook (refreshes cache, returns {"ec":200,"em":""})
  *  - GET    /api/admin/session      -> Check Admin configuration & login session
@@ -279,6 +279,7 @@ async function queryAfdianPage(
       ts,
       sign,
     }),
+    signal: AbortSignal.timeout(8000),
   });
 
   if (!res.ok) {
@@ -487,10 +488,37 @@ async function verifyAdminPassword(input: string, expected: string): Promise<boo
   return timingSafeEqualStr(h1, h2);
 }
 
+const ADMIN_REVOKED_JTI_PREFIX = 'admin_revoked_jti_v1:';
+const ADMIN_LOGIN_FAIL_PREFIX = 'admin_login_fail_v1:';
+const ADMIN_LOGIN_MAX_FAILS = 8;
+const ADMIN_LOGIN_WINDOW_SEC = 900; // 15 minutes
+
 export async function createAdminSessionToken(secret: string, nowSec = Math.floor(Date.now() / 1000)): Promise<string> {
   const exp = nowSec + ADMIN_SESSION_TTL_SEC;
-  const sig = await hmacSha256Hex(secret, `sonetto-admin-session-v1:${exp}`);
-  return `${exp}.${sig}`;
+  const jti = Array.from(crypto.getRandomValues(new Uint8Array(12)))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+  const sig = await hmacSha256Hex(secret, `sonetto-admin-session-v2:${exp}:${jti}`);
+  return `${exp}.${jti}.${sig}`;
+}
+
+function parseAdminSessionParts(token: string): { exp: number; jti: string; sig: string; legacy: boolean } | null {
+  const parts = token.split('.');
+  if (parts.length === 3) {
+    const [expStr, jti, sig] = parts;
+    if (!/^\d+$/.test(expStr) || !/^[0-9a-f]{16,48}$/.test(jti) || !/^[0-9a-f]{64}$/.test(sig)) return null;
+    const exp = Number(expStr);
+    if (!Number.isFinite(exp)) return null;
+    return { exp, jti, sig, legacy: false };
+  }
+  if (parts.length === 2) {
+    const [expStr, sig] = parts;
+    if (!/^\d+$/.test(expStr) || !/^[0-9a-f]{64}$/.test(sig)) return null;
+    const exp = Number(expStr);
+    if (!Number.isFinite(exp)) return null;
+    return { exp, jti: '', sig, legacy: true };
+  }
+  return null;
 }
 
 export async function verifyAdminSessionToken(
@@ -498,15 +526,37 @@ export async function verifyAdminSessionToken(
   secret: string,
   nowSec = Math.floor(Date.now() / 1000)
 ): Promise<boolean> {
-  const dot = token.indexOf('.');
-  if (dot <= 0) return false;
-  const expStr = token.slice(0, dot);
-  const sig = token.slice(dot + 1);
-  if (!/^\d+$/.test(expStr) || !/^[0-9a-f]{64}$/.test(sig)) return false;
-  const exp = Number(expStr);
-  if (!Number.isFinite(exp) || exp <= nowSec) return false;
-  const expectedSig = await hmacSha256Hex(secret, `sonetto-admin-session-v1:${exp}`);
-  return timingSafeEqualStr(sig, expectedSig);
+  const parsed = parseAdminSessionParts(token);
+  if (!parsed || parsed.exp <= nowSec) return false;
+  const msg = parsed.legacy
+    ? `sonetto-admin-session-v1:${parsed.exp}`
+    : `sonetto-admin-session-v2:${parsed.exp}:${parsed.jti}`;
+  const expectedSig = await hmacSha256Hex(secret, msg);
+  return timingSafeEqualStr(parsed.sig, expectedSig);
+}
+
+async function isAdminSessionActive(token: string, secret: string, env: Env): Promise<boolean> {
+  if (!token || !(await verifyAdminSessionToken(token, secret))) return false;
+  const parsed = parseAdminSessionParts(token);
+  const kv = getSiteKv(env);
+  if (parsed?.jti && kv) {
+    try {
+      const revoked = await kv.get(`${ADMIN_REVOKED_JTI_PREFIX}${parsed.jti}`);
+      if (revoked) return false;
+    } catch {}
+  }
+  return true;
+}
+
+async function revokeAdminSessionToken(token: string, env: Env): Promise<void> {
+  const parsed = parseAdminSessionParts(token);
+  const kv = getSiteKv(env);
+  if (!parsed?.jti || !kv) return;
+  const nowSec = Math.floor(Date.now() / 1000);
+  const ttl = Math.max(60, Math.min(ADMIN_SESSION_TTL_SEC, parsed.exp - nowSec));
+  try {
+    await kv.put(`${ADMIN_REVOKED_JTI_PREFIX}${parsed.jti}`, '1', { expirationTtl: ttl });
+  } catch {}
 }
 
 function getCookie(request: Request, name: string): string {
@@ -515,9 +565,93 @@ function getCookie(request: Request, name: string): string {
     const idx = part.indexOf('=');
     if (idx === -1) continue;
     const k = part.slice(0, idx).trim();
-    if (k === name) return decodeURIComponent(part.slice(idx + 1).trim());
+    if (k === name) {
+      const val = part.slice(idx + 1).trim();
+      try {
+        return decodeURIComponent(val);
+      } catch {
+        return '';
+      }
+    }
   }
   return '';
+}
+
+function isSameOriginBrowserRequest(request: Request, url: URL, requireSignal = false): boolean {
+  const origin = request.headers.get('Origin');
+  if (origin) {
+    if (origin !== url.origin) return false;
+    return true;
+  }
+  const secFetchSite = (request.headers.get('Sec-Fetch-Site') || '').toLowerCase();
+  if (secFetchSite) {
+    return secFetchSite === 'same-origin' || secFetchSite === 'none';
+  }
+  const referer = request.headers.get('Referer');
+  if (referer) {
+    try {
+      return new URL(referer).origin === url.origin;
+    } catch {
+      return false;
+    }
+  }
+  return !requireSignal;
+}
+
+async function readBytesWithLimit(res: Response, maxBytes: number): Promise<Uint8Array | null> {
+  const declared = Number(res.headers.get('content-length') || '0');
+  if (Number.isFinite(declared) && declared > maxBytes) return null;
+  if (!res.body) return new Uint8Array(0);
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        try {
+          await reader.cancel();
+        } catch {}
+        return null;
+      }
+      chunks.push(value);
+    }
+  } finally {
+    try {
+      reader.releaseLock();
+    } catch {}
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return merged;
+}
+
+async function readTextWithLimit(res: Response, maxBytes: number): Promise<string | null> {
+  const bytes = await readBytesWithLimit(res, maxBytes);
+  if (bytes === null) return null;
+  return new TextDecoder().decode(bytes);
+}
+
+async function checkRefreshCooldown(scope: string, cooldownSec = 30): Promise<boolean> {
+  const edgeCache = getEdgeCache();
+  if (!edgeCache) return true;
+  const key = new Request(`https://refresh-lock.sonetto.internal/v1/${encodeURIComponent(scope)}`);
+  try {
+    const hit = await edgeCache.match(key);
+    if (hit) return false;
+    await edgeCache.put(
+      key,
+      new Response('1', { headers: { 'Cache-Control': `public, max-age=${cooldownSec}` } })
+    );
+  } catch {}
+  return true;
 }
 
 function buildSessionCookieHeader(value: string, maxAge: number, isHttps: boolean): string {
@@ -728,6 +862,7 @@ async function githubRequest(
 ): Promise<Response> {
   return fetch(`https://api.github.com${endpoint}`, {
     ...init,
+    signal: init?.signal ?? AbortSignal.timeout(12000),
     headers: {
       Authorization: `Bearer ${token}`,
       Accept: 'application/vnd.github+json',
@@ -751,7 +886,7 @@ async function requireAdminAuth(request: Request, env: Env): Promise<Response | 
     );
   }
   const cookieToken = getCookie(request, ADMIN_COOKIE_NAME);
-  if (!cookieToken || !(await verifyAdminSessionToken(cookieToken, adminPw))) {
+  if (!cookieToken || !(await isAdminSessionActive(cookieToken, adminPw, env))) {
     return jsonResponse({ error: '登录已过期或未登录，请重新输入管理密码' }, 401);
   }
   return null;
@@ -767,12 +902,19 @@ async function handleAdminRoute(request: Request, env: Env, url: URL): Promise<R
   const configured = missing.length === 0;
   const isHttps = url.protocol === 'https:';
 
+  // Enforce same-origin CSRF defense-in-depth on all mutating admin routes
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    if (!isSameOriginBrowserRequest(request, url, true)) {
+      return jsonResponse({ error: 'Cross-origin admin request rejected' }, 403);
+    }
+  }
+
   // 1. GET /api/admin/session
   if (path === '/api/admin/session') {
     if (request.method !== 'GET') return jsonResponse({ error: 'Method Not Allowed' }, 405);
     const cookieToken = getCookie(request, ADMIN_COOKIE_NAME);
     const authenticated =
-      configured && Boolean(cookieToken) && (await verifyAdminSessionToken(cookieToken, adminPw));
+      configured && Boolean(cookieToken) && (await isAdminSessionActive(cookieToken, adminPw, env));
     return jsonResponse({
       configured,
       missing,
@@ -788,6 +930,22 @@ async function handleAdminRoute(request: Request, env: Env, url: URL): Promise<R
     if (!configured) {
       return jsonResponse({ error: `缺少 Cloudflare Secrets：${missing.join(', ')}`, missing }, 503);
     }
+    if (isTurnstileEnabled(env) && !(await hasValidHumanPass(request, env))) {
+      return jsonResponse({ error: '请先完成人机安全验证后再登录' }, 403);
+    }
+    const kv = getSiteKv(env);
+    const clientIp = (request.headers.get('CF-Connecting-IP') || 'unknown').trim();
+    const failKey = `${ADMIN_LOGIN_FAIL_PREFIX}${md5Hex(clientIp)}`;
+    let failCount = 0;
+    if (kv) {
+      try {
+        failCount = Math.max(0, Number(await kv.get(failKey)) || 0);
+      } catch {}
+      if (failCount >= ADMIN_LOGIN_MAX_FAILS) {
+        return jsonResponse({ error: '登录尝试过于频繁，请 15 分钟后再试' }, 429);
+      }
+    }
+
     let body: { password?: string };
     try {
       body = (await request.json()) as { password?: string };
@@ -796,7 +954,17 @@ async function handleAdminRoute(request: Request, env: Env, url: URL): Promise<R
     }
     const inputPw = typeof body.password === 'string' ? body.password : '';
     if (!inputPw || !(await verifyAdminPassword(inputPw, adminPw))) {
+      if (kv) {
+        try {
+          await kv.put(failKey, String(failCount + 1), { expirationTtl: ADMIN_LOGIN_WINDOW_SEC });
+        } catch {}
+      }
       return jsonResponse({ error: '管理密码错误' }, 401);
+    }
+    if (kv && failCount > 0) {
+      try {
+        await kv.delete(failKey);
+      } catch {}
     }
     const sessionToken = await createAdminSessionToken(adminPw);
     return jsonResponse(
@@ -810,6 +978,10 @@ async function handleAdminRoute(request: Request, env: Env, url: URL): Promise<R
   // 3. POST /api/admin/logout
   if (path === '/api/admin/logout') {
     if (request.method !== 'POST') return jsonResponse({ error: 'Method Not Allowed' }, 405);
+    const existingCookie = getCookie(request, ADMIN_COOKIE_NAME);
+    if (existingCookie && adminPw && (await verifyAdminSessionToken(existingCookie, adminPw))) {
+      await revokeAdminSessionToken(existingCookie, env);
+    }
     return jsonResponse(
       { ok: true },
       200,
@@ -1055,7 +1227,12 @@ async function handleAdminRoute(request: Request, env: Env, url: URL): Promise<R
 
     const contentType = request.headers.get('Content-Type') || '';
     if (contentType.includes('multipart/form-data')) {
-      const form = await request.formData();
+      let form: FormData;
+      try {
+        form = await request.formData();
+      } catch {
+        return jsonResponse({ error: '表单数据解析失败' }, 400);
+      }
       const file = form.get('file');
       if (!file || typeof file === 'string') {
         return jsonResponse({ error: '未选择图片文件' }, 400);
@@ -1072,9 +1249,13 @@ async function handleAdminRoute(request: Request, env: Env, url: URL): Promise<R
       origName = body.filename || 'image.png';
       const rawB64 = (body.base64 || '').replace(/^data:image\/[a-zA-Z0-9.+-]+;base64,/, '');
       if (!rawB64) return jsonResponse({ error: '缺少图片数据' }, 400);
-      const bin = atob(rawB64);
-      bytes = new Uint8Array(bin.length);
-      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      try {
+        const bin = atob(rawB64);
+        bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      } catch {
+        return jsonResponse({ error: '图片 Base64 数据格式无效' }, 400);
+      }
     }
 
     if (bytes.byteLength === 0 || bytes.byteLength > MAX_UPLOAD_BYTES) {
@@ -1571,6 +1752,7 @@ async function handleBangumiSearch(q: string, kind: string): Promise<Response> {
         sort: 'match',
         filter: { type: types },
       }),
+      signal: AbortSignal.timeout(7000),
     });
 
     if (v0Res.ok) {
@@ -1732,8 +1914,7 @@ async function handleLikesRoute(request: Request, env: Env, url: URL): Promise<R
 
   // POST /api/likes  { id: string, action: 'like' | 'unlike' }
   if (request.method === 'POST') {
-    const origin = request.headers.get('Origin');
-    if (origin && origin !== url.origin) {
+    if (!isSameOriginBrowserRequest(request, url, true)) {
       return jsonResponse({ error: 'Cross-origin request rejected' }, 403);
     }
 
@@ -1784,6 +1965,8 @@ export function isSafePublicHttpsUrl(raw: string): boolean {
     return false;
   }
   if (parsed.protocol !== 'https:') return false;
+  if (parsed.username || parsed.password) return false;
+  if (parsed.port && parsed.port !== '443') return false;
   const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
   if (!host || !host.includes('.')) return false;
   if (
@@ -1794,9 +1977,37 @@ export function isSafePublicHttpsUrl(raw: string): boolean {
   ) {
     return false;
   }
-  // Reject raw IPv4 / IPv6 literals to prevent SSRF to private or metadata endpoints
-  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.includes(':')) return false;
+  // Reject raw IPv4 / IPv6 / decimal / hex IP literals to prevent SSRF to private or metadata endpoints
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host) || /^0x[0-9a-f]+$/i.test(host) || /^\d+$/.test(host) || host.includes(':')) {
+    return false;
+  }
   return true;
+}
+
+function isAllowedMusicCdnHost(host: string): boolean {
+  const h = host.toLowerCase();
+  return (
+    h.endsWith('music.126.net') ||
+    h.endsWith('gtimg.cn') ||
+    h.endsWith('y.qq.com') ||
+    h.endsWith('kugou.com') ||
+    h.endsWith('kuwo.cn')
+  );
+}
+
+function isAllowedMetingHost(host: string): boolean {
+  const h = host.toLowerCase();
+  return h === 'api.injahow.cn' || h === 'api.qijieya.cn' || h === 'api.i-meto.com' || h === 'music.163.com';
+}
+
+function isAllowedMusicCoverProxyUrl(raw: string): boolean {
+  if (!isSafePublicHttpsUrl(raw)) return false;
+  try {
+    const host = new URL(raw).hostname.toLowerCase();
+    return isAllowedMusicCdnHost(host) || isAllowedMetingHost(host);
+  } catch {
+    return false;
+  }
 }
 
 function extractImageUrlFromJson(data: unknown): string {
@@ -1832,6 +2043,7 @@ async function resolveWallpaperEndpoint(startUrl: string): Promise<{ url: string
     const res = await fetch(current, {
       method: 'GET',
       redirect: 'manual',
+      signal: AbortSignal.timeout(6500),
       headers: {
         'User-Agent': 'Mozilla/5.0 (compatible; Sonetto-Library-Wallpaper/1.0)',
         Accept: 'application/json, text/plain, image/avif, image/webp, image/*;q=0.9, */*;q=0.8',
@@ -1851,19 +2063,25 @@ async function resolveWallpaperEndpoint(startUrl: string): Promise<{ url: string
 
     const ct = (res.headers.get('content-type') || '').toLowerCase();
     if (res.ok && ct.includes('application/json')) {
-      const json = await res.json();
-      const extracted = extractImageUrlFromJson(json);
-      if (extracted) return { url: extracted, resolved: true };
+      const text = await readTextWithLimit(res, 64 * 1024);
+      if (text) {
+        try {
+          const extracted = extractImageUrlFromJson(JSON.parse(text));
+          if (extracted && isSafePublicHttpsUrl(extracted)) return { url: extracted, resolved: true };
+        } catch {}
+      }
     } else if (res.ok && (ct.startsWith('text/plain') || ct.startsWith('text/html'))) {
-      const text = (await res.text()).trim();
+      const rawText = await readTextWithLimit(res, 64 * 1024);
+      const text = (rawText || '').trim();
       const firstLine = text.split(/\r?\n/)[0]?.trim() || '';
       if (firstLine.length <= 1024 && /^https?:\/\/\S+$/i.test(firstLine)) {
-        return { url: toHttpsUrl(firstLine), resolved: true };
+        const candidate = toHttpsUrl(firstLine);
+        if (isSafePublicHttpsUrl(candidate)) return { url: candidate, resolved: true };
       }
       if (text.startsWith('{') && text.endsWith('}')) {
         try {
           const extracted = extractImageUrlFromJson(JSON.parse(text));
-          if (extracted) return { url: extracted, resolved: true };
+          if (extracted && isSafePublicHttpsUrl(extracted)) return { url: extracted, resolved: true };
         } catch {
           // Not JSON
         }
@@ -1920,6 +2138,10 @@ async function handleImageCorsProxyRoute(request: Request, url: URL): Promise<Re
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     return jsonResponse({ error: 'Method Not Allowed' }, 405);
   }
+  // Restrict CORS image proxy strictly to same-origin site usage (prevents third-party open-proxy abuse)
+  if (!isSameOriginBrowserRequest(request, url, false)) {
+    return jsonResponse({ error: 'Cross-origin image proxy forbidden' }, 403);
+  }
   const rawTarget = (url.searchParams.get('url') || '').trim();
   const target = toHttpsUrl(rawTarget);
   if (!target || !isSafePublicHttpsUrl(target)) {
@@ -1927,11 +2149,16 @@ async function handleImageCorsProxyRoute(request: Request, url: URL): Promise<Re
   }
 
   const edgeCache = getEdgeCache();
-  const cacheKey = new Request(`https://image-cors-cache.sonetto.internal/v1?url=${encodeURIComponent(target)}`);
+  const cacheKey = new Request(`https://image-cors-cache.sonetto.internal/v2?url=${encodeURIComponent(target)}`);
   if (edgeCache && request.method === 'GET') {
     try {
       const hit = await edgeCache.match(cacheKey);
-      if (hit) return hit;
+      if (hit) {
+        const hitHeaders = new Headers(hit.headers);
+        hitHeaders.set('Access-Control-Allow-Origin', url.origin);
+        hitHeaders.set('Vary', 'Origin');
+        return new Response(hit.body, { status: hit.status, headers: hitHeaders });
+      }
     } catch {}
   }
 
@@ -1950,7 +2177,12 @@ async function handleImageCorsProxyRoute(request: Request, url: URL): Promise<Re
       if (parsedHost.endsWith('sl916.com') || parsedHost.endsWith('bluepoch.com')) {
         headers.Referer = 'https://re.bluepoch.com/';
       }
-      const res = await fetch(current, { method: 'GET', redirect: 'manual', headers });
+      const res = await fetch(current, {
+        method: 'GET',
+        redirect: 'manual',
+        signal: AbortSignal.timeout(8500),
+        headers,
+      });
       const loc = res.headers.get('location');
       if (res.status >= 300 && res.status < 400 && loc) {
         current = toHttpsUrl(new URL(loc, current).toString());
@@ -1974,20 +2206,24 @@ async function handleImageCorsProxyRoute(request: Request, url: URL): Promise<Re
       return jsonResponse({ error: 'Image too large' }, 413);
     }
 
-    const body = request.method === 'HEAD' ? null : await upstream.arrayBuffer();
-    if (body && body.byteLength > MAX_PROXY_IMAGE_BYTES) {
-      return jsonResponse({ error: 'Image too large' }, 413);
+    let body: Uint8Array | null = null;
+    if (request.method !== 'HEAD') {
+      body = await readBytesWithLimit(upstream, MAX_PROXY_IMAGE_BYTES);
+      if (body === null) {
+        return jsonResponse({ error: 'Image too large' }, 413);
+      }
     }
 
     const outHeaders = new Headers({
       'Content-Type': mime,
       'Cache-Control': 'public, max-age=86400, s-maxage=604800',
-      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Origin': url.origin,
+      Vary: 'Origin',
       'X-Content-Type-Options': 'nosniff',
     });
     if (body) outHeaders.set('Content-Length', String(body.byteLength));
 
-    const response = new Response(body, { status: 200, headers: outHeaders });
+    const response = new Response(body ? (body.buffer as ArrayBuffer) : null, { status: 200, headers: outHeaders });
     if (edgeCache && request.method === 'GET' && body && body.byteLength <= 6 * 1024 * 1024) {
       try {
         await edgeCache.put(cacheKey, response.clone());
@@ -2090,6 +2326,7 @@ async function fetchReverse1999WallpapersPage(page: number, pageSize: number): P
       'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
     },
     body: JSON.stringify({ current: page, pageSize }),
+    signal: AbortSignal.timeout(9000),
   });
 
   if (!res.ok) {
@@ -2177,7 +2414,11 @@ async function handleReverse1999WallpapersRoute(request: Request, env: Env, url:
     return jsonResponse({ error: 'Method Not Allowed' }, 405);
   }
   const mode = (url.searchParams.get('mode') || '').trim().toLowerCase();
-  const forceRefresh = url.searchParams.get('refresh') === '1';
+  const wantsRefresh = url.searchParams.get('refresh') === '1';
+  const forceRefresh =
+    wantsRefresh &&
+    isSameOriginBrowserRequest(request, url, false) &&
+    (await checkRefreshCooldown(`r1999:${mode || 'page'}`, 45));
   const kv = getSiteKv(env);
   const edgeCache = getEdgeCache();
 
@@ -2362,32 +2603,135 @@ function stripHtmlTags(html: string): string {
     .trim();
 }
 
+const RSS_ALLOWED_TAGS = new Set([
+  'p', 'br', 'hr', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
+  'strong', 'b', 'em', 'i', 'u', 's', 'del', 'mark', 'code', 'pre',
+  'blockquote', 'ul', 'ol', 'li', 'dl', 'dt', 'dd',
+  'a', 'img', 'figure', 'figcaption',
+  'table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td',
+  'span', 'div', 'sup', 'sub', 'small', 'abbr', 'details', 'summary',
+]);
+const RSS_VOID_TAGS = new Set(['br', 'hr', 'img']);
+const RSS_DROP_SUBTREE_TAGS = new Set([
+  'script', 'style', 'svg', 'math', 'iframe', 'object', 'embed',
+  'noscript', 'template', 'form', 'input', 'button', 'textarea', 'select',
+]);
+
+function sanitizeRssAttrUrl(raw: string, allowMailto: boolean): string {
+  const decoded = decodeXmlEntities(raw)
+    .replace(/[\u0000-\u001f\u007f]+/g, '')
+    .trim();
+  if (!decoded) return '';
+  if (/^https?:\/\//i.test(decoded)) {
+    return toHttpsUrl(decoded);
+  }
+  if (allowMailto && /^mailto:[^\s]+$/i.test(decoded)) {
+    return decoded;
+  }
+  return '';
+}
+
+function escapeHtmlAttrSafe(str: string): string {
+  return str
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function parseTagAttributes(attrSrc: string): Map<string, string> {
+  const attrs = new Map<string, string>();
+  const re = /([a-zA-Z0-9:_-]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(attrSrc)) !== null) {
+    const key = m[1].toLowerCase();
+    const val = m[2] ?? m[3] ?? m[4] ?? '';
+    if (!attrs.has(key)) attrs.set(key, val);
+  }
+  return attrs;
+}
+
 export function sanitizeRssHtml(rawHtml: string): string {
   if (!rawHtml) return '';
-  let out = rawHtml
-    .replace(/<script[\s\S]*?<\/script>/gi, '')
-    .replace(/<style[\s\S]*?<\/style>/gi, '')
-    .replace(/<(iframe|object|embed|form|input|button|textarea|select|meta|link|base)[^>]*>[\s\S]*?<\/\1>/gi, '')
-    .replace(/<(iframe|object|embed|form|input|button|textarea|select|meta|link|base)[^>]*\/?>/gi, '')
-    .replace(/\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
-    .replace(/\s+style\s*=\s*(?:"[^"]*"|'[^']*')/gi, '')
-    .replace(/\s+(href|src)\s*=\s*"(\s*(?:javascript|vbscript|data):[^"]*)"/gi, ' $1="#"')
-    .replace(/\s+(href|src)\s*=\s*'(\s*(?:javascript|vbscript|data):[^']*)'/gi, " $1='#'");
+  let out = '';
+  const dropStack: string[] = [];
+  const tokenRe = /<!--[\s\S]*?-->|<(\/?)([a-zA-Z][a-zA-Z0-9:-]*)((?:(?:"[^"]*"|'[^']*'|[^<>"'])*)?)\s*(\/?)>/g;
+  const escapeTextChunk = (s: string) => s.replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
 
-  // Ensure external links open safely in a new tab and images lazy-load cleanly without referrer leaks
-  out = out.replace(/<a\b([^>]*)>/gi, (_m, attrs: string) => {
-    const cleaned = attrs
-      .replace(/\s+target\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
-      .replace(/\s+rel\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
-    return `<a${cleaned} target="_blank" rel="noopener noreferrer">`;
-  });
-  out = out.replace(/<img\b([^>]*)>/gi, (_m, attrs: string) => {
-    const cleaned = attrs
-      .replace(/\s+loading\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
-      .replace(/\s+referrerpolicy\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
-    return `<img${cleaned} loading="lazy" referrerpolicy="no-referrer">`;
-  });
+  while ((match = tokenRe.exec(rawHtml)) !== null) {
+    if (dropStack.length === 0 && match.index > lastIndex) {
+      out += escapeTextChunk(rawHtml.slice(lastIndex, match.index));
+    }
+    lastIndex = tokenRe.lastIndex;
 
+    const full = match[0];
+    if (full.startsWith('<!--')) continue;
+
+    const isClose = match[1] === '/';
+    const tag = match[2].toLowerCase();
+    const rawAttrs = match[3] || '';
+    const isSelfClose = match[4] === '/';
+
+    if (RSS_DROP_SUBTREE_TAGS.has(tag)) {
+      if (isClose) {
+        const idx = dropStack.lastIndexOf(tag);
+        if (idx !== -1) dropStack.length = idx;
+      } else if (!isSelfClose) {
+        dropStack.push(tag);
+      }
+      continue;
+    }
+    if (dropStack.length > 0) continue;
+    if (!RSS_ALLOWED_TAGS.has(tag)) continue;
+
+    if (isClose) {
+      if (!RSS_VOID_TAGS.has(tag)) {
+        out += `</${tag}>`;
+      }
+      continue;
+    }
+
+    const attrs = parseTagAttributes(rawAttrs);
+    const cleanAttrs: string[] = [];
+
+    if (tag === 'a') {
+      const safeHref = sanitizeRssAttrUrl(attrs.get('href') || '', true);
+      if (safeHref) cleanAttrs.push(`href="${escapeHtmlAttrSafe(safeHref)}"`);
+      const title = (attrs.get('title') || '').trim();
+      if (title) cleanAttrs.push(`title="${escapeHtmlAttrSafe(decodeXmlEntities(title).slice(0, 200))}"`);
+      cleanAttrs.push('target="_blank"', 'rel="noopener noreferrer"');
+    } else if (tag === 'img') {
+      const safeSrc = sanitizeRssAttrUrl(attrs.get('src') || '', false);
+      if (!safeSrc) continue;
+      cleanAttrs.push(`src="${escapeHtmlAttrSafe(safeSrc)}"`);
+      const alt = (attrs.get('alt') || '').trim();
+      if (alt) cleanAttrs.push(`alt="${escapeHtmlAttrSafe(decodeXmlEntities(alt).slice(0, 240))}"`);
+      const title = (attrs.get('title') || '').trim();
+      if (title) cleanAttrs.push(`title="${escapeHtmlAttrSafe(decodeXmlEntities(title).slice(0, 200))}"`);
+      const width = (attrs.get('width') || '').trim();
+      const height = (attrs.get('height') || '').trim();
+      if (/^\d{1,4}$/.test(width)) cleanAttrs.push(`width="${width}"`);
+      if (/^\d{1,4}$/.test(height)) cleanAttrs.push(`height="${height}"`);
+      cleanAttrs.push('loading="lazy"', 'decoding="async"', 'referrerpolicy="no-referrer"');
+    } else if (tag === 'th' || tag === 'td') {
+      const colspan = (attrs.get('colspan') || '').trim();
+      const rowspan = (attrs.get('rowspan') || '').trim();
+      if (/^\d{1,2}$/.test(colspan)) cleanAttrs.push(`colspan="${colspan}"`);
+      if (/^\d{1,2}$/.test(rowspan)) cleanAttrs.push(`rowspan="${rowspan}"`);
+    } else if (tag === 'abbr') {
+      const title = (attrs.get('title') || '').trim();
+      if (title) cleanAttrs.push(`title="${escapeHtmlAttrSafe(decodeXmlEntities(title).slice(0, 200))}"`);
+    }
+
+    const attrStr = cleanAttrs.length > 0 ? ` ${cleanAttrs.join(' ')}` : '';
+    out += `<${tag}${attrStr}>`;
+  }
+
+  if (dropStack.length === 0 && lastIndex < rawHtml.length) {
+    out += escapeTextChunk(rawHtml.slice(lastIndex));
+  }
   return out.trim();
 }
 
@@ -2478,7 +2822,7 @@ async function handleRssFeedRoute(request: Request, env: Env, url: URL): Promise
   }
 
   const id = (url.searchParams.get('id') || 'juya-ai-daily').trim();
-  const forceRefresh = url.searchParams.get('refresh') === '1';
+  const wantsRefresh = url.searchParams.get('refresh') === '1';
   const builtin = BUILTIN_RSS_SUBSCRIPTIONS[id];
   if (!builtin) {
     return jsonResponse({ ok: false, error: 'Unknown RSS subscription id' }, 404, 'no-store');
@@ -2486,6 +2830,10 @@ async function handleRssFeedRoute(request: Request, env: Env, url: URL): Promise
   if (!isSafePublicHttpsUrl(builtin.feedUrl)) {
     return jsonResponse({ ok: false, error: 'Unsafe feed URL' }, 400, 'no-store');
   }
+  const forceRefresh =
+    wantsRefresh &&
+    isSameOriginBrowserRequest(request, url, false) &&
+    (await checkRefreshCooldown(`rss:${id}`, 30));
 
   const kvKey = `rss_feed_v1:${id}`;
   const cacheUrl = `https://rss-cache.sonetto.internal/v1/${encodeURIComponent(id)}`;
@@ -2514,6 +2862,7 @@ async function handleRssFeedRoute(request: Request, env: Env, url: URL): Promise
   try {
     const upstream = await fetch(builtin.feedUrl, {
       method: 'GET',
+      signal: AbortSignal.timeout(9000),
       headers: {
         Accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.1',
         'User-Agent': 'SonettoLibraryRSS/1.0 (+https://sonetto.wiki/rss)',
@@ -2522,7 +2871,10 @@ async function handleRssFeedRoute(request: Request, env: Env, url: URL): Promise
     if (!upstream.ok) {
       throw new Error(`RSS upstream HTTP ${upstream.status}`);
     }
-    const xml = await upstream.text();
+    const xml = await readTextWithLimit(upstream, 2 * 1024 * 1024);
+    if (xml === null) {
+      throw new Error('RSS payload exceeded 2MB safety limit');
+    }
     const parsed = parseRssOrAtomXml(xml, id, builtin.feedUrl, builtin.siteUrl);
     const serialized = JSON.stringify(parsed);
 
@@ -2737,11 +3089,15 @@ async function handleMusicPlaylistRoute(request: Request, env: Env, url: URL): P
   const server = (url.searchParams.get('server') || 'netease').trim().toLowerCase();
   const type = (url.searchParams.get('type') || 'playlist').trim().toLowerCase();
   const id = (url.searchParams.get('id') || '').trim();
-  const forceRefresh = url.searchParams.get('refresh') === '1';
+  const wantsRefresh = url.searchParams.get('refresh') === '1';
 
   if (!ALLOWED_MUSIC_SERVERS.has(server) || !ALLOWED_MUSIC_TYPES.has(type) || !/^[a-zA-Z0-9_-]{3,40}$/.test(id)) {
     return jsonResponse({ ok: false, error: '无效的音乐歌单参数' }, 400);
   }
+  const forceRefresh =
+    wantsRefresh &&
+    isSameOriginBrowserRequest(request, url, false) &&
+    (await checkRefreshCooldown(`music_pl:${server}:${type}:${id}`, 30));
 
   const kv = getSiteKv(env);
   const kvKey = `music_playlist_v2:${server}:${type}:${id}`;
@@ -2846,18 +3202,19 @@ async function handleMusicPlaylistRoute(request: Request, env: Env, url: URL): P
   return jsonResponse({ ok: false, server, type, id, tracks: [], error: '歌单上游镜像暂时不可用' }, 502, 'no-store');
 }
 
-async function handleMusicCoverRoute(request: Request, env: Env, url: URL): Promise<Response> {
+async function handleMusicCoverRoute(request: Request, _env: Env, url: URL): Promise<Response> {
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     return jsonResponse({ error: 'Method Not Allowed' }, 405);
   }
   const rawTarget = toHttpsUrl(url.searchParams.get('url') || '');
-  if (!rawTarget || !isSafePublicHttpsUrl(rawTarget)) {
-    return jsonResponse({ error: 'Invalid cover URL' }, 400);
+  // Restrict strictly to music CDN & configured Meting mirror hosts (prevents CWE-601 open redirect & KV spam)
+  if (!rawTarget || !isAllowedMusicCoverProxyUrl(rawTarget)) {
+    return jsonResponse({ error: 'Invalid or disallowed cover URL' }, 400);
   }
   const reqSize = Number(url.searchParams.get('size') || '800');
   const size = Number.isFinite(reqSize) ? Math.max(80, Math.min(1200, Math.round(reqSize))) : 800;
 
-  if (isDirectCoverCdnUrl(rawTarget)) {
+  if (isAllowedMusicCdnHost(new URL(rawTarget).hostname)) {
     return new Response(null, {
       status: 302,
       headers: {
@@ -2867,11 +3224,9 @@ async function handleMusicCoverRoute(request: Request, env: Env, url: URL): Prom
     });
   }
 
-  const kv = getSiteKv(env);
   const edgeCache = getEdgeCache();
   const hash = md5Hex(rawTarget);
-  const kvKey = `music_cover_v1:${hash}`;
-  const cacheUrl = new Request(`https://music-cache.sonetto.internal/v1/cover/${hash}`);
+  const cacheUrl = new Request(`https://music-cache.sonetto.internal/v2/cover/${hash}`);
 
   let resolvedBase = '';
   if (edgeCache && request.method === 'GET') {
@@ -2880,17 +3235,11 @@ async function handleMusicCoverRoute(request: Request, env: Env, url: URL): Prom
       if (hit) resolvedBase = (await hit.text()).trim();
     } catch {}
   }
-  if (!resolvedBase && kv) {
-    try {
-      const cached = await kv.get(kvKey);
-      if (cached) resolvedBase = cached.trim();
-    } catch {}
-  }
 
   if (!resolvedBase) {
     let current = rawTarget;
     for (let hop = 0; hop < 3; hop++) {
-      if (!isSafePublicHttpsUrl(current)) break;
+      if (!isAllowedMusicCoverProxyUrl(current)) break;
       try {
         const res = await fetch(current, {
           method: 'GET',
@@ -2905,9 +3254,9 @@ async function handleMusicCoverRoute(request: Request, env: Env, url: URL): Prom
         const loc = res.headers.get('location');
         if (res.status >= 300 && res.status < 400 && loc) {
           const next = toHttpsUrl(new URL(loc, current).toString());
-          if (!isSafePublicHttpsUrl(next)) break;
+          if (!isAllowedMusicCoverProxyUrl(next)) break;
           current = next;
-          if (isDirectCoverCdnUrl(current)) {
+          if (isAllowedMusicCdnHost(new URL(current).hostname)) {
             resolvedBase = current;
             break;
           }
@@ -2919,29 +3268,25 @@ async function handleMusicCoverRoute(request: Request, env: Env, url: URL): Prom
       }
     }
 
-    if (resolvedBase) {
-      if (kv) {
-        try {
-          await kv.put(kvKey, resolvedBase, { expirationTtl: MUSIC_COVER_TTL_SEC });
-        } catch {}
-      }
-      if (edgeCache) {
-        try {
-          await edgeCache.put(
-            cacheUrl,
-            new Response(resolvedBase, {
-              headers: {
-                'Content-Type': 'text/plain; charset=utf-8',
-                'Cache-Control': `public, max-age=${MUSIC_COVER_TTL_SEC}`,
-              },
-            })
-          );
-        } catch {}
-      }
+    if (resolvedBase && edgeCache) {
+      try {
+        await edgeCache.put(
+          cacheUrl,
+          new Response(resolvedBase, {
+            headers: {
+              'Content-Type': 'text/plain; charset=utf-8',
+              'Cache-Control': `public, max-age=${MUSIC_COVER_TTL_SEC}`,
+            },
+          })
+        );
+      } catch {}
     }
   }
 
-  const finalTarget = resolvedBase ? upgradeMusicCoverUrl(resolvedBase, size) : rawTarget;
+  const finalTarget =
+    resolvedBase && isAllowedMusicCoverProxyUrl(resolvedBase)
+      ? upgradeMusicCoverUrl(resolvedBase, size)
+      : rawTarget;
   return new Response(null, {
     status: 302,
     headers: {
@@ -2960,13 +3305,19 @@ async function handleMusicLyricRoute(request: Request, env: Env, url: URL): Prom
   const songId = (url.searchParams.get('songId') || '').trim();
   const fallbackLrc = toHttpsUrl(url.searchParams.get('lrc') || '');
   const hasNumericId = /^\d{4,16}$/.test(songId);
-  if (!hasNumericId && (!fallbackLrc || !isSafePublicHttpsUrl(fallbackLrc))) {
-    return jsonResponse({ ok: false, error: '缺少有效歌曲 ID 或歌词地址' }, 400);
+  const safeFallbackLrc =
+    fallbackLrc &&
+    isSafePublicHttpsUrl(fallbackLrc) &&
+    isAllowedMetingHost(new URL(fallbackLrc).hostname)
+      ? fallbackLrc
+      : '';
+  if (!hasNumericId && !safeFallbackLrc) {
+    return jsonResponse({ ok: false, error: '缺少有效歌曲 ID 或受信任的歌词地址' }, 400);
   }
 
   const kv = getSiteKv(env);
   const edgeCache = getEdgeCache();
-  const cacheIdentity = hasNumericId ? `netease:${songId}` : `url:${md5Hex(fallbackLrc)}`;
+  const cacheIdentity = hasNumericId ? `netease:${songId}` : `url:${md5Hex(safeFallbackLrc)}`;
   const kvKey = `music_lyric_v1:${cacheIdentity}`;
   const cacheUrl = new Request(`https://music-cache.sonetto.internal/v1/lyric/${encodeURIComponent(cacheIdentity)}`);
 
@@ -2976,7 +3327,7 @@ async function handleMusicLyricRoute(request: Request, env: Env, url: URL): Prom
       if (hit) return hit;
     } catch {}
   }
-  if (kv) {
+  if (hasNumericId && kv) {
     try {
       const cached = await kv.get(kvKey);
       if (cached) {
@@ -3006,35 +3357,41 @@ async function handleMusicLyricRoute(request: Request, env: Env, url: URL): Prom
         }
       );
       if (neRes.ok) {
-        const neJson = (await neRes.json()) as {
-          lrc?: { lyric?: string };
-          tlyric?: { lyric?: string };
-          romalrc?: { lyric?: string };
-          yrc?: { lyric?: string };
-        };
-        lrc = typeof neJson.lrc?.lyric === 'string' ? neJson.lrc.lyric : '';
-        tlyric = typeof neJson.tlyric?.lyric === 'string' ? neJson.tlyric.lyric : '';
-        romalrc = typeof neJson.romalrc?.lyric === 'string' ? neJson.romalrc.lyric : '';
-        yrc = typeof neJson.yrc?.lyric === 'string' ? neJson.yrc.lyric : '';
-        if (lrc || yrc) source = 'netease';
+        const text = await readTextWithLimit(neRes, 512 * 1024);
+        if (text) {
+          const neJson = JSON.parse(text) as {
+            lrc?: { lyric?: string };
+            tlyric?: { lyric?: string };
+            romalrc?: { lyric?: string };
+            yrc?: { lyric?: string };
+          };
+          lrc = typeof neJson.lrc?.lyric === 'string' ? neJson.lrc.lyric : '';
+          tlyric = typeof neJson.tlyric?.lyric === 'string' ? neJson.tlyric.lyric : '';
+          romalrc = typeof neJson.romalrc?.lyric === 'string' ? neJson.romalrc.lyric : '';
+          yrc = typeof neJson.yrc?.lyric === 'string' ? neJson.yrc.lyric : '';
+          if (lrc || yrc) source = 'netease';
+        }
       }
     } catch {
       // Fall through to Meting fallback LRC URL
     }
   }
 
-  // 2. Fallback to Meting LRC URL if NetEase rich API yielded empty lyrics
-  if (!lrc && !yrc && fallbackLrc && isSafePublicHttpsUrl(fallbackLrc)) {
+  // 2. Fallback to allowlisted Meting LRC URL if NetEase rich API yielded empty lyrics
+  if (!lrc && !yrc && safeFallbackLrc) {
     try {
-      const mRes = await fetch(fallbackLrc, {
+      const mRes = await fetch(safeFallbackLrc, {
         headers: {
           'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36',
         },
         signal: AbortSignal.timeout(6000),
       });
       if (mRes.ok) {
-        lrc = await mRes.text();
-        if (lrc.trim()) source = 'meting';
+        const text = await readTextWithLimit(mRes, 256 * 1024);
+        if (text && text.trim()) {
+          lrc = text;
+          source = 'meting';
+        }
       }
     } catch {}
   }
@@ -3042,7 +3399,7 @@ async function handleMusicLyricRoute(request: Request, env: Env, url: URL): Prom
   const payload = { ok: Boolean(lrc || yrc), source, songId, lrc, tlyric, romalrc, yrc };
   if (payload.ok) {
     const serialized = JSON.stringify(payload);
-    if (kv) {
+    if (hasNumericId && kv) {
       try {
         await kv.put(kvKey, serialized, { expirationTtl: MUSIC_LYRIC_TTL_SEC });
       } catch {}
@@ -3259,9 +3616,11 @@ async function handleMusicRoomRoute(request: Request, env: Env, url: URL): Promi
   }
 
   if (request.method === 'POST') {
-    const origin = request.headers.get('Origin');
-    if (origin && origin !== url.origin) {
+    if (!isSameOriginBrowserRequest(request, url, true)) {
       return jsonResponse({ ok: false, error: 'Cross-origin request rejected' }, 403, 'no-store');
+    }
+    if (isTurnstileEnabled(env) && !(await hasValidHumanPass(request, env))) {
+      return jsonResponse({ ok: false, error: 'Human verification required' }, 403, 'no-store');
     }
     let body: Record<string, unknown>;
     try {
@@ -3276,6 +3635,13 @@ async function handleMusicRoomRoute(request: Request, env: Env, url: URL): Promi
     const peerDevice = body.peerDevice;
     const now = Date.now();
 
+    const sanitizeRoomMediaUrl = (raw: string, maxLen: number): string => {
+      const cleaned = toHttpsUrl(raw).slice(0, maxLen);
+      if (!cleaned) return '';
+      if (cleaned.startsWith('/') && !cleaned.startsWith('//')) return cleaned;
+      return isSafePublicHttpsUrl(cleaned) ? cleaned : '';
+    };
+
     const extractState = (src: Record<string, unknown>, prev?: CoListenRoomState): CoListenRoomState => {
       const str = (k: string, fb = '') => (typeof src[k] === 'string' ? (src[k] as string).trim() : fb);
       const pos = Number(src.positionSec);
@@ -3287,9 +3653,9 @@ async function handleMusicRoomRoute(request: Request, env: Env, url: URL): Promi
         trackId: str('trackId', prev?.trackId || '').slice(0, 80),
         trackTitle: str('trackTitle', prev?.trackTitle || '').slice(0, 140),
         trackArtist: str('trackArtist', prev?.trackArtist || '').slice(0, 120),
-        trackCover: toHttpsUrl(str('trackCover', prev?.trackCover || '')).slice(0, 400),
-        trackSrc: toHttpsUrl(str('trackSrc', prev?.trackSrc || '')).slice(0, 600),
-        trackLrc: toHttpsUrl(str('trackLrc', prev?.trackLrc || '')).slice(0, 600),
+        trackCover: sanitizeRoomMediaUrl(str('trackCover', prev?.trackCover || ''), 400),
+        trackSrc: sanitizeRoomMediaUrl(str('trackSrc', prev?.trackSrc || ''), 600),
+        trackLrc: sanitizeRoomMediaUrl(str('trackLrc', prev?.trackLrc || ''), 600),
         trackSongId: str('trackSongId', prev?.trackSongId || '').slice(0, 24),
         isPlaying: typeof src.isPlaying === 'boolean' ? src.isPlaying : Boolean(prev?.isPlaying),
         positionSec: Number.isFinite(pos) && pos >= 0 ? Math.round(pos * 100) / 100 : prev?.positionSec || 0,
@@ -3323,7 +3689,12 @@ async function handleMusicRoomRoute(request: Request, env: Env, url: URL): Promi
     if (!existingRaw) {
       return jsonResponse({ ok: false, error: '房间不存在或已过期' }, 404, 'no-store');
     }
-    const existing = JSON.parse(existingRaw) as CoListenRoomState;
+    let existing: CoListenRoomState;
+    try {
+      existing = JSON.parse(existingRaw) as CoListenRoomState;
+    } catch {
+      return jsonResponse({ ok: false, error: '房间状态损坏，请重新创建房间' }, 500, 'no-store');
+    }
 
     if (action === 'leave') {
       if (existing.members) delete existing.members[peerId];
@@ -3598,12 +3969,54 @@ async function handleTurnstileVerifyRoute(request: Request, env: Env, url: URL):
 }
 
 /* ============================================================================
-   Cloudflare Worker Fetch Handler
+   Unified Security Headers Wrapper (applies to Worker-routed HTML & API responses)
    ============================================================================ */
-export default {
-  async fetch(request: Request, env: Env, ctx: ExecutionContextLike): Promise<Response> {
-    const url = new URL(request.url);
+const HTML_CONTENT_SECURITY_POLICY = [
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com https://giscus.app",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://giscus.app",
+  "font-src 'self' data: https://fonts.gstatic.com",
+  "img-src 'self' data: blob: https:",
+  "media-src 'self' blob: https:",
+  "connect-src 'self' https:",
+  "frame-src 'self' https://challenges.cloudflare.com https://giscus.app",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "frame-ancestors 'self'",
+  "form-action 'self'",
+].join('; ');
 
+function withSecurityHeaders(response: Response, url: URL): Response {
+  const headers = new Headers(response.headers);
+  if (!headers.has('X-Content-Type-Options')) {
+    headers.set('X-Content-Type-Options', 'nosniff');
+  }
+  if (!headers.has('Referrer-Policy')) {
+    headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+  }
+  if (!headers.has('Permissions-Policy')) {
+    headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=()');
+  }
+  if (url.protocol === 'https:' && !headers.has('Strict-Transport-Security')) {
+    headers.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
+  const ct = (headers.get('Content-Type') || '').toLowerCase();
+  if (ct.includes('text/html')) {
+    if (!headers.has('X-Frame-Options')) {
+      headers.set('X-Frame-Options', 'SAMEORIGIN');
+    }
+    if (!headers.has('Content-Security-Policy')) {
+      headers.set('Content-Security-Policy', HTML_CONTENT_SECURITY_POLICY);
+    }
+  }
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
+async function routeWorkerRequest(request: Request, env: Env, ctx: ExecutionContextLike, url: URL): Promise<Response> {
     // 0. Cloudflare Turnstile Human Verification API
     if (url.pathname === '/api/turnstile/verify' || url.pathname === '/api/turnstile/verify/') {
       return handleTurnstileVerifyRoute(request, env, url);
@@ -3711,18 +4124,19 @@ export default {
       }
     }
 
-    // 3. Afdian Order Webhook Endpoint (invalidates & refreshes verified Open API cache)
+    // 6. Afdian Order Webhook Endpoint (fail-closed if secret unconfigured, constant-time compare)
     if (url.pathname === '/api/afdian-webhook' || url.pathname === '/api/afdian-webhook/') {
       if (request.method !== 'POST') {
         return jsonResponse({ ec: 405, em: 'Method Not Allowed' }, 405);
       }
 
       const expectedSecret = env.AFDIAN_WEBHOOK_SECRET?.trim();
-      if (expectedSecret) {
-        const providedSecret = url.searchParams.get('secret') || '';
-        if (providedSecret !== expectedSecret) {
-          return jsonResponse({ ec: 403, em: 'Invalid webhook secret' }, 403);
-        }
+      if (!expectedSecret) {
+        return jsonResponse({ ec: 503, em: 'Webhook secret not configured' }, 503);
+      }
+      const providedSecret = url.searchParams.get('secret') || '';
+      if (!timingSafeEqualStr(providedSecret, expectedSecret)) {
+        return jsonResponse({ ec: 403, em: 'Invalid webhook secret' }, 403);
       }
 
       // Consume body safely; never blindly trust payload — verify via authenticated Open API instead
@@ -3749,12 +4163,12 @@ export default {
       return jsonResponse({ ec: 200, em: '' }, 200, 'no-store');
     }
 
-    // 4. Unknown API route
+    // 7. Unknown API route
     if (url.pathname.startsWith('/api/')) {
       return jsonResponse({ error: 'Not Found' }, 404);
     }
 
-    // 5. Full-Site First-Visit Turnstile Gate for HTML Page Requests
+    // 8. Full-Site First-Visit Turnstile Gate for HTML Page Requests
     if (isTurnstileEnabled(env) && isHtmlNavigationRequest(request, url)) {
       const passed = await hasValidHumanPass(request, env);
       if (!passed) {
@@ -3782,7 +4196,17 @@ export default {
       return assetRes;
     }
 
-    // 6. Fallback to Astro Static Assets
+    // 9. Fallback to Astro Static Assets
     return env.ASSETS.fetch(request);
+}
+
+/* ============================================================================
+   Cloudflare Worker Fetch Handler
+   ============================================================================ */
+export default {
+  async fetch(request: Request, env: Env, ctx: ExecutionContextLike): Promise<Response> {
+    const url = new URL(request.url);
+    const response = await routeWorkerRequest(request, env, ctx, url);
+    return withSecurityHeaders(response, url);
   },
 };

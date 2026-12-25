@@ -998,6 +998,8 @@ import { wallpaperConfig } from '../config';
 </style>
 
 <script>
+  import { createFocusTrapController } from '../utils/focusTrap';
+
   function setupSettingsSheet() {
     const backdrop = document.getElementById('settings-sheet-backdrop');
     if (!backdrop || backdrop.dataset.bound === 'true') return;
@@ -1516,11 +1518,14 @@ import { wallpaperConfig } from '../config';
       }
     };
 
+    const sheetFocusTrap = createFocusTrapController(backdrop);
+
     const openSheet = (e?: Event) => {
       syncUI();
       getApi()?.lockPageScroll?.('settings-sheet');
       backdrop.dataset.open = 'true';
       backdrop.setAttribute('aria-hidden', 'false');
+      sheetFocusTrap.activate(closeBtn);
       const detail = (e as CustomEvent<{ section?: string }> | undefined)?.detail;
       if (detail?.section === 'profile-bg' && profileBgSection) {
         switchSettingsTab('wallpaper');
@@ -1543,6 +1548,7 @@ import { wallpaperConfig } from '../config';
       if (backdrop.dataset.open !== 'true') return;
       backdrop.dataset.open = 'false';
       backdrop.setAttribute('aria-hidden', 'true');
+      sheetFocusTrap.deactivate(true);
       getApi()?.unlockPageScroll?.('settings-sheet', 260);
     };
 
@@ -1556,6 +1562,7 @@ import { wallpaperConfig } from '../config';
     document.addEventListener(
       'astro:before-swap',
       () => {
+        sheetFocusTrap.deactivate(false);
         ac.abort();
       },
       { once: true }

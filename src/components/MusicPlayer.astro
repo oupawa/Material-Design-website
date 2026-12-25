@@ -94,6 +94,7 @@ const initialLabel =
           id="music-lyric-box"
           role="button"
           tabindex="0"
+          aria-label="打开全屏歌词舞台"
           class="no-scrollbar flex h-[4.25rem] cursor-pointer flex-col items-center justify-center overflow-x-hidden overflow-y-auto rounded-2xl bg-surface-container/82 px-3.5 py-2 text-center backdrop-blur-md transition-colors hover:bg-surface-container"
         >
           <div id="music-lyric-stage" class="music-lyric-stage relative flex min-h-full w-full flex-col items-center justify-center">
@@ -121,6 +122,7 @@ const initialLabel =
           data-flowing="false"
           style="--p: 0;"
           role="slider"
+          tabindex="0"
           aria-label="播放进度"
           aria-valuemin="0"
           aria-valuemax="100"
@@ -430,6 +432,7 @@ const initialLabel =
                 data-flowing="false"
                 style="--p: 0;"
                 role="slider"
+                tabindex="0"
                 aria-label="全屏播放进度"
                 aria-valuemin="0"
                 aria-valuemax="100"
@@ -590,6 +593,7 @@ const initialLabel =
   import { applyScopedTokens } from '../utils/musicTheme';
   import { getSizedCoverUrl } from '../utils/musicCover';
   import { mountLyricStage } from '../utils/lyricScroller';
+  import { createFocusTrapController } from '../utils/focusTrap';
   import { bindStraightVolumeDrag, mountWavyProgress } from '../utils/wavyProgress';
 
   function formatSec(sec: number): string {
@@ -693,6 +697,8 @@ const initialLabel =
     const fsToggleTrans = document.getElementById('fs-toggle-trans');
     const fsToggleRoma = document.getElementById('fs-toggle-roma');
     const fsLyricsScroller = document.getElementById('fs-lyrics-scroller');
+    const fsFocusTrap = fsOverlay ? createFocusTrapController(fsOverlay) : null;
+    let wasFsOpen = false;
     const fsQueueScroller = document.getElementById('fs-queue-scroller');
 
     const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -1242,6 +1248,13 @@ const initialLabel =
       if (fsOverlay) {
         fsOverlay.dataset.open = snap.isFullscreenOpen ? 'true' : 'false';
         fsOverlay.setAttribute('aria-hidden', snap.isFullscreenOpen ? 'false' : 'true');
+        if (snap.isFullscreenOpen && !wasFsOpen) {
+          wasFsOpen = true;
+          fsFocusTrap?.activate(fsCloseBtn);
+        } else if (!snap.isFullscreenOpen && wasFsOpen) {
+          wasFsOpen = false;
+          fsFocusTrap?.deactivate(true);
+        }
       }
       fsWavy?.setActive(snap.isFullscreenOpen);
 
@@ -1279,10 +1292,12 @@ const initialLabel =
     // Event bindings
     pillToggle?.addEventListener('click', () => {
       isOpen = !isOpen;
+      if (isOpen) void engine.ensurePlaylistLoaded();
       syncCardOpenState();
     });
     miniLyricBtn?.addEventListener('click', () => {
       isOpen = true;
+      void engine.ensurePlaylistLoaded();
       syncCardOpenState();
     });
     collapseBtn?.addEventListener('click', () => {

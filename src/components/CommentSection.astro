@@ -82,12 +82,28 @@ const enabled = siteConfig.features.comments && commentConfig.enabled;
   }
 
   function escapeText(str: string): string {
-    return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    return str
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function sanitizeHttpUrl(raw?: string): string {
+    if (!raw) return '';
+    try {
+      const u = new URL(raw.trim());
+      return u.protocol === 'https:' || u.protocol === 'http:' ? u.toString() : '';
+    } catch {
+      return '';
+    }
   }
 
   function setupComments() {
     const root = document.getElementById('comments-section');
-    if (!root) return;
+    if (!root || root.dataset.bound === 'true') return;
+    root.dataset.bound = 'true';
 
     const provider = root.dataset.provider || 'local';
     const slug = root.dataset.slug || 'default';
@@ -117,8 +133,9 @@ const enabled = siteConfig.features.comments && commentConfig.enabled;
         if (!listEl) return;
         const items = loadComments();
         listEl.innerHTML = items
-          .map(
-            (c) => `
+          .map((c) => {
+            const safeSite = sanitizeHttpUrl(c.site);
+            return `
             <div class="rounded-2xl border border-outline-variant/60 bg-surface-container-lowest p-4">
               <div class="flex items-center justify-between gap-2">
                 <div class="flex items-center gap-2.5">
@@ -127,8 +144,8 @@ const enabled = siteConfig.features.comments && commentConfig.enabled;
                   </span>
                   <div>
                     ${
-                      c.site
-                        ? `<a href="${escapeText(c.site)}" target="_blank" rel="noopener noreferrer" class="text-sm font-bold text-primary hover:underline">${escapeText(c.author)}</a>`
+                      safeSite
+                        ? `<a href="${escapeText(safeSite)}" target="_blank" rel="noopener noreferrer" class="text-sm font-bold text-primary hover:underline">${escapeText(c.author)}</a>`
                         : `<span class="text-sm font-bold text-on-surface">${escapeText(c.author)}</span>`
                     }
                     <div class="text-[11px] text-on-surface-variant">${escapeText(c.createdAt)}</div>
@@ -136,8 +153,8 @@ const enabled = siteConfig.features.comments && commentConfig.enabled;
                 </div>
               </div>
               <p class="mt-2.5 whitespace-pre-wrap text-sm leading-relaxed text-on-surface">${escapeText(c.body)}</p>
-            </div>`
-          )
+            </div>`;
+          })
           .join('');
       };
 
@@ -146,7 +163,7 @@ const enabled = siteConfig.features.comments && commentConfig.enabled;
         if (!authorEl || !bodyEl) return;
         const author = authorEl.value.trim();
         const body = bodyEl.value.trim();
-        const site = siteEl?.value.trim() || undefined;
+        const site = sanitizeHttpUrl(siteEl?.value) || undefined;
         if (!author || !body) return;
 
         const now = new Date();
@@ -174,10 +191,28 @@ const enabled = siteConfig.features.comments && commentConfig.enabled;
         return;
       }
 
+      const discussionsUrl = `https://github.com/${encodeURI(String(cfg.repo || ''))}/discussions`;
       const getGiscusTheme = () =>
         document.documentElement.classList.contains('dark') ? 'transparent_dark' : 'light';
 
-      mount.innerHTML = '';
+      mount.innerHTML = `
+        <div id="giscus-status-placeholder" class="flex flex-col items-center justify-center gap-2.5 py-6 text-center text-xs text-on-surface-variant">
+          <span class="m3e-loader m3e-loader-sm m3e-loader-contained" role="status" aria-label="加载评论中"></span>
+          <span>正在连接 Giscus 评论区...</span>
+        </div>
+      `;
+
+      const showFallback = () => {
+        const placeholder = mount.querySelector('#giscus-status-placeholder');
+        if (!placeholder || mount.querySelector('iframe.giscus-frame')) return;
+        placeholder.innerHTML = `
+          <p class="font-semibold text-on-surface">评论组件加载较慢或当前网络无法直连 GitHub Giscus</p>
+          <a href="${escapeText(discussionsUrl)}" target="_blank" rel="noopener noreferrer" class="md3-btn md3-btn-tonal mt-1 h-9 px-4 text-xs">
+            前往 GitHub Discussions 参与讨论
+          </a>
+        `;
+      };
+
       const script = document.createElement('script');
       script.src = 'https://giscus.app/client.js';
       script.async = true;
@@ -194,7 +229,18 @@ const enabled = siteConfig.features.comments && commentConfig.enabled;
       script.setAttribute('data-theme', getGiscusTheme());
       script.setAttribute('data-lang', cfg.lang || 'zh-CN');
       script.setAttribute('data-loading', 'lazy');
+      script.addEventListener('error', showFallback);
       mount.appendChild(script);
+
+      const fallbackTimer = window.setTimeout(showFallback, 8500);
+      const mountObserver = new MutationObserver(() => {
+        if (mount.querySelector('iframe.giscus-frame')) {
+          window.clearTimeout(fallbackTimer);
+          mount.querySelector('#giscus-status-placeholder')?.remove();
+          mountObserver.disconnect();
+        }
+      });
+      mountObserver.observe(mount, { childList: true, subtree: true });
 
       const syncTheme = () => {
         const iframe = mount.querySelector<HTMLIFrameElement>('iframe.giscus-frame');
@@ -210,6 +256,8 @@ const enabled = siteConfig.features.comments && commentConfig.enabled;
       document.addEventListener(
         'astro:before-swap',
         () => {
+          window.clearTimeout(fallbackTimer);
+          mountObserver.disconnect();
           observer.disconnect();
         },
         { once: true }

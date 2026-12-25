@@ -30,9 +30,13 @@ import Icon from './Icon.astro';
   function setupFloatingActions() {
     const topBtn = document.getElementById('back-to-top-fab');
     const exitImmersiveBtn = document.getElementById('exit-immersive-fab');
+    if (!topBtn || topBtn.dataset.bound === 'true') return;
+    topBtn.dataset.bound = 'true';
+
+    const ac = new AbortController();
+    const { signal } = ac;
 
     const updateScrollBtn = () => {
-      if (!topBtn) return;
       const musicOpen = document.documentElement.dataset.musicOpen === 'true';
       const show = window.scrollY > 320 && !musicOpen;
       topBtn.classList.toggle('opacity-0', !show);
@@ -49,18 +53,34 @@ import Icon from './Icon.astro';
     updateScrollBtn();
     syncImmersive();
 
-    window.addEventListener('scroll', updateScrollBtn, { passive: true });
-    window.addEventListener('lumina:immersive-changed', syncImmersive);
-    window.addEventListener('lumina:music-open-changed', updateScrollBtn);
+    window.addEventListener('scroll', updateScrollBtn, { passive: true, signal });
+    window.addEventListener('lumina:immersive-changed', syncImmersive, { signal });
+    window.addEventListener('lumina:music-open-changed', updateScrollBtn, { signal });
 
-    topBtn?.addEventListener('click', () => {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    });
+    topBtn.addEventListener(
+      'click',
+      () => {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      },
+      { signal }
+    );
 
-    exitImmersiveBtn?.addEventListener('click', () => {
-      document.documentElement.dataset.immersive = 'false';
-      window.dispatchEvent(new CustomEvent('lumina:immersive-changed'));
-    });
+    exitImmersiveBtn?.addEventListener(
+      'click',
+      () => {
+        document.documentElement.dataset.immersive = 'false';
+        window.dispatchEvent(new CustomEvent('lumina:immersive-changed'));
+      },
+      { signal }
+    );
+
+    document.addEventListener(
+      'astro:before-swap',
+      () => {
+        ac.abort();
+      },
+      { once: true }
+    );
   }
 
   document.addEventListener('astro:page-load', setupFloatingActions);

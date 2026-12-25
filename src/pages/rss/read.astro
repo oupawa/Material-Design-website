@@ -341,6 +341,7 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
     estimateReadingMetrics,
     fetchRssFeedPayload,
     formatRssDate,
+    sanitizeRssClientHtml,
     type RssFeedItem,
     type RssFeedPayload,
   } from '../../utils/rssClient';
@@ -520,10 +521,11 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
         }
       }
 
-      // Inject sanitized prose HTML and deduplicate leading cover & redundant H1
+      // Inject strictly DOM-sanitized prose HTML and deduplicate leading cover & redundant H1
       if (proseEl) {
+        const safeContentHtml = item.contentHtml ? sanitizeRssClientHtml(item.contentHtml) : '';
         proseEl.innerHTML =
-          item.contentHtml ||
+          safeContentHtml ||
           `<p>${escapeRssHtml(item.summary || '该期暂未提供全文内容，请点击上方「查看原文」前往原站阅读。')}</p>`;
 
         if (item.cover) {

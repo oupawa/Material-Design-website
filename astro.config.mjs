@@ -20,7 +20,9 @@ export default defineConfig({
         !page.endsWith('/admin/') &&
         !page.endsWith('/admin') &&
         !page.endsWith('/verify/') &&
-        !page.endsWith('/verify'),
+        !page.endsWith('/verify') &&
+        !page.endsWith('/rss/read/') &&
+        !page.endsWith('/rss/read'),
     }),
   ],
   markdown: {

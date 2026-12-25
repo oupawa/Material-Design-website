@@ -66,6 +66,14 @@ const defaultMonth = defaultDate.getMonth();
       const nextBtn = widget.querySelector('.cal-next');
       const listEl = widget.querySelector('.cal-selected-list');
 
+      const escapeHtml = (str: string) =>
+        str
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+
       const render = () => {
         if (!grid || !label) return;
         label.textContent = `${year}-${String(month + 1).padStart(2, '0')}`;
@@ -85,8 +93,9 @@ const defaultMonth = defaultDate.getMonth();
           const isToday = key === todayKey;
 
           if (hasPosts) {
+            const safeTitles = escapeHtml(dateMap[key].map((p) => p.title).join(', '));
             cells.push(
-              `<button type="button" data-cal-key="${key}" title="${dateMap[key].map((p) => p.title).join(', ')}" class="flex h-7 w-7 mx-auto items-center justify-center rounded-full bg-primary text-on-primary font-bold shadow-xs transition-transform hover:scale-110 cursor-pointer">${d}</button>`
+              `<button type="button" data-cal-key="${key}" title="${safeTitles}" aria-label="${key}: ${safeTitles}" class="flex h-7 w-7 mx-auto items-center justify-center rounded-full bg-primary text-on-primary font-bold shadow-xs transition-transform hover:scale-110 cursor-pointer">${d}</button>`
             );
           } else if (isToday) {
             cells.push(
@@ -107,7 +116,7 @@ const defaultMonth = defaultDate.getMonth();
             listEl.innerHTML = dateMap[key]
               .map(
                 (p) =>
-                  `<a href="/posts/${p.slug}" class="block truncate rounded-xl bg-secondary-container/70 px-2.5 py-1.5 text-xs font-semibold text-on-secondary-container hover:bg-secondary-container">${p.title}</a>`
+                  `<a href="/posts/${encodeURIComponent(p.slug)}" class="block truncate rounded-xl bg-secondary-container/70 px-2.5 py-1.5 text-xs font-semibold text-on-secondary-container hover:bg-secondary-container">${escapeHtml(p.title)}</a>`
               )
               .join('');
           });

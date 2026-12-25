@@ -27,11 +27,11 @@ import Icon from './Icon.astro';
         <button
           id="clear-search-btn"
           type="button"
-          class="md3-icon-btn hidden h-9 w-9 shrink-0"
+          class="hidden h-8 shrink-0 cursor-pointer items-center rounded-full bg-surface-container-low px-2.5 text-[11px] font-bold text-on-surface-variant transition-colors hover:bg-surface-container-highest hover:text-on-surface"
           aria-label="清空关键词"
           title="清空"
         >
-          <Icon name="close" size={17} />
+          清空
         </button>
         <kbd class="hidden shrink-0 rounded-full bg-surface-container-low px-2.5 py-1 font-mono text-[11px] font-bold text-on-surface-variant sm:inline-flex">
           ESC
@@ -63,7 +63,7 @@ import Icon from './Icon.astro';
     </div>
 
     <!-- Borderless Tonal Footer Status -->
-    <div class="flex shrink-0 items-center justify-between bg-surface-container/75 px-4 py-2.5 text-[11px] font-medium text-on-surface-variant sm:px-5">
+    <div class="flex shrink-0 items-center justify-between bg-surface-container/75 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2.5 text-[11px] font-medium text-on-surface-variant sm:px-5 sm:pb-2.5">
       <span id="search-engine-status" class="m3e-tabular truncate">Pagefind</span>
     </div>
   </div>
@@ -91,6 +91,8 @@ import Icon from './Icon.astro';
 </style>
 
 <script>
+  import { createFocusTrapController } from '../utils/focusTrap';
+
   interface SiteIndexItem {
     type?: string;
     title: string;
@@ -399,11 +401,13 @@ import Icon from './Icon.astro';
         </div>`;
     };
 
+    const focusTrap = createFocusTrapController(backdrop);
+
     const openModal = async () => {
       getApi()?.lockPageScroll?.('search-modal');
       backdrop.dataset.open = 'true';
       backdrop.setAttribute('aria-hidden', 'false');
-      window.setTimeout(() => input?.focus(), 60);
+      focusTrap.activate(input);
       await ensureSearchEngine();
       void runQuery();
     };
@@ -412,6 +416,7 @@ import Icon from './Icon.astro';
       if (backdrop.dataset.open !== 'true') return;
       backdrop.dataset.open = 'false';
       backdrop.setAttribute('aria-hidden', 'true');
+      focusTrap.deactivate(true);
       getApi()?.unlockPageScroll?.('search-modal', 220);
     };
 
@@ -484,6 +489,7 @@ import Icon from './Icon.astro';
       'astro:before-swap',
       () => {
         window.clearTimeout(debounceTimer);
+        focusTrap.deactivate(false);
         ac.abort();
       },
       { once: true }

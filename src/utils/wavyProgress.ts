@@ -212,6 +212,44 @@ export function mountWavyProgress(opts: WavyProgressOptions): WavyProgressContro
   trackEl.addEventListener('pointerup', endDrag, { signal });
   trackEl.addEventListener('pointercancel', endDrag, { signal });
 
+  // Keyboard accessibility (WAI-ARIA Slider Pattern: Left/Right +-5s, PageUp/Down +-15s, Home/End)
+  if (!trackEl.hasAttribute('tabindex')) {
+    trackEl.setAttribute('tabindex', '0');
+  }
+  trackEl.addEventListener(
+    'keydown',
+    (e) => {
+      const audio = getAudio();
+      const dur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : 0;
+      if (!dur) return;
+      const cur = Number.isFinite(audio.currentTime) ? audio.currentTime : smoothRatio * dur;
+      let nextSec: number | null = null;
+      if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {
+        nextSec = Math.min(dur, cur + 5);
+      } else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
+        nextSec = Math.max(0, cur - 5);
+      } else if (e.key === 'PageUp') {
+        nextSec = Math.min(dur, cur + 15);
+      } else if (e.key === 'PageDown') {
+        nextSec = Math.max(0, cur - 15);
+      } else if (e.key === 'Home') {
+        nextSec = 0;
+      } else if (e.key === 'End') {
+        nextSec = dur;
+      }
+      if (nextSec !== null) {
+        e.preventDefault();
+        const nextRatio = Math.max(0, Math.min(1, nextSec / dur));
+        smoothRatio = nextRatio;
+        trackEl.style.setProperty('--p', nextRatio.toFixed(6));
+        trackEl.setAttribute('aria-valuenow', String(Math.round(nextRatio * 100)));
+        if (curTimeEl) curTimeEl.textContent = formatSec(nextSec);
+        onSeekCommit(nextSec);
+      }
+    },
+    { signal }
+  );
+
   renderWave();
 
   return {

@@ -103,35 +103,35 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
         role="tablist"
         aria-label="创作后台功能模块"
       >
-        <button type="button" role="tab" data-admin-tab="moment" class="admin-tab-btn active">
+        <button type="button" role="tab" aria-selected="true" data-admin-tab="moment" class="admin-tab-btn active">
           <Icon name="bolt" size={15} />
           <span>发动态</span>
         </button>
-        <button type="button" role="tab" data-admin-tab="post" class="admin-tab-btn">
+        <button type="button" role="tab" aria-selected="false" data-admin-tab="post" class="admin-tab-btn">
           <Icon name="article" size={15} />
           <span>写文章</span>
         </button>
-        <button type="button" role="tab" data-admin-tab="gallery" class="admin-tab-btn">
+        <button type="button" role="tab" aria-selected="false" data-admin-tab="gallery" class="admin-tab-btn">
           <Icon name="photo_library" size={15} />
           <span>图片展览室</span>
         </button>
-        <button type="button" role="tab" data-admin-tab="anime" class="admin-tab-btn">
+        <button type="button" role="tab" aria-selected="false" data-admin-tab="anime" class="admin-tab-btn">
           <Icon name="movie" size={15} />
           <span>追番</span>
         </button>
-        <button type="button" role="tab" data-admin-tab="projects" class="admin-tab-btn">
+        <button type="button" role="tab" aria-selected="false" data-admin-tab="projects" class="admin-tab-btn">
           <Icon name="code" size={15} />
           <span>开源项目</span>
         </button>
-        <button type="button" role="tab" data-admin-tab="friends" class="admin-tab-btn">
+        <button type="button" role="tab" aria-selected="false" data-admin-tab="friends" class="admin-tab-btn">
           <Icon name="group" size={15} />
           <span>社交</span>
         </button>
-        <button type="button" role="tab" data-admin-tab="playlists" class="admin-tab-btn">
+        <button type="button" role="tab" aria-selected="false" data-admin-tab="playlists" class="admin-tab-btn">
           <Icon name="music_note" size={15} />
           <span>音乐歌单</span>
         </button>
-        <button type="button" role="tab" data-admin-tab="manage" class="admin-tab-btn">
+        <button type="button" role="tab" aria-selected="false" data-admin-tab="manage" class="admin-tab-btn">
           <Icon name="inventory" size={15} />
           <span>文章/动态</span>
         </button>
@@ -1416,10 +1416,46 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
       });
     });
 
-    /* ---------- Image Upload Helper ---------- */
+    /* ---------- Image Upload Helper (Auto-compress large rasters to WebP <= 1920px) ---------- */
+    async function compressImageForUpload(file: File): Promise<File> {
+      const mime = (file.type || '').toLowerCase();
+      // Preserve animated GIFs, SVGs, and already-tiny files (< 140 KB)
+      if (!mime.startsWith('image/') || mime === 'image/gif' || mime === 'image/svg+xml' || file.size < 140 * 1024) {
+        return file;
+      }
+      try {
+        const bitmap = await createImageBitmap(file);
+        const maxDim = 1920;
+        const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height));
+        const targetW = Math.max(1, Math.round(bitmap.width * scale));
+        const targetH = Math.max(1, Math.round(bitmap.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = targetW;
+        canvas.height = targetH;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          bitmap.close();
+          return file;
+        }
+        ctx.drawImage(bitmap, 0, 0, targetW, targetH);
+        bitmap.close();
+        const blob = await new Promise<Blob | null>((resolve) =>
+          canvas.toBlob((b) => resolve(b), 'image/webp', 0.86)
+        );
+        if (blob && blob.size > 0 && blob.size < file.size * 0.92) {
+          const baseName = file.name.replace(/\.[^.]+$/, '') || 'image';
+          return new File([blob], `${baseName}.webp`, { type: 'image/webp' });
+        }
+      } catch {
+        // Fall back to original file if browser cannot decode or encode WebP
+      }
+      return file;
+    }
+
     async function uploadImageFile(file: File): Promise<UploadedImageItem> {
+      const optimized = await compressImageForUpload(file);
       const form = new FormData();
-      form.append('file', file);
+      form.append('file', optimized);
       const res = await fetch('/api/admin/upload-image', {
         method: 'POST',
         body: form,
@@ -1430,7 +1466,7 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
       }
       return {
         url: data.url,
-        previewUrl: URL.createObjectURL(file),
+        previewUrl: URL.createObjectURL(optimized),
       };
     }
 
@@ -2415,11 +2451,17 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
       );
     });
 
-    document.addEventListener('click', (e) => {
-      if (animeBgmCombobox && !animeBgmCombobox.contains(e.target as Node)) {
-        closeBgmDropdown();
-      }
-    });
+    const adminAc = new AbortController();
+    document.addEventListener(
+      'click',
+      (e) => {
+        if (animeBgmCombobox && !animeBgmCombobox.contains(e.target as Node)) {
+          closeBgmDropdown();
+        }
+      },
+      { signal: adminAc.signal }
+    );
+    document.addEventListener('astro:before-swap', () => adminAc.abort(), { once: true });
 
     document.querySelectorAll<HTMLButtonElement>('[data-quick-gallery-cat]').forEach((chip) => {
       chip.addEventListener('click', () => {

@@ -120,6 +120,7 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
                 data-flowing="false"
                 style="--p: 0;"
                 role="slider"
+                tabindex="0"
                 aria-label="播放进度"
                 aria-valuemin="0"
                 aria-valuemax="100"
@@ -232,8 +233,8 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
               <span>歌词</span>
             </div>
             <div class="flex items-center gap-1.5">
-              <button id="mh-toggle-trans" type="button" class="md3-chip h-7 px-2.5 text-[11px]">译文</button>
-              <button id="mh-toggle-roma" type="button" class="md3-chip h-7 px-2.5 text-[11px]">注音</button>
+              <button id="mh-toggle-trans" type="button" class="md3-chip h-8 px-3 text-xs">译文</button>
+              <button id="mh-toggle-roma" type="button" class="md3-chip h-8 px-3 text-xs">注音</button>
             </div>
           </div>
 
@@ -657,6 +658,7 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
       }
     }
     if (!engine) return;
+    void engine.ensurePlaylistLoaded();
 
     const ac = new AbortController();
     const { signal } = ac;

@@ -55,8 +55,20 @@ const counts = {
         return (
           <article class="anime-card md3-card-elevated interactive flex flex-col overflow-hidden sm:flex-row" data-status={item.status}>
             <div class="relative aspect-[3/4] max-h-[340px] w-full shrink-0 overflow-hidden bg-surface-container-highest sm:aspect-[3/4] sm:max-h-none sm:w-44">
-              <img src={item.cover} alt={item.title} loading="lazy" referrerpolicy="no-referrer" class="h-full w-full object-cover object-top transition-transform duration-500 hover:scale-105" />
-              <span class:list={['absolute left-3 top-3 rounded-full px-2.5 py-0.5 text-[11px] font-bold shadow-xs', meta.badgeClass]}>
+              <div class="anime-cover-fallback pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-surface-container-high text-on-surface-variant/75">
+                <Icon name="movie" size={28} />
+                <span class="px-3 text-center text-[11px] font-semibold line-clamp-2">{item.title}</span>
+              </div>
+              <img
+                src={item.cover}
+                alt={item.title}
+                loading="lazy"
+                decoding="async"
+                referrerpolicy="no-referrer"
+                data-anime-cover="true"
+                class="relative z-10 h-full w-full object-cover object-top transition-[transform,opacity] duration-500 hover:scale-105"
+              />
+              <span class:list={['absolute left-3 top-3 z-20 rounded-full px-2.5 py-0.5 text-[11px] font-bold shadow-xs', meta.badgeClass]}>
                 {meta.label}
               </span>
             </div>
@@ -112,7 +124,7 @@ const counts = {
                     href={item.link}
                     target="_blank"
                     rel="noopener noreferrer"
-                    class="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-bold text-primary transition-colors hover:bg-primary/10"
+                    class="inline-flex min-h-[36px] items-center gap-1 rounded-full px-3 py-1.5 text-xs font-bold text-primary transition-colors hover:bg-primary/10"
                   >
                     <span>Bangumi</span>
                     <Icon name="open_in_new" size={13} />
@@ -161,6 +173,18 @@ const counts = {
     const emptyEl = document.getElementById('anime-empty');
     const emptyTitleEl = document.getElementById('anime-empty-title');
     const resetBtn = document.getElementById('anime-reset-status-btn');
+
+    // Graceful external cover fallback when Bangumi CDN is unreachable/slow
+    document.querySelectorAll<HTMLImageElement>('img[data-anime-cover="true"]').forEach((img) => {
+      const onError = () => {
+        img.classList.add('opacity-0');
+      };
+      if (img.complete && img.naturalWidth === 0) {
+        onError();
+      } else {
+        img.addEventListener('error', onError, { once: true, signal });
+      }
+    });
 
     const statusLabelMap: Record<string, string> = {
       all: '全部',

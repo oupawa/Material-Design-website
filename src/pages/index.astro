@@ -168,13 +168,13 @@ const categories = getCategoriesMap(posts);
 
           <!-- Inline M3 Expressive Connected Layout Switcher (hidden on mobile where layout is single-column) -->
           <div class="md3-segmented hidden shrink-0 md:inline-flex" id="home-layout-switcher" aria-label="文章排版模式">
-            <button type="button" data-layout-btn="list" title="单列列表">
+            <button type="button" data-layout-btn="list" title="单列列表" aria-label="切换单列列表排版">
               <Icon name="view_agenda" size={16} />
             </button>
-            <button type="button" data-layout-btn="grid" title="双列网格">
+            <button type="button" data-layout-btn="grid" title="双列网格" aria-label="切换双列网格排版">
               <Icon name="grid_view" size={16} />
             </button>
-            <button type="button" data-layout-btn="masonry" title="瀑布流">
+            <button type="button" data-layout-btn="masonry" title="瀑布流" aria-label="切换瀑布流排版">
               <Icon name="dashboard" size={16} />
             </button>
           </div>
@@ -196,6 +196,12 @@ const categories = getCategoriesMap(posts);
 <script>
   function setupHomeInteractions() {
     const feed = document.getElementById('home-post-feed');
+    if (!feed || feed.dataset.bound === 'true') return;
+    feed.dataset.bound = 'true';
+
+    const ac = new AbortController();
+    const { signal } = ac;
+
     const chips = Array.from(document.querySelectorAll<HTMLButtonElement>('#home-category-chips [data-cat-filter]'));
     const layoutBtns = Array.from(document.querySelectorAll<HTMLButtonElement>('#home-layout-switcher [data-layout-btn]'));
     const cards = Array.from(document.querySelectorAll<HTMLElement>('#home-post-feed .post-card'));
@@ -214,32 +220,44 @@ const categories = getCategoriesMap(posts);
     };
 
     splitToggles.forEach((btn) => {
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const willOpen = splitMenu?.classList.contains('hidden');
-        splitMenu?.classList.toggle('hidden', !willOpen);
-        splitToggles.forEach((t) => t.setAttribute('aria-expanded', willOpen ? 'true' : 'false'));
-      });
+      btn.addEventListener(
+        'click',
+        (e) => {
+          e.stopPropagation();
+          const willOpen = splitMenu?.classList.contains('hidden');
+          splitMenu?.classList.toggle('hidden', !willOpen);
+          splitToggles.forEach((t) => t.setAttribute('aria-expanded', willOpen ? 'true' : 'false'));
+        },
+        { signal }
+      );
     });
 
-    document.addEventListener('click', (e) => {
-      if (!document.getElementById('hero-split-wrapper')?.contains(e.target as Node)) {
+    document.addEventListener(
+      'click',
+      (e) => {
+        if (!document.getElementById('hero-split-wrapper')?.contains(e.target as Node)) {
+          closeSplit();
+        }
+      },
+      { signal }
+    );
+
+    randomHueBtn?.addEventListener(
+      'click',
+      () => {
+        const api = (window as unknown as Record<string, any>).__LUMINA__;
+        if (api) {
+          const hue = Math.floor(Math.random() * 360);
+          api.updatePrefs({ hue, seedHex: undefined });
+        }
         closeSplit();
-      }
-    });
-
-    randomHueBtn?.addEventListener('click', () => {
-      const api = (window as unknown as Record<string, any>).__LUMINA__;
-      if (api) {
-        const hue = Math.floor(Math.random() * 360);
-        api.updatePrefs({ hue, seedHex: undefined });
-      }
-      closeSplit();
-    });
+      },
+      { signal }
+    );
 
     const syncLayoutButtons = () => {
       const current = document.documentElement.dataset.postLayout || 'list';
-      if (feed) feed.dataset.layout = current;
+      feed.dataset.layout = current;
       layoutBtns.forEach((btn) => {
         const active = btn.dataset.layoutBtn === current;
         btn.classList.toggle('active', active);
@@ -248,37 +266,46 @@ const categories = getCategoriesMap(posts);
     };
 
     syncLayoutButtons();
-    window.addEventListener('lumina:prefs-changed', syncLayoutButtons);
+    window.addEventListener('lumina:prefs-changed', syncLayoutButtons, { signal });
 
     layoutBtns.forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const nextLayout = btn.dataset.layoutBtn;
-        const api = (window as unknown as Record<string, any>).__LUMINA__;
-        if (nextLayout && api) {
-          api.updatePrefs({ postLayout: nextLayout });
-        }
-      });
+      btn.addEventListener(
+        'click',
+        () => {
+          const nextLayout = btn.dataset.layoutBtn;
+          const api = (window as unknown as Record<string, any>).__LUMINA__;
+          if (nextLayout && api) {
+            api.updatePrefs({ postLayout: nextLayout });
+          }
+        },
+        { signal }
+      );
     });
 
     chips.forEach((chip) => {
-      chip.addEventListener('click', () => {
-        const target = chip.dataset.catFilter || 'all';
-        chips.forEach((c) => c.classList.toggle('active', c === chip));
-        cards.forEach((card) => {
-          const visible = target === 'all' || card.dataset.category === target;
-          card.classList.toggle('hidden', !visible);
-        });
-      });
+      chip.addEventListener(
+        'click',
+        () => {
+          const target = chip.dataset.catFilter || 'all';
+          chips.forEach((c) => c.classList.toggle('active', c === chip));
+          cards.forEach((card) => {
+            const visible = target === 'all' || card.dataset.category === target;
+            card.classList.toggle('hidden', !visible);
+          });
+        },
+        { signal }
+      );
     });
 
-    // Subtle Typewriter Cycle on Hero Subtitle
+    // Subtle Typewriter Cycle on Hero Subtitle (cleanly cleared on route swap)
     const twEl = document.getElementById('hero-typewriter');
-    if (twEl && twEl.dataset.bound !== 'true') {
-      twEl.dataset.bound = 'true';
+    let twIntervalId: number | null = null;
+    if (twEl) {
       const lines: string[] = JSON.parse(twEl.dataset.lines || '[]');
       if (lines.length > 1) {
         let idx = 0;
-        window.setInterval(() => {
+        twEl.style.transition = 'opacity 220ms ease';
+        twIntervalId = window.setInterval(() => {
           if (!document.body.contains(twEl)) return;
           idx = (idx + 1) % lines.length;
           twEl.style.opacity = '0.2';
@@ -287,9 +314,20 @@ const categories = getCategoriesMap(posts);
             twEl.style.opacity = '1';
           }, 220);
         }, 4200);
-        twEl.style.transition = 'opacity 220ms ease';
       }
     }
+
+    document.addEventListener(
+      'astro:before-swap',
+      () => {
+        if (twIntervalId !== null) {
+          window.clearInterval(twIntervalId);
+          twIntervalId = null;
+        }
+        ac.abort();
+      },
+      { once: true }
+    );
   }
 
   document.addEventListener('astro:page-load', setupHomeInteractions);

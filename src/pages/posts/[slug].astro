@@ -1,5 +1,6 @@
 ---
 import { render } from 'astro:content';
+import 'katex/dist/katex.min.css';
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import TocWidget from '../../components/widgets/TocWidget.astro';
 import CommentSection from '../../components/CommentSection.astro';
@@ -89,7 +90,14 @@ const tocHeadings = headings.filter((h) => h.depth >= 2 && h.depth <= 3);
 const hasToc = tocHeadings.length > 0;
 ---
 
-<BaseLayout title={data.title} description={data.description} image={data.cover} article={true}>
+<BaseLayout
+  title={data.title}
+  description={data.description}
+  image={data.cover}
+  article={true}
+  publishedTime={data.pubDate instanceof Date ? data.pubDate.toISOString() : String(data.pubDate)}
+  updatedTime={data.updatedDate ? (data.updatedDate instanceof Date ? data.updatedDate.toISOString() : String(data.updatedDate)) : undefined}
+>
   <!-- M3 Expressive Top Hairline Reading Progress Bar -->
   <div class="pointer-events-none fixed left-0 right-0 top-16 z-30 h-[2.5px] bg-transparent" aria-hidden="true">
     <div
@@ -569,7 +577,9 @@ const hasToc = tocHeadings.length > 0;
 
       const header = document.createElement('div');
       header.className = 'md3-code-header';
-      header.innerHTML = `<span>${lang.toUpperCase()}</span>`;
+      const langSpan = document.createElement('span');
+      langSpan.textContent = lang.toUpperCase();
+      header.appendChild(langSpan);
 
       const copyBtn = document.createElement('button');
       copyBtn.type = 'button';
@@ -591,6 +601,15 @@ const hasToc = tocHeadings.length > 0;
 
   function setupPostPage() {
     const prose = document.getElementById('article-prose-body');
+    const floatingToolbar = document.getElementById('reader-floating-toolbar');
+    const gate = document.getElementById('encrypted-gate');
+    const marker = prose || floatingToolbar || gate;
+    if (!marker || marker.dataset.postBound === 'true') {
+      if (!marker) delete document.documentElement.dataset.readerBar;
+      return;
+    }
+    marker.dataset.postBound = 'true';
+
     if (prose) {
       enhanceArticleDom(prose);
     }
@@ -637,7 +656,6 @@ const hasToc = tocHeadings.length > 0;
 
     // M3 Expressive Bottom Floating Reading Toolbar + Top Progress Bar
     const topFill = document.getElementById('post-reading-progress-fill');
-    const floatingToolbar = document.getElementById('reader-floating-toolbar');
     const progressRing = document.getElementById('reader-progress-ring');
     const progressText = document.getElementById('reader-progress-text');
     const tocPct = document.getElementById('reader-toc-pct');
@@ -750,7 +768,6 @@ const hasToc = tocHeadings.length > 0;
     );
 
     // Encrypted Post Gate
-    const gate = document.getElementById('encrypted-gate');
     const decryptForm = document.getElementById('decrypt-post-form');
     const passInput = document.getElementById('decrypt-password-input') as HTMLInputElement | null;
     const errEl = document.getElementById('decrypt-error');

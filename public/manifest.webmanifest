@@ -1,0 +1,22 @@
+{
+  "name": "Sonetto_Library — Tranquil Repose",
+  "short_name": "Sonetto",
+  "description": "个人博客、静态图库、音乐播放与开源作品展示空间。",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#121318",
+  "theme_color": "#4b5987",
+  "lang": "zh-CN",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    },
+    {
+      "src": "/images/avatar.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

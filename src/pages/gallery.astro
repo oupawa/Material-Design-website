@@ -316,6 +316,7 @@ const carouselHighlights = r1999.fallbackWallpapers
     class="m3e-modal-backdrop fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/85 p-4 backdrop-blur-md"
     role="dialog"
     aria-modal="true"
+    aria-label="图片大图预览"
   >
     <button
       id="lightbox-close"
@@ -364,6 +365,8 @@ const carouselHighlights = r1999.fallbackWallpapers
 </BaseLayout>
 
 <script>
+  import { createFocusTrapController } from '../utils/focusTrap';
+
   interface R1999Wallpaper {
     id: number;
     title: string;
@@ -668,10 +671,14 @@ const carouselHighlights = r1999.fallbackWallpapers
         unlockPageScroll?: (ownerId: string, delayMs?: number) => void;
       }>).__LUMINA__;
 
+    const lightboxFocusTrap = lightbox ? createFocusTrapController(lightbox) : null;
+    document.addEventListener('astro:before-swap', () => lightboxFocusTrap?.deactivate(false), { once: true });
+
     const closeLightbox = () => {
       if (!lightbox || lightbox.dataset.open !== 'true') return;
       lightbox.dataset.open = 'false';
       lightbox.setAttribute('aria-hidden', 'true');
+      lightboxFocusTrap?.deactivate(true);
       getScrollApi()?.unlockPageScroll?.('gallery-lightbox', 220);
     };
 
@@ -701,6 +708,7 @@ const carouselHighlights = r1999.fallbackWallpapers
           getScrollApi()?.lockPageScroll?.('gallery-lightbox');
           lightbox.dataset.open = 'true';
           lightbox.setAttribute('aria-hidden', 'false');
+          lightboxFocusTrap?.activate(lbClose);
         }
       },
       { signal }
@@ -784,6 +792,7 @@ const carouselHighlights = r1999.fallbackWallpapers
         getScrollApi()?.lockPageScroll?.('gallery-lightbox');
         lightbox.dataset.open = 'true';
         lightbox.setAttribute('aria-hidden', 'false');
+        lightboxFocusTrap?.activate(lbClose);
       },
       { signal }
     );
