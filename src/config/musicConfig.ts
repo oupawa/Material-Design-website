@@ -80,9 +80,9 @@ export const musicConfig: MusicConfig = {
     type: primaryPlaylist.type,
     id: primaryPlaylist.metingId,
     apis: [
+      'https://api.injahow.cn/meting/?server=:server&type=:type&id=:id',
       'https://api.qijieya.cn/meting/?server=:server&type=:type&id=:id',
       'https://api.i-meto.com/meting/api?server=:server&type=:type&id=:id',
-      'https://api.injahow.cn/meting/?server=:server&type=:type&id=:id',
     ],
   },
   playlists: curatedPlaylists.length > 0 ? curatedPlaylists : [primaryPlaylist],

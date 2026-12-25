@@ -1,4 +1,4 @@
-const CACHE_NAME = 'sonetto-pwa-v2';
+const CACHE_NAME = 'sonetto-pwa-v3';
 const PRECACHE_URLS = ['/', '/manifest.webmanifest', '/favicon.svg'];
 
 const BYPASS_PREFIXES = [

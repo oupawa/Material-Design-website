@@ -124,14 +124,18 @@ export async function extractCoverPalette(coverUrl: string, fallbackKey: string)
       const httpsUrl = sampleUrl.replace(/^http:\/\//i, 'https://');
       // Probe Worker /api/image-cors once so local static preview avoids noisy cross-origin console errors
       if (corsProxyStatus === 'unknown') {
+        const ac = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const timer = ac ? window.setTimeout(() => ac.abort(), 2500) : 0;
         try {
           const probe = await fetch(`/api/image-cors?url=${encodeURIComponent(httpsUrl)}`, {
             method: 'HEAD',
-            signal: AbortSignal.timeout(2500),
+            signal: ac?.signal,
           });
           corsProxyStatus = probe.ok ? 'available' : 'unavailable';
         } catch {
           corsProxyStatus = 'unavailable';
+        } finally {
+          if (timer) window.clearTimeout(timer);
         }
       }
       if (corsProxyStatus === 'available') {

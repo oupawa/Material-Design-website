@@ -949,7 +949,7 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
 
     const renderQueue = (snap: MusicSnapshot) => {
       if (!queueListEl) return;
-      const sig = `${snap.activePlaylistId}|${snap.currentIdx}|${queueFilter}|${snap.tracksVersion}|${snap.isLoadingPlaylist ? 1 : 0}`;
+      const sig = `${snap.activePlaylistId}|${snap.currentIdx}|${queueFilter}|${snap.tracksVersion}|${snap.isLoadingPlaylist ? 1 : 0}|${snap.tracks.length === 0 ? snap.statusHint : ''}`;
       if (sig === lastQueueSig) return;
       lastQueueSig = sig;
 
@@ -963,10 +963,19 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
       }
 
       if (snap.tracks.length === 0) {
-        const emptyText = snap.isLoadingPlaylist
-          ? '正在同步网易云歌单...'
-          : '暂无曲目，请点击「刷新歌单」或导入新歌单';
-        queueListEl.innerHTML = `<div class="m3e-seg-item py-10 text-center text-xs text-on-surface-variant">${emptyText}</div>`;
+        if (snap.isLoadingPlaylist) {
+          queueListEl.innerHTML = `<div class="m3e-seg-item py-10 text-center text-xs text-on-surface-variant">正在同步网易云歌单...</div>`;
+        } else {
+          const hint = escapeHtml(snap.statusHint || '暂无曲目，请点击重新加载或导入新歌单');
+          queueListEl.innerHTML = `
+            <div class="m3e-seg-item flex flex-col items-center justify-center gap-3 py-10 text-center">
+              <p class="text-xs text-on-surface-variant">${hint}</p>
+              <button type="button" data-mh-retry-pl="1" class="md3-btn md3-btn-tonal h-9 px-4 text-xs">
+                <span>重新加载歌单</span>
+              </button>
+            </div>
+          `;
+        }
         return;
       }
 
@@ -1328,6 +1337,10 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
       'click',
       (e) => {
         const target = e.target as HTMLElement | null;
+        if (target?.closest<HTMLElement>('[data-mh-retry-pl]')) {
+          void engine!.loadPlaylist(engine!.getSnapshot().activePlaylistId, true, false);
+          return;
+        }
         const mv = target?.closest<HTMLElement>('[data-mh-move-from]');
         if (mv) {
           engine!.moveTrack(Number(mv.dataset.mhMoveFrom), Number(mv.dataset.mhMoveTo));
@@ -1466,5 +1479,8 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
     );
   }
 
+  if (document.readyState !== 'loading') {
+    setupMusicHallPage();
+  }
   document.addEventListener('astro:page-load', setupMusicHallPage);
 </script>

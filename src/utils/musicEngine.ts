@@ -100,9 +100,27 @@ type MusicTimeListener = (currentTime: number, duration: number, activeLyricIdx:
 const VOL_KEY = 'sonetto_music_volume_v1';
 const PREFS_KEY = 'sonetto_music_prefs_v2';
 const CUSTOM_PLAYLISTS_KEY = 'sonetto_custom_playlists_v1';
+const PLAYLIST_CACHE_KEY = 'sonetto_music_pl_cache_v1';
 const LOCAL_ROOM_STORAGE_PREFIX = 'sonetto_local_room_v1:';
 const PEER_ID_KEY = 'sonetto_music_peer_id_v1';
 const PEER_NICK_KEY = 'sonetto_music_nickname_v1';
+
+async function fetchWithTimeout(
+  input: RequestInfo | URL,
+  init: RequestInit | undefined,
+  timeoutMs: number
+): Promise<Response> {
+  if (typeof AbortController === 'undefined' || timeoutMs <= 0) {
+    return fetch(input, init);
+  }
+  const ac = new AbortController();
+  const timer = window.setTimeout(() => ac.abort(), timeoutMs);
+  try {
+    return await fetch(input, { ...(init || {}), signal: ac.signal });
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
 
 function detectDeviceLabel(): string {
   if (typeof navigator === 'undefined') return 'Web';
@@ -171,6 +189,8 @@ export function extractPlaylistIdFromInput(raw: string): string {
   if (queryMatch?.[1]) return queryMatch[1];
   const pathMatch = trimmed.match(/playlist\/(\d{3,20})/);
   if (pathMatch?.[1]) return pathMatch[1];
+  const digitsMatch = trimmed.match(/\b(\d{5,16})\b/);
+  if (digitsMatch?.[1]) return digitsMatch[1];
   const clean = trimmed.replace(/[^\w-]/g, '');
   return clean.length >= 3 && clean.length <= 40 ? clean : '';
 }
@@ -214,6 +234,7 @@ export class SonettoMusicEngine {
   private paletteReqSeq = 0;
   private playlistReqSeq = 0;
   private hasLoadedRemotePlaylist = false;
+  private playlistLoadPromise: Promise<void> | null = null;
   private lastStatTickMs = 0;
   private statTimerId: number | null = null;
   private playedTrackMarks = new Set<string>();
@@ -302,13 +323,88 @@ export class SonettoMusicEngine {
   }
 
   async ensurePlaylistLoaded(): Promise<void> {
-    if (this.hasLoadedRemotePlaylist || this.cfg.mode !== 'meting') return;
-    this.hasLoadedRemotePlaylist = true;
+    if (this.cfg.mode !== 'meting') return;
+    if (this.hasLoadedRemotePlaylist && this.tracks.length > 0) return;
+    if (this.playlistLoadPromise) return this.playlistLoadPromise;
+
     const allPl = this.getAllPlaylists();
     const initialPl =
       allPl.find((p) => p.id === this.prefs.activePlaylistId) || allPl[0] || null;
-    if (initialPl) {
+    if (!initialPl) return;
+
+    const run = (async () => {
       await this.loadPlaylist(initialPl.id, false, false);
+      // If a previously saved custom playlist failed to load, fall back to the default curated playlist
+      if (this.tracks.length === 0 && initialPl.custom && this.builtInPlaylists[0]) {
+        await this.loadPlaylist(this.builtInPlaylists[0].id, false, false);
+      }
+    })();
+
+    this.playlistLoadPromise = run;
+    try {
+      await run;
+    } finally {
+      if (this.playlistLoadPromise === run) {
+        this.playlistLoadPromise = null;
+      }
+    }
+  }
+
+  private getPlaylistCacheKey(pl: MusicPlaylistSource): string {
+    return `${pl.server}:${pl.type}:${pl.metingId}`;
+  }
+
+  private readCachedPlaylistTracks(pl: MusicPlaylistSource): MusicTrack[] | null {
+    try {
+      const raw = localStorage.getItem(PLAYLIST_CACHE_KEY);
+      if (!raw) return null;
+      const map = JSON.parse(raw) as Record<string, { ts?: number; tracks?: MusicTrack[] }>;
+      const hit = map?.[this.getPlaylistCacheKey(pl)];
+      if (!hit || !Array.isArray(hit.tracks) || hit.tracks.length === 0) return null;
+      return hit.tracks
+        .filter((t) => t && typeof t.title === 'string' && typeof t.src === 'string' && t.src.length > 0)
+        .map((t, i) => ({
+          id: String(t.id || `${pl.server}-${i}`),
+          songId: t.songId ? String(t.songId) : '',
+          title: String(t.title),
+          artist: String(t.artist || 'Unknown Artist'),
+          album: String(t.album || pl.name || '网易云歌单'),
+          duration: Number.isFinite(t.duration) ? t.duration : 0,
+          cover: getSizedCoverUrl(toHttps(t.cover), 800),
+          src: toHttps(t.src),
+          lrc: toHttps(t.lrc),
+        }));
+    } catch {
+      return null;
+    }
+  }
+
+  private writeCachedPlaylistTracks(pl: MusicPlaylistSource, tracks: MusicTrack[]): void {
+    if (!tracks.length) return;
+    try {
+      const raw = localStorage.getItem(PLAYLIST_CACHE_KEY);
+      const map: Record<string, { ts: number; tracks: MusicTrack[] }> = raw ? JSON.parse(raw) : {};
+      const key = this.getPlaylistCacheKey(pl);
+      map[key] = {
+        ts: Date.now(),
+        tracks: tracks.slice(0, 260).map((t) => ({
+          id: t.id,
+          songId: t.songId,
+          title: t.title,
+          artist: t.artist,
+          album: t.album,
+          duration: t.duration,
+          cover: t.cover,
+          src: t.src,
+          lrc: t.lrc,
+        })),
+      };
+      // Keep at most 2 recent playlists cached so localStorage stays lean
+      const entries = Object.entries(map).sort((a, b) => (b[1]?.ts || 0) - (a[1]?.ts || 0));
+      const trimmed = Object.fromEntries(entries.slice(0, 2));
+      localStorage.setItem(PLAYLIST_CACHE_KEY, JSON.stringify(trimmed));
+    } catch {
+      // Ignore storage quota errors
     }
   }
 
@@ -838,16 +934,34 @@ export class SonettoMusicEngine {
   }
 
   async loadPlaylist(playlistId: string, forceRefresh = false, autoPlay = false): Promise<void> {
-    this.hasLoadedRemotePlaylist = true;
     const all = this.getAllPlaylists();
     const pl = all.find((p) => p.id === playlistId) || all[0];
     if (!pl) return;
 
     const seq = ++this.playlistReqSeq;
+    const prevPlaylistId = this.prefs.activePlaylistId;
     this.prefs.activePlaylistId = pl.id;
     this.savePrefs();
+
+    // Instant SWR hydration from last real synced playlist when available (never demo tracks)
+    let hydratedFromCache = false;
+    if (!forceRefresh && (this.tracks.length === 0 || prevPlaylistId !== pl.id)) {
+      const cached = this.readCachedPlaylistTracks(pl);
+      if (cached && cached.length > 0) {
+        hydratedFromCache = true;
+        this.tracks = cached;
+        this.tracksVersion += 1;
+        this.currentIdx = 0;
+        this.loadedTrackSrc = '';
+        this.hasLoadedRemotePlaylist = true;
+        this.syncMediaSessionMetadata();
+        void this.refreshCoverPalette(cached[0]);
+        void this.loadLyricsForTrack(cached[0]);
+      }
+    }
+
     this.isLoadingPlaylist = true;
-    this.statusHint = `正在同步「${pl.name}」...`;
+    this.statusHint = hydratedFromCache ? '' : `正在同步「${pl.name}」...`;
     this.emit();
 
     const remoteTracks = await this.fetchPlaylistTracks(pl, forceRefresh);
@@ -855,14 +969,33 @@ export class SonettoMusicEngine {
 
     this.isLoadingPlaylist = false;
     if (remoteTracks && remoteTracks.length > 0) {
+      const prevTrackId = this.getCurrentTrack()?.id || '';
+      const wasPlaying = this.isPlaying;
       this.tracks = remoteTracks;
       this.tracksVersion += 1;
-      this.currentIdx = 0;
-      this.loadedTrackSrc = '';
-      this.statusHint = `已同步 ${remoteTracks.length} 首曲目`;
+      this.hasLoadedRemotePlaylist = true;
+      this.writeCachedPlaylistTracks(pl, remoteTracks);
+
+      if (hydratedFromCache && prevTrackId) {
+        const preservedIdx = remoteTracks.findIndex((t) => t.id === prevTrackId);
+        this.currentIdx = preservedIdx >= 0 ? preservedIdx : 0;
+        if (preservedIdx < 0) {
+          this.loadedTrackSrc = '';
+        }
+      } else {
+        this.currentIdx = 0;
+        this.loadedTrackSrc = '';
+      }
+
+      if (!hydratedFromCache || forceRefresh) {
+        this.statusHint = `已同步 ${remoteTracks.length} 首曲目`;
+      }
       this.syncMediaSessionMetadata();
-      void this.refreshCoverPalette(remoteTracks[0]);
-      void this.loadLyricsForTrack(remoteTracks[0]);
+      const activeTrack = this.getCurrentTrack() || remoteTracks[0];
+      if (!hydratedFromCache || !wasPlaying) {
+        void this.refreshCoverPalette(activeTrack);
+        void this.loadLyricsForTrack(activeTrack);
+      }
       this.emit();
       window.setTimeout(() => {
         if (this.statusHint.startsWith('已同步 ')) {
@@ -870,21 +1003,55 @@ export class SonettoMusicEngine {
           this.emit();
         }
       }, 2400);
-      if (autoPlay) {
+      if (autoPlay && !this.isPlaying) {
         void this.playCurrentTrack();
       }
       return;
     }
 
-    this.statusHint = '歌单接口暂不可用，请点击刷新重试';
     if (this.tracks.length === 0) {
+      this.hasLoadedRemotePlaylist = false;
+      this.statusHint = '歌单加载失败，请点击重试';
       this.tracksVersion += 1;
+    } else if (forceRefresh) {
+      this.statusHint = '刷新失败，已保留当前列表';
+    } else {
+      this.statusHint = '';
     }
     this.emit();
   }
 
+  private async fetchDirectMetingMirror(tpl: string, pl: MusicPlaylistSource): Promise<MusicTrack[]> {
+    const endpoint = tpl
+      .replace(':server', encodeURIComponent(pl.server))
+      .replace(':type', encodeURIComponent(pl.type))
+      .replace(':id', encodeURIComponent(pl.metingId));
+    const res = await fetchWithTimeout(endpoint, { headers: { Accept: 'application/json' } }, 8500);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    if (!Array.isArray(data) || data.length === 0) throw new Error('Empty playlist');
+    const mapped: MusicTrack[] = data
+      .map((item: any, idx: number) => {
+        const songId = extractSongId(item);
+        return {
+          id: `${pl.server}-${songId || idx}-${idx}`,
+          songId,
+          title: String(item.name || item.title || `Track ${idx + 1}`).trim(),
+          artist: String(item.artist || item.author || 'Unknown Artist').trim(),
+          album: String(item.album || pl.name || '网易云歌单').trim(),
+          duration: 0,
+          cover: getSizedCoverUrl(toHttps(item.pic || item.cover), 800),
+          src: toHttps(item.url),
+          lrc: toHttps(item.lrc),
+        };
+      })
+      .filter((t) => Boolean(t.src));
+    if (mapped.length === 0) throw new Error('No playable tracks');
+    return mapped;
+  }
+
   private async fetchPlaylistTracks(pl: MusicPlaylistSource, forceRefresh: boolean): Promise<MusicTrack[] | null> {
-    // 1. Try Cloudflare Worker edge-cached proxy first
+    // 1. Try Cloudflare Worker edge-cached proxy first (12s timeout accommodates cold upstream fetches)
     try {
       const qs = new URLSearchParams({
         server: pl.server,
@@ -892,10 +1059,11 @@ export class SonettoMusicEngine {
         id: pl.metingId,
       });
       if (forceRefresh) qs.set('refresh', '1');
-      const res = await fetch(`/api/music/playlist?${qs.toString()}`, {
-        headers: { Accept: 'application/json' },
-        signal: AbortSignal.timeout(9000),
-      });
+      const res = await fetchWithTimeout(
+        `/api/music/playlist?${qs.toString()}`,
+        { headers: { Accept: 'application/json' } },
+        12000
+      );
       if (res.ok && (res.headers.get('content-type') || '').includes('application/json')) {
         const data = (await res.json()) as { ok?: boolean; tracks?: MusicTrack[] };
         if (data.ok && Array.isArray(data.tracks) && data.tracks.length > 0) {
@@ -909,40 +1077,17 @@ export class SonettoMusicEngine {
         }
       }
     } catch {
-      // Static local preview fallback
+      // Static local preview or Worker fallback
     }
 
-    // 2. Fallback directly to configured Meting mirrors
-    for (const tpl of this.cfg.meting.apis || []) {
-      const endpoint = tpl
-        .replace(':server', encodeURIComponent(pl.server))
-        .replace(':type', encodeURIComponent(pl.type))
-        .replace(':id', encodeURIComponent(pl.metingId));
-      try {
-        const res = await fetch(endpoint, { signal: AbortSignal.timeout(9000) });
-        if (!res.ok) continue;
-        const data = await res.json();
-        if (!Array.isArray(data) || data.length === 0) continue;
-        const mapped: MusicTrack[] = data
-          .map((item: any, idx: number) => {
-            const songId = extractSongId(item);
-            return {
-              id: `${pl.server}-${songId || idx}-${idx}`,
-              songId,
-              title: String(item.name || item.title || `Track ${idx + 1}`).trim(),
-              artist: String(item.artist || item.author || 'Unknown Artist').trim(),
-              album: String(item.album || pl.name || '网易云歌单').trim(),
-              duration: 0,
-              cover: getSizedCoverUrl(toHttps(item.pic || item.cover), 800),
-              src: toHttps(item.url),
-              lrc: toHttps(item.lrc),
-            };
-          })
-          .filter((t) => Boolean(t.src));
-        if (mapped.length > 0) return mapped;
-      } catch {
-        // Try next mirror
-      }
+    // 2. Fallback: race configured Meting mirrors in parallel so one slow mirror never blocks the others
+    const mirrors = Array.isArray(this.cfg.meting.apis) ? this.cfg.meting.apis : [];
+    if (mirrors.length === 0) return null;
+    try {
+      const winner = await Promise.any(mirrors.map((tpl) => this.fetchDirectMetingMirror(tpl, pl)));
+      if (winner.length > 0) return winner;
+    } catch {
+      // All mirrors failed
     }
     return null;
   }
@@ -1006,10 +1151,11 @@ export class SonettoMusicEngine {
         const qs = new URLSearchParams();
         if (songId) qs.set('songId', songId);
         if (track.lrc) qs.set('lrc', track.lrc);
-        const res = await fetch(`/api/music/lyric?${qs.toString()}`, {
-          headers: { Accept: 'application/json' },
-          signal: AbortSignal.timeout(6500),
-        });
+        const res = await fetchWithTimeout(
+          `/api/music/lyric?${qs.toString()}`,
+          { headers: { Accept: 'application/json' } },
+          6500
+        );
         if (res.ok && (res.headers.get('content-type') || '').includes('application/json')) {
           const data = (await res.json()) as {
             ok?: boolean;
@@ -1030,7 +1176,7 @@ export class SonettoMusicEngine {
     // 2. Direct Meting LRC fallback (for local static preview)
     if (!bundle && track.lrc) {
       try {
-        const res = await fetch(track.lrc, { signal: AbortSignal.timeout(5500) });
+        const res = await fetchWithTimeout(track.lrc, undefined, 5500);
         if (res.ok) {
           const text = await res.text();
           if (text.trim()) bundle = { lrc: text };
@@ -1517,12 +1663,15 @@ export class SonettoMusicEngine {
     this.leaveRoom(true);
     // Try Cloudflare Worker KV first
     try {
-      const res = await fetch('/api/music/room', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(this.buildRoomPayload('create')),
-        signal: AbortSignal.timeout(5000),
-      });
+      const res = await fetchWithTimeout(
+        '/api/music/room',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(this.buildRoomPayload('create')),
+        },
+        5000
+      );
       if (res.ok && (res.headers.get('content-type') || '').includes('application/json')) {
         const data = (await res.json()) as {
           ok?: boolean;
@@ -1595,18 +1744,21 @@ export class SonettoMusicEngine {
 
     // 1. Try cloud KV room via POST action='join' (registers joiner name & device immediately)
     try {
-      const res = await fetch('/api/music/room', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({
-          action: 'join',
-          code,
-          peerId: this.peerId,
-          peerName: this.peerName,
-          peerDevice: this.peerDevice,
-        }),
-        signal: AbortSignal.timeout(5000),
-      });
+      const res = await fetchWithTimeout(
+        '/api/music/room',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({
+            action: 'join',
+            code,
+            peerId: this.peerId,
+            peerName: this.peerName,
+            peerDevice: this.peerDevice,
+          }),
+        },
+        5000
+      );
       if (res.ok && (res.headers.get('content-type') || '').includes('application/json')) {
         const data = (await res.json()) as {
           ok?: boolean;
@@ -1765,10 +1917,11 @@ export class SonettoMusicEngine {
         name: this.peerName,
         device: this.peerDevice,
       });
-      const res = await fetch(`/api/music/room?${qs.toString()}`, {
-        headers: { Accept: 'application/json' },
-        signal: AbortSignal.timeout(4500),
-      });
+      const res = await fetchWithTimeout(
+        `/api/music/room?${qs.toString()}`,
+        { headers: { Accept: 'application/json' } },
+        4500
+      );
       if (!res.ok) return;
       const data = (await res.json()) as {
         ok?: boolean;

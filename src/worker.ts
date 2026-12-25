@@ -3204,48 +3204,54 @@ async function enrichNeteaseTracksMetadata(tracks: WorkerMusicTrack[]): Promise<
 
   const metaMap = new Map<string, { picUrl: string; album: string; duration: number }>();
   const chunkSize = 250;
-  const maxChunks = 4;
-
+  const maxChunks = 3;
+  const chunks: string[][] = [];
   for (let c = 0; c < Math.min(maxChunks, Math.ceil(numericIds.length / chunkSize)); c++) {
-    const chunk = numericIds.slice(c * chunkSize, (c + 1) * chunkSize);
-    try {
-      const body = new URLSearchParams({
-        c: JSON.stringify(chunk.map((id) => ({ id: Number(id) }))),
-      });
-      const res = await fetch('https://music.163.com/api/v3/song/detail', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/x-www-form-urlencoded',
-          Referer: 'https://music.163.com/',
-          'User-Agent':
-            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36',
-          Accept: 'application/json',
-        },
-        body: body.toString(),
-        signal: AbortSignal.timeout(5500),
-      });
-      if (!res.ok) continue;
-      const json = (await res.json()) as {
-        songs?: Array<{
-          id?: number | string;
-          dt?: number;
-          al?: { name?: string; picUrl?: string };
-        }>;
-      };
-      for (const song of json.songs || []) {
-        const sid = String(song?.id || '').trim();
-        const picUrl = toHttpsUrl(song?.al?.picUrl || '');
-        if (!sid) continue;
-        metaMap.set(sid, {
-          picUrl,
-          album: typeof song?.al?.name === 'string' ? song.al.name.trim() : '',
-          duration: typeof song?.dt === 'number' && song.dt > 0 ? Math.round(song.dt / 1000) : 0,
-        });
-      }
-    } catch {
-      // Fail open; remaining covers will upgrade on-demand via /api/music/cover
-    }
+    chunks.push(numericIds.slice(c * chunkSize, (c + 1) * chunkSize));
   }
+
+  // Run chunks in parallel with a tight 2.6s cap so cold playlist fetches stay fast
+  await Promise.allSettled(
+    chunks.map(async (chunk) => {
+      try {
+        const body = new URLSearchParams({
+          c: JSON.stringify(chunk.map((id) => ({ id: Number(id) }))),
+        });
+        const res = await fetch('https://music.163.com/api/v3/song/detail', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/x-www-form-urlencoded',
+            Referer: 'https://music.163.com/',
+            'User-Agent':
+              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36',
+            Accept: 'application/json',
+          },
+          body: body.toString(),
+          signal: AbortSignal.timeout(2600),
+        });
+        if (!res.ok) return;
+        const json = (await res.json()) as {
+          songs?: Array<{
+            id?: number | string;
+            dt?: number;
+            al?: { name?: string; picUrl?: string };
+          }>;
+        };
+        for (const song of json.songs || []) {
+          const sid = String(song?.id || '').trim();
+          const picUrl = toHttpsUrl(song?.al?.picUrl || '');
+          if (!sid) continue;
+          metaMap.set(sid, {
+            picUrl,
+            album: typeof song?.al?.name === 'string' ? song.al.name.trim() : '',
+            duration: typeof song?.dt === 'number' && song.dt > 0 ? Math.round(song.dt / 1000) : 0,
+          });
+        }
+      } catch {
+        // Fail open; remaining covers upgrade on-demand via /api/music/cover
+      }
+    })
+  );
 
   for (const track of tracks) {
     const meta = track.songId ? metaMap.get(track.songId) : undefined;
@@ -3258,6 +3264,94 @@ async function enrichNeteaseTracksMetadata(tracks: WorkerMusicTrack[]): Promise<
     if (meta?.duration && !track.duration) {
       track.duration = meta.duration;
     }
+  }
+}
+
+async function fetchNeteasePlaylistOfficialFallback(playlistId: string): Promise<WorkerMusicTrack[]> {
+  if (!/^\d{3,16}$/.test(playlistId)) return [];
+  try {
+    const detailRes = await fetch(
+      `https://music.163.com/api/v6/playlist/detail?id=${encodeURIComponent(playlistId)}&n=100`,
+      {
+        headers: {
+          Referer: 'https://music.163.com/',
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36',
+          Accept: 'application/json',
+        },
+        signal: AbortSignal.timeout(5000),
+      }
+    );
+    if (!detailRes.ok) return [];
+    const detailJson = (await detailRes.json()) as {
+      playlist?: {
+        name?: string;
+        trackIds?: Array<{ id?: number | string }>;
+        tracks?: Array<{
+          id?: number | string;
+          name?: string;
+          dt?: number;
+          ar?: Array<{ name?: string }>;
+          al?: { name?: string; picUrl?: string };
+        }>;
+      };
+    };
+    const plName = String(detailJson?.playlist?.name || '网易云歌单').trim();
+    const rawIds = (detailJson?.playlist?.trackIds || [])
+      .map((x) => String(x?.id || '').trim())
+      .filter((x) => /^\d{4,16}$/.test(x))
+      .slice(0, 250);
+
+    let songs = detailJson?.playlist?.tracks || [];
+    if (rawIds.length > songs.length) {
+      try {
+        const body = new URLSearchParams({
+          c: JSON.stringify(rawIds.map((id) => ({ id: Number(id) }))),
+        });
+        const songRes = await fetch('https://music.163.com/api/v3/song/detail', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/x-www-form-urlencoded',
+            Referer: 'https://music.163.com/',
+            'User-Agent':
+              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36',
+            Accept: 'application/json',
+          },
+          body: body.toString(),
+          signal: AbortSignal.timeout(4500),
+        });
+        if (songRes.ok) {
+          const songJson = (await songRes.json()) as { songs?: typeof songs };
+          if (Array.isArray(songJson?.songs) && songJson.songs.length > 0) {
+            songs = songJson.songs;
+          }
+        }
+      } catch {}
+    }
+
+    return songs
+      .map((s, idx) => {
+        const sid = String(s?.id || '').trim();
+        if (!/^\d{4,16}$/.test(sid)) return null;
+        const artists = Array.isArray(s?.ar)
+          ? s.ar.map((a) => String(a?.name || '').trim()).filter(Boolean).join('/')
+          : '';
+        const coverRaw = toHttpsUrl(s?.al?.picUrl || '');
+        return {
+          id: `netease-${sid}-${idx}`,
+          songId: sid,
+          title: String(s?.name || `Track ${idx + 1}`).trim(),
+          artist: artists || 'Unknown Artist',
+          album: String(s?.al?.name || plName).trim(),
+          duration: typeof s?.dt === 'number' && s.dt > 0 ? Math.round(s.dt / 1000) : 0,
+          cover: coverRaw ? upgradeMusicCoverUrl(coverRaw, 800) : '/images/cover-m3.jpg',
+          src: `https://api.injahow.cn/meting/?server=netease&type=url&id=${sid}`,
+          lrc: `https://api.injahow.cn/meting/?server=netease&type=lrc&id=${sid}`,
+        } satisfies WorkerMusicTrack;
+      })
+      .filter((t): t is WorkerMusicTrack => t !== null);
+  } catch {
+    return [];
   }
 }
 
@@ -3309,7 +3403,7 @@ async function handleMusicPlaylistRoute(request: Request, env: Env, url: URL): P
   if (!forceRefresh && edgeCache && request.method === 'GET') {
     try {
       const hit = await edgeCache.match(cacheUrl);
-      if (hit) return hit;
+      if (hit && hit.ok) return hit;
     } catch {}
   }
   if (!forceRefresh && kv) {
@@ -3317,10 +3411,44 @@ async function handleMusicPlaylistRoute(request: Request, env: Env, url: URL): P
       const raw = await kv.get(kvKey);
       if (raw) {
         const parsed = JSON.parse(raw);
-        return jsonResponse(parsed, 200, 'public, max-age=300, s-maxage=900');
+        if (parsed?.ok && Array.isArray(parsed.tracks) && parsed.tracks.length > 0) {
+          return jsonResponse(parsed, 200, 'public, max-age=300, s-maxage=900');
+        }
       }
     } catch {}
   }
+
+  const persistAndRespond = async (tracks: WorkerMusicTrack[]): Promise<Response> => {
+    const payload = {
+      ok: true,
+      server,
+      type,
+      id,
+      total: tracks.length,
+      syncedAt: new Date().toISOString(),
+      tracks,
+    };
+    const serialized = JSON.stringify(payload);
+    if (kv) {
+      try {
+        await kv.put(kvKey, serialized, { expirationTtl: MUSIC_PLAYLIST_TTL_SEC });
+      } catch {}
+    }
+    if (edgeCache) {
+      try {
+        await edgeCache.put(
+          cacheUrl,
+          new Response(serialized, {
+            headers: {
+              'Content-Type': 'application/json; charset=utf-8',
+              'Cache-Control': `public, max-age=${MUSIC_PLAYLIST_TTL_SEC}`,
+            },
+          })
+        );
+      } catch {}
+    }
+    return jsonResponse(payload, 200, 'public, max-age=300, s-maxage=900');
+  };
 
   for (const tpl of MUSIC_METING_MIRRORS) {
     const endpoint = tpl
@@ -3333,7 +3461,7 @@ async function handleMusicPlaylistRoute(request: Request, env: Env, url: URL): P
           'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36',
           Accept: 'application/json',
         },
-        signal: AbortSignal.timeout(8500),
+        signal: AbortSignal.timeout(5500),
       });
       if (!res.ok) continue;
       const data = await res.json();
@@ -3359,7 +3487,7 @@ async function handleMusicPlaylistRoute(request: Request, env: Env, url: URL): P
 
       if (tracks.length === 0) continue;
 
-      // Upgrade NetEase covers to direct 800x800 CDN URLs (+ real album names & durations) in 1 batch call
+      // Upgrade NetEase covers to direct 800x800 CDN URLs (+ real album names & durations) in parallel
       if (server === 'netease') {
         await enrichNeteaseTracksMetadata(tracks);
       }
@@ -3367,37 +3495,17 @@ async function handleMusicPlaylistRoute(request: Request, env: Env, url: URL): P
         track.cover = finalizeTrackCoverUrl(track.cover);
       }
 
-      const payload = {
-        ok: true,
-        server,
-        type,
-        id,
-        total: tracks.length,
-        syncedAt: new Date().toISOString(),
-        tracks,
-      };
-      const serialized = JSON.stringify(payload);
-      if (kv) {
-        try {
-          await kv.put(kvKey, serialized, { expirationTtl: MUSIC_PLAYLIST_TTL_SEC });
-        } catch {}
-      }
-      if (edgeCache) {
-        try {
-          await edgeCache.put(
-            cacheUrl,
-            new Response(serialized, {
-              headers: {
-                'Content-Type': 'application/json; charset=utf-8',
-                'Cache-Control': `public, max-age=${MUSIC_PLAYLIST_TTL_SEC}`,
-              },
-            })
-          );
-        } catch {}
-      }
-      return jsonResponse(payload, 200, 'public, max-age=300, s-maxage=900');
+      return persistAndRespond(tracks);
     } catch {
       // Try next mirror
+    }
+  }
+
+  // 4th resilient fallback: official NetEase public playlist detail API when Meting mirrors are down
+  if (server === 'netease' && type === 'playlist') {
+    const officialTracks = await fetchNeteasePlaylistOfficialFallback(id);
+    if (officialTracks.length > 0) {
+      return persistAndRespond(officialTracks);
     }
   }
 

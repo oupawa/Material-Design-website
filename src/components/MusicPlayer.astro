@@ -1036,10 +1036,18 @@ const initialLabel =
       }
 
       if (snap.tracks.length === 0) {
-        const emptyText = snap.isLoadingPlaylist
-          ? '正在同步歌单...'
-          : '暂无曲目，请前往 Netease Music(雾 刷新或导入';
-        rowsContainer.innerHTML = `<div class="py-5 text-center text-xs text-on-surface-variant">${emptyText}</div>`;
+        if (snap.isLoadingPlaylist) {
+          rowsContainer.innerHTML = `<div class="py-5 text-center text-xs text-on-surface-variant">正在同步歌单...</div>`;
+        } else {
+          rowsContainer.innerHTML = `
+            <div class="flex flex-col items-center gap-2 py-5 text-center">
+              <span class="text-xs text-on-surface-variant">${escapeHtml(snap.statusHint || '歌单暂未加载')}</span>
+              <button type="button" data-mini-retry-pl="1" class="rounded-full bg-primary-container px-3 py-1 text-[11px] font-bold text-on-primary-container cursor-pointer">
+                重新加载
+              </button>
+            </div>
+          `;
+        }
         return;
       }
 
@@ -1096,15 +1104,23 @@ const initialLabel =
 
     const renderFsQueue = (snap: MusicSnapshot) => {
       if (!fsQueueScroller) return;
-      const sig = `${snap.activePlaylistId}|${snap.currentIdx}|${snap.tracksVersion}|${snap.isLoadingPlaylist ? 1 : 0}`;
+      const sig = `${snap.activePlaylistId}|${snap.currentIdx}|${snap.tracksVersion}|${snap.isLoadingPlaylist ? 1 : 0}|${snap.tracks.length === 0 ? snap.statusHint : ''}`;
       if (sig === lastQueueSignature) return;
       lastQueueSignature = sig;
 
       if (snap.tracks.length === 0) {
-        const emptyText = snap.isLoadingPlaylist
-          ? '正在同步网易云歌单...'
-          : '暂无曲目，请前往 Netease Music(雾 刷新或导入';
-        fsQueueScroller.innerHTML = `<div class="py-12 text-center text-xs text-on-surface-variant">${emptyText}</div>`;
+        if (snap.isLoadingPlaylist) {
+          fsQueueScroller.innerHTML = `<div class="py-12 text-center text-xs text-on-surface-variant">正在同步网易云歌单...</div>`;
+        } else {
+          fsQueueScroller.innerHTML = `
+            <div class="flex flex-col items-center gap-3 py-12 text-center">
+              <span class="text-xs text-on-surface-variant">${escapeHtml(snap.statusHint || '歌单暂未加载')}</span>
+              <button type="button" data-fs-retry-pl="1" class="md3-btn md3-btn-tonal h-9 px-4 text-xs">
+                <span>重新加载歌单</span>
+              </button>
+            </div>
+          `;
+        }
         return;
       }
 
@@ -1297,7 +1313,7 @@ const initialLabel =
       }
 
       // Playlist rows & tabs (only rebuild DOM when list/index/filter actually changes)
-      const plSig = `${snap.activePlaylistId}|${snap.currentIdx}|${filterQuery}|${snap.playlists.length}|${snap.tracksVersion}|${snap.isLoadingPlaylist ? 1 : 0}`;
+      const plSig = `${snap.activePlaylistId}|${snap.currentIdx}|${filterQuery}|${snap.playlists.length}|${snap.tracksVersion}|${snap.isLoadingPlaylist ? 1 : 0}|${snap.tracks.length === 0 ? snap.statusHint : ''}`;
       if (plSig !== lastPlaylistSignature) {
         lastPlaylistSignature = plSig;
         renderMiniPlaylists(snap);
@@ -1398,6 +1414,10 @@ const initialLabel =
 
     fsQueueScroller?.addEventListener('click', (e) => {
       const target = e.target as HTMLElement | null;
+      if (target?.closest<HTMLElement>('[data-fs-retry-pl]')) {
+        void engine.loadPlaylist(engine.getSnapshot().activePlaylistId, true, false);
+        return;
+      }
       const moveBtn = target?.closest<HTMLElement>('[data-fs-move-from]');
       if (moveBtn) {
         engine.moveTrack(Number(moveBtn.dataset.fsMoveFrom), Number(moveBtn.dataset.fsMoveTo));
@@ -1455,6 +1475,10 @@ const initialLabel =
 
     rowsContainer?.addEventListener('click', (e) => {
       const target = e.target as HTMLElement | null;
+      if (target?.closest<HTMLElement>('[data-mini-retry-pl]')) {
+        void engine.loadPlaylist(engine.getSnapshot().activePlaylistId, true, false);
+        return;
+      }
       const nextBtnEl = target?.closest<HTMLButtonElement>('[data-play-next-idx]');
       if (nextBtnEl) {
         engine.playNext(Number(nextBtnEl.dataset.playNextIdx));
@@ -1494,10 +1518,14 @@ const initialLabel =
     });
   }
 
-  document.addEventListener('astro:page-load', () => {
+  const bootMusicPlayer = () => {
     syncMusicRouteFlag();
     initMusicPlayer();
-  });
+  };
+  if (document.readyState !== 'loading') {
+    bootMusicPlayer();
+  }
+  document.addEventListener('astro:page-load', bootMusicPlayer);
 </script>
 
 <style>
