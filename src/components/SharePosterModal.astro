@@ -161,7 +161,7 @@ const { title, description, category, date } = Astro.props;
 
       // Date Pill
       ctx.fillStyle = cOnPrimaryCont;
-      ctx.font = '600 22px "JetBrains Mono", monospace';
+      ctx.font = '600 22px "Google Sans Flex", "Noto Sans SC", sans-serif';
       ctx.fillText(backdrop.dataset.posterDate || '', 92 + catW + 24, 273);
 
       // Main Card Surface
@@ -196,7 +196,7 @@ const { title, description, category, date } = Astro.props;
       ctx.font = '800 26px "Google Sans Flex", "Noto Sans SC", sans-serif';
       ctx.fillText(`✍️ ${backdrop.dataset.posterAuthor || 'Author'}`, 92, 998);
 
-      ctx.font = '500 20px "JetBrains Mono", monospace';
+      ctx.font = '500 20px "Google Sans Flex", "Noto Sans SC", sans-serif';
       ctx.globalAlpha = 0.85;
       const shortUrl = window.location.href.replace(/^https?:\/\//, '');
       ctx.fillText(shortUrl.slice(0, 56), 92, 1038);

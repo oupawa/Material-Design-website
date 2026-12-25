@@ -3,7 +3,7 @@ export type ThemeMode = 'light' | 'dark' | 'system';
 export type WallpaperMode = 'banner' | 'fullscreen' | 'translucent' | 'solid';
 export type PostLayoutMode = 'list' | 'grid' | 'masonry';
 export type SidebarLayoutMode = 'left' | 'dual' | 'none';
-export type FontPreset = 'sans' | 'serif' | 'rounded';
+export type FontPreset = 'sans' | 'rounded';
 
 export interface SiteConfig {
   title: string;

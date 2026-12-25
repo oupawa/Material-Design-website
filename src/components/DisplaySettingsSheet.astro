@@ -130,15 +130,14 @@ import { wallpaperConfig } from '../config';
           </div>
         </section>
 
-        <!-- 3. Font Family -->
+        <!-- 3. Google Sans Style -->
         <section>
           <h3 class="mb-2 text-xs font-bold tracking-wide text-on-surface-variant" data-i18n="settings.font">
-            字体风格
+            Google Sans 字形
           </h3>
-          <div class="md3-segmented grid w-full grid-cols-3" data-setting-group="font">
-            <button type="button" data-value="sans">Pixel 无衬线</button>
-            <button type="button" data-value="rounded">柔圆表达</button>
-            <button type="button" data-value="serif">书卷衬线</button>
+          <div class="md3-segmented grid w-full grid-cols-2" data-setting-group="font">
+            <button type="button" data-value="sans">标准</button>
+            <button type="button" data-value="rounded">柔圆</button>
           </div>
         </section>
 
@@ -1417,7 +1416,8 @@ import { wallpaperConfig } from '../config';
         };
         const contrastText =
           Number(prefs.contrast) >= 1 ? '高对比' : Number(prefs.contrast) >= 0.5 ? '中等' : '标准';
-        advThemeSummary.textContent = `${variantMap[prefs.variant] || 'Tonal'} · ${contrastText} · ROND ${prefs.roundness}`;
+        const effectiveRond = prefs.font === 'rounded' ? Math.max(85, prefs.roundness) : prefs.roundness;
+        advThemeSummary.textContent = `${variantMap[prefs.variant] || 'Tonal'} · ${contrastText} · ROND ${effectiveRond}`;
       }
       if (bgTuneSummary) {
         const posLabel = autoFocus

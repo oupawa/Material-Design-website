@@ -89,7 +89,9 @@ export function loadPrefs(): UserPrefs {
   try {
     const raw = localStorage.getItem(PREFS_KEY);
     if (!raw) return defaults;
-    return { ...defaults, ...JSON.parse(raw) };
+    const parsed = { ...defaults, ...JSON.parse(raw) } as UserPrefs;
+    parsed.font = parsed.font === 'rounded' ? 'rounded' : 'sans';
+    return parsed;
   } catch {
     return defaults;
   }
@@ -889,33 +891,21 @@ function updateDynamicMonetFavicon(bgHex: string, fgHex: string): void {
   });
 }
 
-function ensureSerifFontLoaded(): void {
-  if (typeof document === 'undefined') return;
-  if (document.getElementById('sonetto-serif-font-link')) return;
-  const link = document.createElement('link');
-  link.id = 'sonetto-serif-font-link';
-  link.rel = 'stylesheet';
-  link.href = 'https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@400..900&display=swap';
-  document.head.appendChild(link);
-}
-
 export function applyPrefs(prefs: UserPrefs, persist = true, options?: { silent?: boolean }): void {
   const root = document.documentElement;
   const isDark = resolveIsDark(prefs.mode);
+  const normalizedFont: FontPreset = prefs.font === 'rounded' ? 'rounded' : 'sans';
 
   root.classList.toggle('dark', isDark);
   root.dataset.wallpaper = prefs.wallpaper;
   root.dataset.sidebar = prefs.sidebar;
-  root.dataset.font = prefs.font;
-  if (prefs.font === 'serif') {
-    ensureSerifFontLoaded();
-  }
+  root.dataset.font = normalizedFont;
   root.dataset.postLayout = prefs.postLayout;
   root.dataset.colorSpec = '2025';
   root.dataset.variant = prefs.variant;
 
   // Google Sans Flex variable ROND axis (when font === 'rounded', push higher)
-  const effectiveRond = prefs.font === 'rounded' ? Math.max(85, prefs.roundness) : prefs.roundness;
+  const effectiveRond = normalizedFont === 'rounded' ? Math.max(85, prefs.roundness) : prefs.roundness;
   root.style.setProperty('--md-font-rond', String(effectiveRond));
 
   // Wallpaper image, scrim dimness, blur & focal framing position
@@ -1016,7 +1006,8 @@ export function applyPrefs(prefs: UserPrefs, persist = true, options?: { silent?
 
   if (persist) {
     try {
-      localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+      const persistedPrefs: UserPrefs = { ...prefs, font: normalizedFont };
+      localStorage.setItem(PREFS_KEY, JSON.stringify(persistedPrefs));
       localStorage.setItem(
         TOKENS_KEY,
         JSON.stringify({
@@ -1025,7 +1016,7 @@ export function applyPrefs(prefs: UserPrefs, persist = true, options?: { silent?
           roundness: effectiveRond,
           wallpaper: prefs.wallpaper,
           sidebar: prefs.sidebar,
-          font: prefs.font,
+          font: normalizedFont,
           postLayout: prefs.postLayout,
           lang: prefs.lang,
         })

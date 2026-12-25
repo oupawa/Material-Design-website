@@ -1,5 +1,6 @@
 ---
 import { ClientRouter } from 'astro:transitions';
+import googleSansFlexLatinUrl from '@fontsource-variable/google-sans-flex/files/google-sans-flex-latin-full-normal.woff2?url';
 import '../styles/global.css';
 import Navbar from '../components/Navbar.astro';
 import Footer from '../components/Footer.astro';
@@ -110,11 +111,12 @@ const jsonLd = article
     <meta name="twitter:image" content={ogImage} />
     {!noindex && <script is:inline type="application/ld+json" set:html={JSON.stringify(jsonLd)} />}
 
-    <!-- Pixel CJK Typography: Self-hosted Google Sans Flex + Noto Sans SC Variable (Noto Serif SC lazy-loaded on demand) -->
+    <!-- Pure Google Sans Typography: Preloaded self-hosted Google Sans Flex + Google Sans Code + Noto Sans SC -->
+    <link rel="preload" href={googleSansFlexLatinUrl} as="font" type="font/woff2" crossorigin />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Noto+Sans+SC:wght@100..900&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Google+Sans+Code:wght@300..800&family=Noto+Sans+SC:wght@100..900&display=swap"
       rel="stylesheet"
     />
 
@@ -164,7 +166,7 @@ const jsonLd = article
           if (prefs) {
             if (prefs.wallpaper) root.dataset.wallpaper = prefs.wallpaper;
             if (prefs.sidebar) root.dataset.sidebar = prefs.sidebar;
-            if (prefs.font) root.dataset.font = prefs.font;
+            if (prefs.font) root.dataset.font = prefs.font === 'rounded' ? 'rounded' : 'sans';
             if (prefs.postLayout) root.dataset.postLayout = prefs.postLayout;
             if (prefs.variant) root.dataset.variant = prefs.variant;
             if (prefs.lang) root.lang = prefs.lang;

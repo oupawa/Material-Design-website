@@ -86,13 +86,14 @@
   --md-sys-shape-2xl: 36px;
   --md-sys-shape-full: 9999px;
 
-  /* Google Pixel Typography: Google Sans Flex + Noto Sans SC Variable */
+  /* Pure Google Sans Typography — zero OS / system font fallbacks */
   --md-font-rond: 30;
-  --md-font-sans: "Google Sans Flex", "Noto Sans SC", "Noto Sans CJK SC", "HarmonyOS Sans SC", "MiSans", "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
-  --md-font-serif: "Google Sans Flex", "Noto Serif SC", "Source Han Serif SC", Georgia, "Songti SC", serif;
-  --md-font-rounded: "Google Sans Flex", "Noto Sans SC", "Noto Sans CJK SC", "HarmonyOS Sans SC", "PingFang SC", system-ui, sans-serif;
-  --md-font-mono: "JetBrains Mono", "Google Sans Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
-  --md-font-active: var(--md-font-sans);
+  --md-font-google-sans: "Google Sans Flex", "Noto Sans SC", sans-serif;
+  --md-font-sans: var(--md-font-google-sans);
+  --md-font-rounded: var(--md-font-google-sans);
+  --md-font-code: "Google Sans Code", "Google Sans Flex", "Noto Sans SC", monospace;
+  --md-font-mono: var(--md-font-google-sans);
+  --md-font-active: var(--md-font-google-sans);
 }
 
 :root.dark {
@@ -151,15 +152,15 @@
   --md-sys-elevation-3: 0 6px 18px 4px rgba(0, 0, 0, 0.5), 0 2px 5px rgba(0, 0, 0, 0.54);
 }
 
-:root[data-font="serif"] {
-  --md-font-active: var(--md-font-serif);
-}
-
 :root[data-font="rounded"] {
-  --md-font-active: var(--md-font-rounded);
+  --md-font-active: var(--md-font-google-sans);
 }
 
 @theme inline {
+  --font-sans: var(--md-font-google-sans);
+  --font-serif: var(--md-font-google-sans);
+  --font-mono: var(--md-font-google-sans);
+
   --color-primary: var(--md-sys-color-primary);
   --color-on-primary: var(--md-sys-color-on-primary);
   --color-primary-container: var(--md-sys-color-primary-container);
@@ -221,6 +222,7 @@ html {
 }
 
 body {
+  font-family: var(--md-font-active);
   min-height: 100vh;
   background-color: var(--md-sys-color-surface);
   color: var(--md-sys-color-on-surface);
@@ -228,6 +230,23 @@ body {
   transition: background-color 280ms var(--md-sys-motion-emphasized),
               color 280ms var(--md-sys-motion-emphasized);
   overflow-x: clip;
+}
+
+button,
+input,
+select,
+textarea,
+optgroup {
+  font-family: var(--md-font-active);
+}
+
+.font-mono {
+  font-variant-numeric: tabular-nums;
+}
+
+pre,
+pre code {
+  font-family: var(--md-font-code);
 }
 
 /* Zero-layout-shift page scroll lock when any drawer/sheet/modal is open
@@ -1405,7 +1424,7 @@ html[data-immersive="true"] .layout-shell {
 }
 
 .md3-prose :not(pre) > code {
-  font-family: var(--md-font-mono);
+  font-family: var(--md-font-code);
   font-size: 0.875em;
   padding: 0.16rem 0.48rem;
   border-radius: var(--md-sys-shape-xs);
@@ -1432,14 +1451,14 @@ html[data-immersive="true"] .layout-shell {
   font-size: 0.75rem;
   font-weight: 700;
   color: var(--md-sys-color-on-surface-variant);
-  font-family: var(--md-font-mono);
+  font-family: var(--md-font-code);
 }
 
 .md3-prose pre.astro-code {
   margin: 0 !important;
   padding: 1.15rem 1.25rem !important;
   overflow-x: auto;
-  font-family: var(--md-font-mono);
+  font-family: var(--md-font-code);
   font-size: 0.875rem;
   line-height: 1.65;
   background-color: transparent !important;
