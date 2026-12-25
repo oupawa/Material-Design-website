@@ -1,9 +1,11 @@
+export type SponsorBadgeTone = 'tone-primary' | 'tone-secondary' | 'tone-tertiary';
+
 export interface SponsorMethod {
   id: string;
   name: string;
   description: string;
   accountHint: string;
-  accent: string;
+  tone: SponsorBadgeTone;
   url?: string;
   qrLabel: string;
   qrImage?: string;
@@ -32,7 +34,7 @@ export const sponsorConfig: {
       name: '爱发电',
       description: '支持微信 / 支付宝单次或按月赞助。',
       accountHint: 'afdian.com/a/oupawaa',
-      accent: '#946CE6',
+      tone: 'tone-primary',
       url: 'https://afdian.com/a/oupawaa',
       qrLabel: 'AFDIAN',
     },
@@ -41,7 +43,7 @@ export const sponsorConfig: {
       name: '微信赞赏',
       description: '微信扫码赞赏支持。',
       accountHint: 'WeChat Pay',
-      accent: '#07C160',
+      tone: 'tone-tertiary',
       qrLabel: 'WECHAT PAY',
     },
     {
@@ -49,7 +51,7 @@ export const sponsorConfig: {
       name: '支付宝',
       description: '支付宝扫码赞赏支持。',
       accountHint: 'Alipay',
-      accent: '#1677FF',
+      tone: 'tone-secondary',
       qrLabel: 'ALIPAY',
     },
   ],

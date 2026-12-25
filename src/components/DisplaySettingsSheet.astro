@@ -3,7 +3,9 @@ import Icon from './Icon.astro';
 import ExpressiveShape from './ExpressiveShape.astro';
 import M3Slider from './M3Slider.astro';
 import { M3_SEED_PRESETS } from '../utils/m3Theme';
-import { wallpaperConfig } from '../config';
+import { mascotConfig, siteConfig, wallpaperConfig } from '../config';
+
+const mascotEnabled = siteConfig.features.mascot && mascotConfig.enabled;
 ---
 
 <div
@@ -746,6 +748,7 @@ import { wallpaperConfig } from '../config';
           </section>
 
           <!-- 3D Model Showcase Settings (Desktop & Mobile) -->
+          {mascotEnabled && (
           <section id="mascot-settings-section" class="m3e-seg-item space-y-3.5 p-4">
             <div class="flex items-center justify-between gap-2">
               <div class="flex items-center gap-3">
@@ -769,22 +772,30 @@ import { wallpaperConfig } from '../config';
               <button type="button" data-mascot-power="close">关闭展示</button>
             </div>
 
-            <!-- Model Scale Slider (60% - 160%) -->
+            <!-- Model Scale Slider -->
             <div class="space-y-1.5 border-t border-outline-variant/40 pt-3">
               <div class="flex items-center justify-between gap-2 text-xs text-on-surface-variant">
                 <span class="font-semibold">模型大小</span>
                 <div class="flex items-center gap-2">
-                  <span id="mascot-scale-label" class="m3e-tabular font-mono font-bold text-primary">100%</span>
+                  <span id="mascot-scale-label" class="m3e-tabular font-mono font-bold text-primary">{mascotConfig.defaultScale}%</span>
                   <button
                     id="reset-mascot-scale-btn"
                     type="button"
+                    data-default-scale={String(mascotConfig.defaultScale)}
                     class="cursor-pointer text-[11px] font-bold text-primary transition-opacity hover:opacity-80"
                   >
                     重置
                   </button>
                 </div>
               </div>
-              <M3Slider id="mascot-scale-slider" min={60} max={160} step={1} value={100} ariaLabel="3D 模型大小" />
+              <M3Slider
+                id="mascot-scale-slider"
+                min={mascotConfig.minScale}
+                max={mascotConfig.maxScale}
+                step={1}
+                value={mascotConfig.defaultScale}
+                ariaLabel="3D 模型大小"
+              />
             </div>
 
             <!-- Model Free Placement Position -->
@@ -852,6 +863,7 @@ import { wallpaperConfig } from '../config';
               </label>
             </div>
           </section>
+          )}
 
           <!-- Language (i18n) -->
           <section class="m3e-seg-item space-y-3 p-4">
@@ -1832,6 +1844,7 @@ import { wallpaperConfig } from '../config';
     document.addEventListener(
       'astro:before-swap',
       () => {
+        document.documentElement.classList.remove('md3-mascot-resizing', 'md3-focal-dragging');
         sheetFocusTrap.deactivate(false);
         ac.abort();
       },
@@ -2238,8 +2251,9 @@ import { wallpaperConfig } from '../config';
     resetMascotScaleBtn?.addEventListener(
       'click',
       () => {
-        getApi()?.updatePrefs({ mascotScale: 100 });
-        window.dispatchEvent(new CustomEvent('lumina:mascot-command', { detail: { action: 'resize', scale: 100 } }));
+        const defScale = Number(resetMascotScaleBtn.dataset.defaultScale || '100') || 100;
+        getApi()?.updatePrefs({ mascotScale: defScale });
+        window.dispatchEvent(new CustomEvent('lumina:mascot-command', { detail: { action: 'resize', scale: defScale } }));
       },
       { signal }
     );
@@ -2256,9 +2270,17 @@ import { wallpaperConfig } from '../config';
     mascotMoveModeBtn?.addEventListener(
       'click',
       () => {
-        const state = (window as unknown as Record<string, { moveMode?: boolean; isOpen?: boolean }>)
+        const state = (window as unknown as Record<string, { moveMode?: boolean; isOpen?: boolean; hasLoadedModel?: boolean }>)
           .__SONETTO_MASCOT_STATE__;
         const nextMove = !state?.moveMode;
+        if (nextMove && !state?.hasLoadedModel) {
+          if (!state?.isOpen) {
+            getApi()?.updatePrefs({ mascotAutoShow: true });
+            window.dispatchEvent(new CustomEvent('lumina:mascot-command', { detail: { action: 'toggle-open', open: true } }));
+          }
+          getApi()?.showSnackbar?.('请先等待 3D 模型加载完成后再调整位置');
+          return;
+        }
         if (nextMove && !state?.isOpen) {
           getApi()?.updatePrefs({ mascotAutoShow: true });
           window.dispatchEvent(new CustomEvent('lumina:mascot-command', { detail: { action: 'toggle-open', open: true } }));

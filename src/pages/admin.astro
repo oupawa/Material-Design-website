@@ -1357,16 +1357,16 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
 
           <!-- Shown when a cloud model is live -->
           <div id="model-active-box" class="hidden space-y-3 rounded-[22px] bg-surface-container p-4">
-            <div class="flex flex-wrap items-start justify-between gap-3">
-              <div class="min-w-0 space-y-1">
-                <div class="flex items-center gap-2">
-                  <span id="model-active-name" class="truncate text-sm font-extrabold text-on-surface">3D 模型</span>
-                  <span id="model-active-size" class="m3e-tabular rounded-full bg-secondary-container px-2.5 py-0.5 font-mono text-[11px] font-bold text-on-secondary-container"></span>
+            <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+              <div class="min-w-0 flex-1 space-y-1">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span id="model-active-name" class="max-w-full truncate text-sm font-extrabold text-on-surface">3D 模型</span>
+                  <span id="model-active-size" class="m3e-tabular shrink-0 rounded-full bg-secondary-container px-2.5 py-0.5 font-mono text-[11px] font-bold text-on-secondary-container"></span>
                 </div>
                 <p id="model-active-entry" class="truncate font-mono text-[11px] text-on-surface-variant"></p>
                 <p id="model-active-updated" class="text-[11px] text-on-surface-variant"></p>
               </div>
-              <div class="flex shrink-0 items-center gap-2">
+              <div class="flex shrink-0 flex-wrap items-center gap-2">
                 <a href="/" class="md3-btn md3-btn-tonal h-9 px-3.5 text-xs">
                   <Icon name="open_in_new" size={14} />
                   <span>前往首页</span>
@@ -1461,6 +1461,10 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
             </div>
 
             <div class="flex flex-wrap items-center justify-end gap-2.5 pt-1">
+              <button id="model-cancel-upload-btn" type="button" class="md3-btn md3-btn-outlined hidden h-10 px-4 text-xs text-error">
+                <Icon name="close" size={15} />
+                <span>取消上传</span>
+              </button>
               <button id="model-clear-selection-btn" type="button" class="md3-btn md3-btn-tonal h-10 px-4 text-xs">
                 <span>重新选择</span>
               </button>
@@ -1564,6 +1568,16 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;');
+  }
+
+  async function parseJsonSafe<T extends Record<string, unknown>>(res: Response): Promise<T> {
+    const ct = (res.headers.get('content-type') || '').toLowerCase();
+    if (!ct.includes('application/json')) return {} as T;
+    try {
+      return (await res.json()) as T;
+    } catch {
+      return {} as T;
+    }
   }
 
   function unquoteYaml(val: string): string {
@@ -1826,7 +1840,23 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
       return file;
     }
 
-    async function uploadImageFile(file: File): Promise<UploadedImageItem> {
+    const activeBlobUrls = new Set<string>();
+    const trackBlobUrl = (blob: Blob): string => {
+      const url = URL.createObjectURL(blob);
+      activeBlobUrls.add(url);
+      return url;
+    };
+    const revokeBlobUrl = (url?: string) => {
+      if (url && url.startsWith('blob:')) {
+        URL.revokeObjectURL(url);
+        activeBlobUrls.delete(url);
+      }
+    };
+    const revokeMomentBlobUrls = () => {
+      for (const img of momentImages) revokeBlobUrl(img.previewUrl);
+    };
+
+    async function uploadImageFile(file: File, withPreview = false): Promise<UploadedImageItem> {
       const optimized = await compressImageForUpload(file);
       const form = new FormData();
       form.append('file', optimized);
@@ -1834,13 +1864,17 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
         method: 'POST',
         body: form,
       });
-      const data = (await res.json()) as { ok?: boolean; url?: string; error?: string };
+      if (res.status === 401) {
+        enterLogin();
+        throw new Error('登录已过期，请重新登录');
+      }
+      const data = await parseJsonSafe<{ ok?: boolean; url?: string; error?: string }>(res);
       if (!res.ok || !data.url) {
         throw new Error(data.error || `上传失败 (${res.status})`);
       }
       return {
         url: data.url,
-        previewUrl: URL.createObjectURL(optimized),
+        previewUrl: withPreview ? trackBlobUrl(optimized) : data.url,
       };
     }
 
@@ -1877,8 +1911,9 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
       const btn = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>('[data-remove-moment-img]');
       if (!btn) return;
       const idx = Number(btn.dataset.removeMomentImg || -1);
-      if (idx >= 0) {
-        momentImages.splice(idx, 1);
+      if (idx >= 0 && idx < momentImages.length) {
+        const [removed] = momentImages.splice(idx, 1);
+        revokeBlobUrl(removed?.previewUrl);
         renderMomentImages();
       }
     });
@@ -1889,7 +1924,7 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
       showBanner('info', `正在上传 ${files.length} 张图片到仓库...`);
       try {
         for (const f of files) {
-          const uploaded = await uploadImageFile(f);
+          const uploaded = await uploadImageFile(f, true);
           momentImages.push(uploaded);
         }
         renderMomentImages();
@@ -1957,6 +1992,7 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
       momentEditBar?.classList.remove('flex');
       if (momentSubmitText) momentSubmitText.textContent = '立即发布动态';
       momentForm?.reset();
+      revokeMomentBlobUrls();
       momentImages = [];
       renderMomentImages();
       updateMomentCount();
@@ -2330,6 +2366,7 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
             if (momentTags) momentTags.value = Array.isArray(meta.tags) ? meta.tags.join(', ') : String(meta.tags || '');
             if (momentPinned) momentPinned.checked = Boolean(meta.pinned);
             const imgs = Array.isArray(meta.images) ? meta.images : [];
+            revokeMomentBlobUrls();
             momentImages = imgs.map((u: string) => ({ url: u, previewUrl: u }));
             renderMomentImages();
             updateMomentCount();
@@ -2467,8 +2504,13 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
       const clean = src.trim();
       const valid = /^(https?:\/\/|\/|blob:)/i.test(clean);
       if (imgEl && emptyEl) {
+        if (imgEl.dataset.blobSrc && imgEl.dataset.blobSrc !== clean) {
+          revokeBlobUrl(imgEl.dataset.blobSrc);
+          delete imgEl.dataset.blobSrc;
+        }
         if (valid) {
           imgEl.src = clean;
+          if (clean.startsWith('blob:')) imgEl.dataset.blobSrc = clean;
           imgEl.classList.remove('hidden');
           emptyEl.classList.add('hidden');
         } else {
@@ -2494,7 +2536,7 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
         if (!file) return;
         showBanner('info', `正在上传${label}到仓库...`);
         try {
-          const uploaded = await uploadImageFile(file);
+          const uploaded = await uploadImageFile(file, true);
           if (targetInput) targetInput.value = uploaded.url;
           syncImagePreview(uploaded.previewUrl, previewImg, previewEmpty);
           showBanner('success', `${label}上传成功：<code class="font-mono">${escapeHtml(uploaded.url)}</code>`);
@@ -2729,13 +2771,15 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
                   : ''
               }
               <div class="mt-0.5 truncate font-mono text-[10px] text-on-surface-variant">
-                ${[
-                  item.year || '',
-                  item.totalEpisodes > 0 ? `${item.totalEpisodes} 话` : '',
-                  item.genres.slice(0, 3).join(' / '),
-                ]
-                  .filter(Boolean)
-                  .join(' · ')}
+                ${escapeHtml(
+                  [
+                    item.year || '',
+                    item.totalEpisodes > 0 ? `${item.totalEpisodes} 话` : '',
+                    item.genres.slice(0, 3).join(' / '),
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')
+                )}
               </div>
             </div>
           </button>
@@ -2884,7 +2928,17 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
       },
       { signal: adminAc.signal }
     );
-    document.addEventListener('astro:before-swap', () => adminAc.abort(), { once: true });
+    document.addEventListener(
+      'astro:before-swap',
+      () => {
+        adminAc.abort();
+        if (bgmAbortCtrl) bgmAbortCtrl.abort();
+        if (modelUploadAbortCtrl) modelUploadAbortCtrl.abort();
+        for (const u of activeBlobUrls) URL.revokeObjectURL(u);
+        activeBlobUrls.clear();
+      },
+      { once: true }
+    );
 
     document.querySelectorAll<HTMLButtonElement>('[data-quick-gallery-cat]').forEach((chip) => {
       chip.addEventListener('click', () => {
@@ -3753,6 +3807,7 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
     const modelUploadStatus = document.getElementById('model-upload-status');
     const modelUploadPct = document.getElementById('model-upload-pct');
     const modelUploadBar = document.getElementById('model-upload-bar') as HTMLElement | null;
+    const modelCancelUploadBtn = document.getElementById('model-cancel-upload-btn') as HTMLButtonElement | null;
     const modelClearSelectionBtn = document.getElementById('model-clear-selection-btn') as HTMLButtonElement | null;
     const modelUploadBtn = document.getElementById('model-upload-btn') as HTMLButtonElement | null;
     const modelUploadBtnText = document.getElementById('model-upload-btn-text');
@@ -3767,6 +3822,7 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
 
     let modelR2Bound = false;
     let modelUploading = false;
+    let modelUploadAbortCtrl: AbortController | null = null;
     let parsedZipArchive: import('../utils/mmdZip').ParsedMmdZipArchive | null = null;
     let preparedUploadBundle: {
       entryRelPath: string;
@@ -3798,14 +3854,14 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
           enterLogin();
           return;
         }
-        const data = (await res.json()) as {
+        const data = await parseJsonSafe<{
           ok?: boolean;
           r2Bound?: boolean;
           available?: boolean;
           manifest?: AdminModelManifest | null;
           fallbackEntry?: string;
           error?: string;
-        };
+        }>(res);
         if (!res.ok || !data.ok) {
           throw new Error(data.error || `状态读取失败 (${res.status})`);
         }
@@ -3847,10 +3903,32 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
       }
     };
 
+    const validatePreparedBundle = async (bundle: {
+      entryRelPath: string;
+      files: import('../utils/mmdZip').PreparedMmdUploadFile[];
+    }): Promise<string | null> => {
+      const { MAX_MMD_BUNDLE_FILES, MAX_MMD_FILE_BYTES, MAX_MMD_R2_KEY_LENGTH } = await import('../utils/mmdZip');
+      if (bundle.files.length === 0) return '压缩包中没有可上传的模型文件';
+      if (bundle.files.length > MAX_MMD_BUNDLE_FILES) {
+        return `模型包含 ${bundle.files.length} 个文件，超过单次上限（最多 ${MAX_MMD_BUNDLE_FILES} 个）`;
+      }
+      const samplePrefix = 'mmd/v-00000000/';
+      for (const f of bundle.files) {
+        if (f.bytes.byteLength > MAX_MMD_FILE_BYTES) {
+          return `文件「${f.relPath}」体积（${formatBytesHuman(f.bytes.byteLength)}）超过单文件 48 MB 上限`;
+        }
+        if ((samplePrefix + f.relPath).length > MAX_MMD_R2_KEY_LENGTH) {
+          return `文件路径过长（超过 ${MAX_MMD_R2_KEY_LENGTH} 字符）：${f.relPath}`;
+        }
+      }
+      return null;
+    };
+
     const renderPreparedBundle = async (selectedModelPath: string) => {
       if (!parsedZipArchive) return;
       const { buildUploadBundleForModel } = await import('../utils/mmdZip');
       preparedUploadBundle = buildUploadBundleForModel(parsedZipArchive, selectedModelPath);
+      const validationErr = await validatePreparedBundle(preparedUploadBundle);
       if (modelDisplayNameInput) modelDisplayNameInput.value = preparedUploadBundle.suggestedName;
       if (modelParsedSummary) {
         modelParsedSummary.textContent = `共 ${preparedUploadBundle.files.length} 个文件 · ${formatBytesHuman(preparedUploadBundle.totalBytes)}`;
@@ -3865,12 +3943,17 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
       }
       modelParsedBox?.classList.remove('hidden');
       modelUploadProgressWrap?.classList.add('hidden');
+      if (modelUploadBtn) modelUploadBtn.disabled = Boolean(validationErr);
+      if (validationErr) {
+        showBanner('error', `<strong>模型包校验未通过：</strong>${escapeHtml(validationErr)}`);
+      }
     };
 
     const resetModelSelection = () => {
       parsedZipArchive = null;
       preparedUploadBundle = null;
       if (modelZipInput) modelZipInput.value = '';
+      if (modelUploadBtn) modelUploadBtn.disabled = false;
       modelParsedBox?.classList.add('hidden');
       modelUploadProgressWrap?.classList.add('hidden');
     };
@@ -3905,14 +3988,21 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
     });
 
     modelEntrySelect?.addEventListener('change', () => {
-      if (modelEntrySelect.value) void renderPreparedBundle(modelEntrySelect.value);
+      if (!modelUploading && modelEntrySelect.value) void renderPreparedBundle(modelEntrySelect.value);
     });
 
     modelClearSelectionBtn?.addEventListener('click', () => {
       if (!modelUploading) resetModelSelection();
     });
 
+    modelCancelUploadBtn?.addEventListener('click', () => {
+      if (modelUploading && modelUploadAbortCtrl) {
+        modelUploadAbortCtrl.abort();
+      }
+    });
+
     modelZipDropzone?.addEventListener('dragover', (e) => {
+      if (modelUploading) return;
       e.preventDefault();
       modelZipDropzone.classList.add('border-primary', 'bg-primary-container/20');
     });
@@ -3922,11 +4012,22 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
     modelZipDropzone?.addEventListener('drop', (e) => {
       e.preventDefault();
       modelZipDropzone.classList.remove('border-primary', 'bg-primary-container/20');
+      if (modelUploading) return;
       const f = e.dataTransfer?.files?.[0];
       if (f) void handleSelectedModelZip(f);
     });
 
     modelRefreshBtn?.addEventListener('click', () => void loadModelStatus());
+
+    const setModelUploadControlsLocked = (locked: boolean) => {
+      if (modelUploadBtn) modelUploadBtn.disabled = locked;
+      if (modelClearSelectionBtn) modelClearSelectionBtn.disabled = locked;
+      if (modelEntrySelect) modelEntrySelect.disabled = locked;
+      if (modelDisplayNameInput) modelDisplayNameInput.disabled = locked;
+      if (modelZipInput) modelZipInput.disabled = locked;
+      if (modelDeleteBtn) modelDeleteBtn.disabled = locked;
+      modelCancelUploadBtn?.classList.toggle('hidden', !locked);
+    };
 
     modelUploadBtn?.addEventListener('click', async () => {
       if (modelUploading || !preparedUploadBundle) return;
@@ -3938,9 +4039,16 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
         return;
       }
 
+      const preflightErr = await validatePreparedBundle(preparedUploadBundle);
+      if (preflightErr) {
+        showBanner('error', `<strong>模型包校验未通过：</strong>${escapeHtml(preflightErr)}`);
+        return;
+      }
+
       modelUploading = true;
-      if (modelUploadBtn) modelUploadBtn.disabled = true;
-      if (modelClearSelectionBtn) modelClearSelectionBtn.disabled = true;
+      modelUploadAbortCtrl = new AbortController();
+      const userSignal = modelUploadAbortCtrl.signal;
+      setModelUploadControlsLocked(true);
       if (modelUploadBtnText) modelUploadBtnText.textContent = '上传中...';
       hideBanner();
 
@@ -3953,25 +4061,50 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
       const uploadOneFile = async (key: string, bytes: Uint8Array, mimeType: string) => {
         const blob = new Blob([bytes as BlobPart], { type: mimeType });
         for (let attempt = 0; attempt < 2; attempt++) {
-          const res = await fetch(`/api/admin/model/file?key=${encodeURIComponent(key)}`, {
-            method: 'PUT',
-            headers: { 'Content-Type': mimeType },
-            body: blob,
-          });
-          if (res.status === 401) {
-            enterLogin();
-            throw new Error('登录已过期，请重新登录');
+          if (userSignal.aborted) {
+            throw new Error('已取消上传');
           }
-          if (res.ok) return;
-          const errData = (await res.json().catch(() => ({}))) as { error?: string };
-          if (attempt === 1 || (res.status >= 400 && res.status < 500)) {
-            throw new Error(errData.error || `上传 ${key} 失败 (${res.status})`);
+          const reqCtrl = new AbortController();
+          const onUserAbort = () => reqCtrl.abort();
+          userSignal.addEventListener('abort', onUserAbort, { once: true });
+          const timeoutId = window.setTimeout(() => reqCtrl.abort(), 45_000);
+          try {
+            const res = await fetch(`/api/admin/model/file?key=${encodeURIComponent(key)}`, {
+              method: 'PUT',
+              headers: { 'Content-Type': mimeType },
+              body: blob,
+              signal: reqCtrl.signal,
+            });
+            if (res.status === 401) {
+              enterLogin();
+              throw new Error('登录已过期，请重新登录');
+            }
+            if (res.ok) return;
+            const errData = await parseJsonSafe<{ error?: string }>(res);
+            if (attempt === 1 || (res.status >= 400 && res.status < 500)) {
+              throw new Error(errData.error || `上传 ${key} 失败 (${res.status})`);
+            }
+          } catch (err) {
+            if (userSignal.aborted) {
+              throw new Error('已取消上传');
+            }
+            if (attempt === 1) {
+              if ((err as Error)?.name === 'AbortError') {
+                throw new Error(`上传 ${key} 超时，请检查网络后重试`);
+              }
+              throw err;
+            }
+          } finally {
+            window.clearTimeout(timeoutId);
+            userSignal.removeEventListener('abort', onUserAbort);
           }
+          await new Promise((r) => window.setTimeout(r, 500));
         }
       };
 
       try {
         for (let i = 0; i < bundle.files.length; i++) {
+          if (userSignal.aborted) throw new Error('已取消上传');
           const f = bundle.files[i];
           const r2Key = `${versionPrefix}/${f.relPath}`;
           setModelProgress(
@@ -3987,6 +4120,7 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
           );
         }
 
+        if (userSignal.aborted) throw new Error('已取消上传');
         setModelProgress(96, '正在写入清单并清理旧版本文件...');
         const entryKey = `${versionPrefix}/${bundle.entryRelPath}`;
         const modelName = (modelDisplayNameInput?.value || '').trim() || bundle.suggestedName;
@@ -3994,12 +4128,17 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ modelName, entryKey, files: uploadedFiles }),
+          signal: userSignal,
         });
-        const manifestData = (await manifestRes.json().catch(() => ({}))) as {
+        if (manifestRes.status === 401) {
+          enterLogin();
+          throw new Error('登录已过期，请重新登录');
+        }
+        const manifestData = await parseJsonSafe<{
           ok?: boolean;
           cleanedCount?: number;
           error?: string;
-        };
+        }>(manifestRes);
         if (!manifestRes.ok || !manifestData.ok) {
           throw new Error(manifestData.error || `激活模型失败 (${manifestRes.status})`);
         }
@@ -4016,14 +4155,17 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
         resetModelSelection();
         await loadModelStatus();
       } catch (err) {
+        const isCancelled = userSignal.aborted || (err instanceof Error && err.message === '已取消上传');
         showBanner(
-          'error',
-          `<strong>上传失败：</strong>${escapeHtml(err instanceof Error ? err.message : '未知错误')}`
+          isCancelled ? 'info' : 'error',
+          isCancelled
+            ? '<strong>已取消上传：</strong>本次未激活新版本，原有云端模型保持不变。'
+            : `<strong>上传失败：</strong>${escapeHtml(err instanceof Error ? err.message : '未知错误')}`
         );
       } finally {
         modelUploading = false;
-        if (modelUploadBtn) modelUploadBtn.disabled = false;
-        if (modelClearSelectionBtn) modelClearSelectionBtn.disabled = false;
+        modelUploadAbortCtrl = null;
+        setModelUploadControlsLocked(false);
         if (modelUploadBtnText) modelUploadBtnText.textContent = '上传并部署到云端 R2';
       }
     });
@@ -4039,7 +4181,7 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
           enterLogin();
           return;
         }
-        const data = (await res.json()) as { ok?: boolean; deletedCount?: number; error?: string };
+        const data = await parseJsonSafe<{ ok?: boolean; deletedCount?: number; error?: string }>(res);
         if (!res.ok || !data.ok) {
           throw new Error(data.error || `清空失败 (${res.status})`);
         }
@@ -4062,13 +4204,16 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
       restorePostDraft();
     };
 
-    const enterLogin = (missing: string[] = []) => {
+    const enterLogin = (missing: string[] = [], unconfigured = false) => {
       loadingView.classList.add('hidden');
       studioView.classList.add('hidden');
       loginView.classList.remove('hidden');
       if (unconfiguredAlert && unconfiguredMsg) {
         if (missing.length > 0) {
           unconfiguredMsg.textContent = `请在 Cloudflare 控制台（material-design-website → 设置 → 变量和机密）添加以下机密变量（Secret）：${missing.join('、')}。`;
+          unconfiguredAlert.classList.remove('hidden');
+        } else if (unconfigured) {
+          unconfiguredMsg.textContent = '请在 Cloudflare 控制台（material-design-website → 设置 → 变量和机密）配置管理后台所需机密变量后刷新页面。';
           unconfiguredAlert.classList.remove('hidden');
         } else {
           unconfiguredAlert.classList.add('hidden');
@@ -4087,9 +4232,9 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ password: passwordInput.value }),
         });
-        const data = (await res.json()) as { ok?: boolean; repo?: string; branch?: string; error?: string };
+        const data = await parseJsonSafe<{ ok?: boolean; repo?: string; branch?: string; error?: string }>(res);
         if (!res.ok || !data.ok) {
-          throw new Error(data.error || '登录失败');
+          throw new Error(data.error || `登录失败 (${res.status})`);
         }
         passwordInput.value = '';
         enterStudio(data.repo, data.branch);
@@ -4116,23 +4261,23 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
         const res = await fetch('/api/admin/session');
         const contentType = res.headers.get('content-type') || '';
         if (!res.ok || !contentType.includes('application/json')) {
-          enterLogin(['ADMIN_PASSWORD', 'GITHUB_TOKEN']);
+          enterLogin([], true);
           return;
         }
-        const data = (await res.json()) as {
+        const data = await parseJsonSafe<{
           configured?: boolean;
           missing?: string[];
           authenticated?: boolean;
           repo?: string;
           branch?: string;
-        };
+        }>(res);
         if (data.authenticated) {
           enterStudio(data.repo, data.branch);
         } else {
-          enterLogin(data.missing || []);
+          enterLogin(Array.isArray(data.missing) ? data.missing : [], data.configured === false);
         }
       } catch {
-        enterLogin(['ADMIN_PASSWORD', 'GITHUB_TOKEN']);
+        enterLogin([], true);
       }
     })();
   }

@@ -19,8 +19,12 @@ import { MmdStandardMaterialBuilder } from 'babylon-mmd/esm/Loader/mmdStandardMa
 import { MmdMaterialRenderMethod } from 'babylon-mmd/esm/Loader/materialBuilderBase';
 import type { IArrayBufferFile } from 'babylon-mmd/esm/Loader/referenceFileResolver';
 import { SdefInjector } from 'babylon-mmd/esm/Loader/sdefInjector';
-import { unzipSync } from 'fflate';
-import { decodeZipRawNameCandidates, guessMmdMime, normalizeRelativePath } from './mmdZip';
+import {
+  ALLOWED_MMD_ASSET_EXT_RE,
+  guessMmdMime,
+  normalizeRelativePath,
+  parseMmdZipFile,
+} from './mmdZip';
 
 export type MascotFraming = 'upper' | 'full' | 'closeup';
 
@@ -32,6 +36,8 @@ export interface MascotExpressionInfo {
 export interface MascotEngineCallbacks {
   onProgress?: (pct: number) => void;
   onModelReady?: (info: { name: string; expressions: MascotExpressionInfo[] }) => void;
+  onContextLost?: () => void;
+  onContextRestored?: () => void;
 }
 
 interface TrackedBone {
@@ -80,6 +86,7 @@ export class MmdMascotEngine {
   private framing: MascotFraming = 'upper';
   private paused = false;
   private disposed = false;
+  private loopRunning = false;
   private reducedMotion = false;
 
   // Procedural living-character rigs
@@ -118,6 +125,7 @@ export class MmdMascotEngine {
   private readonly onPointerMoveBound: (e: PointerEvent) => void;
   private readonly onWindowBlurBound: () => void;
   private readonly onCanvasWheelBound: (e: WheelEvent) => void;
+  private readonly renderFrameBound: () => void;
 
   constructor(canvas: HTMLCanvasElement, callbacks: MascotEngineCallbacks = {}) {
     this.canvas = canvas;
@@ -194,7 +202,7 @@ export class MmdMascotEngine {
     this.setTheme(document.documentElement.classList.contains('dark'));
 
     this.onPointerMoveBound = (e: PointerEvent) => {
-      if (this.paused || this.disposed) return;
+      if (this.paused || this.disposed || e.pointerType === 'touch') return;
       const rect = this.canvas.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return;
       const cx = rect.left + rect.width * 0.5;
@@ -218,12 +226,37 @@ export class MmdMascotEngine {
     window.addEventListener('blur', this.onWindowBlurBound);
     document.documentElement.addEventListener('pointerleave', this.onWindowBlurBound);
 
-    this.engine.runRenderLoop(() => {
+    this.renderFrameBound = () => {
       if (this.paused || this.disposed) return;
       const dt = Math.min(0.05, Math.max(0.001, this.engine.getDeltaTime() / 1000));
       this.updateProceduralRig(dt);
       this.scene.render();
+    };
+
+    this.engine.onContextLostObservable.add(() => {
+      this.stopRenderLoop();
+      this.callbacks.onContextLost?.();
     });
+    this.engine.onContextRestoredObservable.add(() => {
+      if (this.disposed) return;
+      this.engine.resize();
+      if (!this.paused) this.startRenderLoop();
+      this.callbacks.onContextRestored?.();
+    });
+
+    this.startRenderLoop();
+  }
+
+  private startRenderLoop(): void {
+    if (this.disposed || this.paused || this.loopRunning) return;
+    this.loopRunning = true;
+    this.engine.runRenderLoop(this.renderFrameBound);
+  }
+
+  private stopRenderLoop(): void {
+    if (!this.loopRunning) return;
+    this.loopRunning = false;
+    this.engine.stopRenderLoop(this.renderFrameBound);
   }
 
   private createAnimeMaterialBuilder(): MmdStandardMaterialBuilder {
@@ -434,57 +467,56 @@ export class MmdMascotEngine {
 
   async loadFromZipFile(zipFile: File): Promise<void> {
     if (this.disposed) return;
-    this.callbacks.onProgress?.(10);
-    const buffer = new Uint8Array(await zipFile.arrayBuffer());
-    this.callbacks.onProgress?.(30);
+    this.callbacks.onProgress?.(15);
 
-    const unzipped = unzipSync(buffer);
-    const entries = Object.entries(unzipped);
-    if (entries.length === 0) {
-      throw new Error('压缩包为空或格式不受支持');
-    }
+    // Reuse shared MMD ZIP parser (UTF-8 / GBK / Shift-JIS, strips __MACOSX, prefers shallowest .pmx over .pmd)
+    const archive = await parseMmdZipFile(zipFile);
+    if (this.disposed) return;
+    this.callbacks.onProgress?.(38);
 
-    // Re-decode entry paths safely (handles UTF-8, GBK Chinese, and Shift-JIS Japanese Windows ZIPs)
-    const files: Array<{ path: string; aliases: string[]; bytes: Uint8Array }> = [];
-    for (const [rawName, bytes] of entries) {
-      if (!bytes || bytes.byteLength === 0 || rawName.endsWith('/')) continue;
-      const candidates = decodeZipRawNameCandidates(rawName);
-      const primaryPath = candidates[0] || rawName.replace(/\\/g, '/').replace(/^\/+/, '');
-      if (primaryPath.startsWith('__MACOSX/')) continue;
-      files.push({ path: primaryPath, aliases: candidates, bytes });
-    }
-
-    const modelEntry = files.find((f) => /\.(pmx|pmd)$/i.test(f.path));
-    if (!modelEntry) {
-      throw new Error('压缩包内未找到 .pmx 或 .pmd 模型文件');
-    }
-
+    const modelEntry = archive.modelEntries[0];
     const lastSlash = modelEntry.path.lastIndexOf('/');
     const baseDir = lastSlash >= 0 ? modelEntry.path.slice(0, lastSlash + 1) : '';
+    const baseParts = baseDir ? baseDir.slice(0, -1).split('/') : [];
     const modelBaseName = lastSlash >= 0 ? modelEntry.path.slice(lastSlash + 1) : modelEntry.path;
     const ext = modelBaseName.toLowerCase().endsWith('.pmd') ? '.pmd' : '.pmx';
 
-    // Pass IArrayBufferFile[] so babylon-mmd's ReferenceFileResolver applies the exact same rootUrl
-    // prefix when indexing reference files AND when resolving PMX relative texture paths
+    const toRelativeFromBase = (targetPath: string): string => {
+      if (!baseDir) return normalizeRelativePath(targetPath);
+      if (targetPath.startsWith(baseDir)) return normalizeRelativePath(targetPath.slice(baseDir.length));
+      const targetParts = normalizeRelativePath(targetPath).split('/');
+      let common = 0;
+      while (common < baseParts.length && common < targetParts.length - 1 && baseParts[common] === targetParts[common]) {
+        common++;
+      }
+      const ups = '../'.repeat(baseParts.length - common);
+      return `${ups}${targetParts.slice(common).join('/')}`;
+    };
+
+    // Only keep allowed texture/asset files (skip .txt/.pdf/secondary .pmx to cut peak memory)
     const referenceFiles: IArrayBufferFile[] = [];
-    for (const f of files) {
+    for (const f of archive.allEntries) {
       if (f === modelEntry) continue;
-      const copy = new Uint8Array(f.bytes.byteLength);
-      copy.set(f.bytes);
-      const buffer = copy.buffer;
+      if (/\.(pmx|pmd)$/i.test(f.path)) continue;
+      if (!ALLOWED_MMD_ASSET_EXT_RE.test(f.path)) continue;
+
+      const rawBuf =
+        f.bytes.byteOffset === 0 && f.bytes.byteLength === f.bytes.buffer.byteLength
+          ? (f.bytes.buffer as ArrayBuffer)
+          : f.bytes.slice().buffer;
       const seenRel = new Set<string>();
       for (const alias of f.aliases) {
-        const rel = normalizeRelativePath(
-          baseDir && alias.startsWith(baseDir) ? alias.slice(baseDir.length) : alias
-        );
-        if (!rel || seenRel.has(rel)) continue;
-        seenRel.add(rel);
-        const name = rel.slice(rel.lastIndexOf('/') + 1);
-        referenceFiles.push({
-          relativePath: rel,
-          mimeType: guessMmdMime(name),
-          data: buffer,
-        });
+        const relCandidates = [toRelativeFromBase(alias), normalizeRelativePath(alias)];
+        for (const rel of relCandidates) {
+          if (!rel || seenRel.has(rel)) continue;
+          seenRel.add(rel);
+          const name = rel.slice(rel.lastIndexOf('/') + 1);
+          referenceFiles.push({
+            relativePath: rel,
+            mimeType: guessMmdMime(name),
+            data: rawBuf,
+          });
+        }
       }
     }
 
@@ -647,12 +679,14 @@ export class MmdMascotEngine {
 
   pause(): void {
     this.paused = true;
+    this.stopRenderLoop();
   }
 
   resume(): void {
     if (this.disposed) return;
     this.paused = false;
     this.engine.resize();
+    this.startRenderLoop();
   }
 
   resize(): void {
@@ -664,6 +698,7 @@ export class MmdMascotEngine {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.stopRenderLoop();
     window.removeEventListener('pointermove', this.onPointerMoveBound);
     window.removeEventListener('blur', this.onWindowBlurBound);
     document.documentElement.removeEventListener('pointerleave', this.onWindowBlurBound);

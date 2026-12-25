@@ -816,6 +816,15 @@ export interface PublishMomentInput {
   body: string;
 }
 
+function sanitizeFrontmatterDate(raw: string | undefined, fallback: string): string {
+  const cleaned = (raw || '').replace(/[\r\n]/g, '').trim();
+  if (!cleaned) return fallback;
+  if (/^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)?$/.test(cleaned)) {
+    return cleaned;
+  }
+  return yamlStr(cleaned.slice(0, 64));
+}
+
 export function buildPostMarkdown(input: PublishPostInput, nowIso: string): string {
   const title = input.title.trim();
   const body = input.body.trim();
@@ -826,7 +835,7 @@ export function buildPostMarkdown(input: PublishPostInput, nowIso: string): stri
     .trim()
     .slice(0, 120);
   const description = (input.description || '').trim() || autoDesc || title;
-  const pubDate = (input.pubDate || '').trim() || nowIso;
+  const pubDate = sanitizeFrontmatterDate(input.pubDate, nowIso);
   const category = (input.category || '').trim() || '随笔';
   const tags = normalizeStringArray(input.tags);
   const cover = (input.cover || '').trim();
@@ -843,7 +852,7 @@ export function buildPostMarkdown(input: PublishPostInput, nowIso: string): stri
     `pubDate: ${pubDate}`,
   ];
   if (input.updatedDate?.trim()) {
-    lines.push(`updatedDate: ${input.updatedDate.trim()}`);
+    lines.push(`updatedDate: ${sanitizeFrontmatterDate(input.updatedDate, nowIso)}`);
   }
   lines.push(`category: ${yamlStr(category)}`);
   if (tags.length > 0) {
@@ -866,7 +875,7 @@ export function buildPostMarkdown(input: PublishPostInput, nowIso: string): stri
 
 export function buildMomentMarkdown(input: PublishMomentInput, nowIso: string): string {
   const body = input.body.trim();
-  const pubDate = (input.pubDate || '').trim() || nowIso;
+  const pubDate = sanitizeFrontmatterDate(input.pubDate, nowIso);
   const location = (input.location || '').trim();
   const mood = (input.mood || '').trim();
   const tags = normalizeStringArray(input.tags);
@@ -924,13 +933,15 @@ async function githubRequest(
   });
 }
 
-async function requireAdminAuth(request: Request, env: Env): Promise<Response | null> {
+async function requireAdminAuth(request: Request, env: Env, requireGitHub = true): Promise<Response | null> {
   const adminPw = env.ADMIN_PASSWORD?.trim();
   const ghToken = env.GITHUB_TOKEN?.trim();
-  if (!adminPw || !ghToken) {
+  if (!adminPw || (requireGitHub && !ghToken)) {
     return jsonResponse(
       {
-        error: '后台尚未配置完整密钥，请在 Cloudflare Worker Secrets 中设置 ADMIN_PASSWORD 与 GITHUB_TOKEN',
+        error: requireGitHub
+          ? '后台尚未配置完整密钥，请在 Cloudflare Worker Secrets 中设置 ADMIN_PASSWORD 与 GITHUB_TOKEN'
+          : '后台尚未配置管理密码，请在 Cloudflare Worker Secrets 中设置 ADMIN_PASSWORD',
       },
       503
     );
@@ -959,26 +970,33 @@ async function handleAdminRoute(request: Request, env: Env, url: URL): Promise<R
     }
   }
 
-  // 1. GET /api/admin/session
+  // 1. GET /api/admin/session (never leak repo/branch/secret names to unauthenticated callers)
   if (path === '/api/admin/session') {
     if (request.method !== 'GET') return jsonResponse({ error: 'Method Not Allowed' }, 405);
     const cookieToken = getCookie(request, ADMIN_COOKIE_NAME);
     const authenticated =
-      configured && Boolean(cookieToken) && (await isAdminSessionActive(cookieToken, adminPw, env));
-    return jsonResponse({
-      configured,
-      missing,
-      authenticated,
-      repo: gh.repo,
-      branch: gh.branch,
-    });
+      Boolean(adminPw) && Boolean(cookieToken) && (await isAdminSessionActive(cookieToken, adminPw, env));
+    return jsonResponse(
+      authenticated
+        ? {
+            configured,
+            missing,
+            authenticated: true,
+            repo: gh.repo,
+            branch: gh.branch,
+          }
+        : {
+            configured,
+            authenticated: false,
+          }
+    );
   }
 
   // 2. POST /api/admin/login
   if (path === '/api/admin/login') {
     if (request.method !== 'POST') return jsonResponse({ error: 'Method Not Allowed' }, 405);
-    if (!configured) {
-      return jsonResponse({ error: `缺少 Cloudflare Secrets：${missing.join(', ')}`, missing }, 503);
+    if (!adminPw) {
+      return jsonResponse({ error: '后台尚未配置管理密码，请检查 Cloudflare Secrets' }, 503);
     }
     if (isTurnstileEnabled(env) && !(await hasValidHumanPass(request, env))) {
       return jsonResponse({ error: '请先完成人机安全验证后再登录' }, 403);
@@ -1040,8 +1058,9 @@ async function handleAdminRoute(request: Request, env: Env, url: URL): Promise<R
     );
   }
 
-  // All routes below require authenticated Admin session
-  const authErr = await requireAdminAuth(request, env);
+  // All routes below require authenticated Admin session (R2 model routes do not require GITHUB_TOKEN)
+  const isModelAdminRoute = path === '/api/admin/model' || path.startsWith('/api/admin/model/');
+  const authErr = await requireAdminAuth(request, env, !isModelAdminRoute);
   if (authErr) return authErr;
 
   // 4. GET /api/admin/content?type=posts|moments
@@ -1158,8 +1177,11 @@ async function handleAdminRoute(request: Request, env: Env, url: URL): Promise<R
     const existingSha = typeof payload.sha === 'string' ? payload.sha.trim() : '';
     const isEditing = Boolean(existingPath && existingSha);
 
-    if (isEditing && !isAllowedContentPath(existingPath)) {
-      return jsonResponse({ error: '不允许修改该文件路径' }, 400);
+    if (isEditing) {
+      const expectedPrefix = kind === 'post' ? 'src/content/posts/' : 'src/content/moments/';
+      if (!isAllowedContentPath(existingPath) || !existingPath.startsWith(expectedPrefix)) {
+        return jsonResponse({ error: '不允许修改该文件路径或类型不匹配' }, 400);
+      }
     }
 
     let targetPath: string;
@@ -1522,25 +1544,45 @@ async function handleAdminRoute(request: Request, env: Env, url: URL): Promise<R
       return jsonResponse({ error: '请输入有效的公网 HTTPS RSS/Atom 地址' }, 400);
     }
     try {
-      const upstream = await fetch(safeUrl, {
-        method: 'GET',
-        signal: AbortSignal.timeout(9000),
-        headers: {
-          Accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.1',
-          'User-Agent': 'SonettoLibraryRSS/1.0 (+https://sonetto.wiki/rss)',
-        },
-      });
-      if (!upstream.ok) {
-        return jsonResponse({ error: `拉取订阅源失败 (HTTP ${upstream.status})` }, 502);
+      let currentUrl = safeUrl;
+      let upstream: Response | null = null;
+      for (let hop = 0; hop < 4; hop++) {
+        if (!isSafePublicHttpsUrl(currentUrl)) {
+          return jsonResponse({ error: '拦截到不安全的重定向目标地址' }, 400);
+        }
+        const res = await fetch(currentUrl, {
+          method: 'GET',
+          redirect: 'manual',
+          signal: AbortSignal.timeout(9000),
+          headers: {
+            Accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.1',
+            'User-Agent': 'SonettoLibraryRSS/1.0 (+https://sonetto.wiki/rss)',
+          },
+        });
+        if (res.status >= 300 && res.status < 400) {
+          const loc = res.headers.get('location');
+          if (!loc) {
+            upstream = res;
+            break;
+          }
+          currentUrl = toHttpsUrl(new URL(loc, currentUrl).toString());
+          continue;
+        }
+        upstream = res;
+        break;
+      }
+      if (!upstream || !upstream.ok) {
+        return jsonResponse({ error: `拉取订阅源失败 (HTTP ${upstream?.status ?? 502})` }, 502);
       }
       const xml = await readTextWithLimit(upstream, 2 * 1024 * 1024);
       if (!xml) return jsonResponse({ error: '订阅源响应超出 2MB 安全上限' }, 413);
-      const origin = new URL(safeUrl).origin;
-      const parsed = parseRssOrAtomXml(xml, 'probe', safeUrl, origin);
+      const finalUrl = currentUrl;
+      const origin = new URL(finalUrl).origin;
+      const parsed = parseRssOrAtomXml(xml, 'probe', finalUrl, origin);
       return jsonResponse({
         ok: true,
-        feedUrl: safeUrl,
-        name: parsed.title || new URL(safeUrl).hostname,
+        feedUrl: finalUrl,
+        name: parsed.title || new URL(finalUrl).hostname,
         siteUrl: parsed.siteUrl || origin,
         iconUrl: parsed.icon || '',
         description: parsed.description || '',
@@ -1681,7 +1723,14 @@ async function handleAdminRoute(request: Request, env: Env, url: URL): Promise<R
         return jsonResponse({ error: '尚未在 Cloudflare 绑定 R2 存储桶（变量名：MODEL_R2）' }, 503);
       }
       try {
-        const deletedCount = await deleteR2PrefixObjects(modelBucket, 'mmd/', new Set());
+        let deletedCount = await deleteR2PrefixObjects(modelBucket, 'mmd/', new Set());
+        // Also clear any manually uploaded model files outside mmd/ that auto-discovery picked up
+        const residual = await resolveActiveModelStatus(env);
+        if (residual.available && residual.entryKey && !residual.entryKey.startsWith('mmd/')) {
+          const lastSlash = residual.entryKey.lastIndexOf('/');
+          const prefix = lastSlash >= 0 ? residual.entryKey.slice(0, lastSlash + 1) : '';
+          deletedCount += await deleteR2AllowedModelObjects(modelBucket, prefix);
+        }
         return jsonResponse({ ok: true, deletedCount });
       } catch (err) {
         return jsonResponse(
@@ -1713,17 +1762,17 @@ async function handleAdminRoute(request: Request, env: Env, url: URL): Promise<R
       return jsonResponse({ error: `单文件体积超出限制（最大 ${Math.round(MAX_MODEL_FILE_BYTES / 1024 / 1024)} MB）` }, 413);
     }
     try {
-      const buf = await request.arrayBuffer();
-      if (buf.byteLength === 0) {
-        return jsonResponse({ error: '文件内容为空' }, 400);
-      }
-      if (buf.byteLength > MAX_MODEL_FILE_BYTES) {
+      const bytes = await readBytesWithLimit(new Response(request.body), MAX_MODEL_FILE_BYTES);
+      if (bytes === null) {
         return jsonResponse({ error: `单文件体积超出限制（最大 ${Math.round(MAX_MODEL_FILE_BYTES / 1024 / 1024)} MB）` }, 413);
       }
-      await modelBucket.put(key, buf, {
+      if (bytes.byteLength === 0) {
+        return jsonResponse({ error: '文件内容为空' }, 400);
+      }
+      await modelBucket.put(key, bytes, {
         httpMetadata: { contentType: guessModelAssetContentType(key) },
       });
-      return jsonResponse({ ok: true, key, size: buf.byteLength });
+      return jsonResponse({ ok: true, key, size: bytes.byteLength });
     } catch (err) {
       return jsonResponse(
         { error: err instanceof Error ? `写入 R2 失败：${err.message}` : '写入 R2 失败' },
@@ -1753,8 +1802,12 @@ async function handleAdminRoute(request: Request, env: Env, url: URL): Promise<R
     }
 
     const entryKey = normalizeModelR2Key(typeof body.entryKey === 'string' ? body.entryKey : '', true);
-    if (!entryKey || !/\.(pmx|pmd)$/i.test(entryKey)) {
-      return jsonResponse({ error: '入口模型路径无效，必须为 .pmx 或 .pmd 文件' }, 400);
+    if (!entryKey || !entryKey.startsWith('mmd/') || !/\.(pmx|pmd)$/i.test(entryKey)) {
+      return jsonResponse({ error: '入口模型路径无效，必须为 mmd/ 下的 .pmx 或 .pmd 文件' }, 400);
+    }
+
+    if (Array.isArray(body.files) && body.files.length > MAX_MODEL_MANIFEST_FILES) {
+      return jsonResponse({ error: `模型资源文件数量超出上限（最多 ${MAX_MODEL_MANIFEST_FILES} 个）` }, 400);
     }
 
     const entryHead = await modelBucket.head(entryKey);
@@ -1766,10 +1819,10 @@ async function handleAdminRoute(request: Request, env: Env, url: URL): Promise<R
     const seenFiles = new Set<string>();
     const keepKeys = new Set<string>([MODEL_R2_MANIFEST_KEY, entryKey]);
     if (Array.isArray(body.files)) {
-      for (const item of body.files.slice(0, 500)) {
+      for (const item of body.files) {
         if (!item || typeof item.key !== 'string') continue;
         const normalized = normalizeModelR2Key(item.key, true);
-        if (!normalized || seenFiles.has(normalized)) continue;
+        if (!normalized || !normalized.startsWith('mmd/') || seenFiles.has(normalized)) continue;
         seenFiles.add(normalized);
         keepKeys.add(normalized);
         cleanFiles.push({
@@ -2502,9 +2555,12 @@ async function resolveWallpaperEndpoint(startUrl: string): Promise<{ url: string
   return { url: normalized, resolved: hopped && normalized !== startUrl };
 }
 
-async function handleRandomWallpaperRoute(request: Request, url: URL): Promise<Response> {
+async function handleRandomWallpaperRoute(request: Request, env: Env, url: URL): Promise<Response> {
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     return jsonResponse({ error: 'Method Not Allowed' }, 405);
+  }
+  if (!isSameOriginBrowserRequest(request, url, true)) {
+    return jsonResponse({ ok: false, error: 'Cross-origin wallpaper request forbidden' }, 403, 'no-store');
   }
   const device = url.searchParams.get('device') === 'mobile' ? 'mobile' : 'pc';
   const sourceId = (url.searchParams.get('source') || 'alcy').trim().toLowerCase();
@@ -2512,6 +2568,9 @@ async function handleRandomWallpaperRoute(request: Request, url: URL): Promise<R
 
   let startUrl: string;
   if (customUrl) {
+    if (isTurnstileEnabled(env) && !(await hasValidHumanPass(request, env))) {
+      return jsonResponse({ ok: false, error: 'Human verification required' }, 403, 'no-store');
+    }
     if (!isSafePublicHttpsUrl(customUrl)) {
       return jsonResponse({ ok: false, error: '仅支持公网 HTTPS 图片 API 地址' }, 400);
     }
@@ -2546,8 +2605,8 @@ async function handleImageCorsProxyRoute(request: Request, url: URL): Promise<Re
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     return jsonResponse({ error: 'Method Not Allowed' }, 405);
   }
-  // Restrict CORS image proxy strictly to same-origin site usage (prevents third-party open-proxy abuse)
-  if (!isSameOriginBrowserRequest(request, url, false)) {
+  // Restrict CORS image proxy strictly to same-origin browser usage (prevents open-proxy abuse)
+  if (!isSameOriginBrowserRequest(request, url, true)) {
     return jsonResponse({ error: 'Cross-origin image proxy forbidden' }, 403);
   }
   const rawTarget = (url.searchParams.get('url') || '').trim();
@@ -4093,9 +4152,6 @@ async function handleMusicRoomRoute(request: Request, env: Env, url: URL): Promi
 
   if (request.method === 'GET' || request.method === 'HEAD') {
     const code = (url.searchParams.get('code') || '').trim().toUpperCase();
-    const peerId = (url.searchParams.get('peerId') || '').trim().slice(0, 40);
-    const peerName = (url.searchParams.get('name') || '').trim().slice(0, 24);
-    const peerDevice = (url.searchParams.get('device') || '').trim().slice(0, 32);
     if (!isValidRoomCode(code)) {
       return jsonResponse({ ok: false, error: '房间号格式无效' }, 400, 'no-store');
     }
@@ -4106,14 +4162,8 @@ async function handleMusicRoomRoute(request: Request, env: Env, url: URL): Promi
     try {
       const room = JSON.parse(raw) as CoListenRoomState;
       const now = Date.now();
-      const { changed, memberList } = syncRoomMembers(
-        room,
-        now,
-        peerId ? { peerId, name: peerName, device: peerDevice } : undefined
-      );
-      if (changed) {
-        await kv.put(`${COLISTEN_KEY_PREFIX}${code}`, JSON.stringify(room), { expirationTtl: COLISTEN_ROOM_TTL_SEC });
-      }
+      // Strictly read-only on GET/HEAD (never mutate KV or insert members from unauthenticated query params)
+      const { memberList } = syncRoomMembers(room, now, undefined);
       return jsonResponse(
         {
           ok: true,
@@ -4418,6 +4468,9 @@ async function handleTurnstileVerifyRoute(request: Request, env: Env, url: URL):
   if (request.method !== 'POST') {
     return jsonResponse({ ok: false, error: 'Method Not Allowed' }, 405);
   }
+  if (!isSameOriginBrowserRequest(request, url, true)) {
+    return jsonResponse({ ok: false, error: 'Cross-origin verification rejected' }, 403);
+  }
 
   let token = '';
   try {
@@ -4442,6 +4495,7 @@ async function handleTurnstileVerifyRoute(request: Request, env: Env, url: URL):
   try {
     const verifyRes = await fetch(TURNSTILE_SITEVERIFY_URL, {
       method: 'POST',
+      signal: AbortSignal.timeout(8000),
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: form.toString(),
     });
@@ -4681,6 +4735,7 @@ async function handleFontFileProxyRoute(request: Request, url: URL): Promise<Res
 const DEFAULT_MODEL_R2_ENTRY = 'mmd/marsha/Marsha Rosenhart配布用.pmx';
 const MODEL_R2_MANIFEST_KEY = 'mmd/_manifest.json';
 const MAX_MODEL_FILE_BYTES = 48 * 1024 * 1024; // 48 MB per individual asset file
+const MAX_MODEL_MANIFEST_FILES = 500;
 const ALLOWED_MODEL_ASSET_EXT_RE = /\.(pmx|pmd|vmd|vpd|png|jpe?g|webp|bmp|tga|sph|spa)$/i;
 
 interface ModelR2Manifest {
@@ -4729,10 +4784,31 @@ async function deleteR2PrefixObjects(
   let deleted = 0;
   let cursor: string | undefined = undefined;
   for (let page = 0; page < 20; page++) {
-    const listed = await bucket.list({ prefix, cursor, limit: 500 });
+    const listed = await bucket.list({ prefix, cursor, limit: 1000 });
     const toDelete = listed.objects.map((o) => o.key).filter((k) => !keepKeys.has(k));
-    for (let i = 0; i < toDelete.length; i += 100) {
-      const batch = toDelete.slice(i, i + 100);
+    for (let i = 0; i < toDelete.length; i += 1000) {
+      const batch = toDelete.slice(i, i + 1000);
+      if (batch.length > 0) {
+        await bucket.delete(batch);
+        deleted += batch.length;
+      }
+    }
+    if (!listed.truncated || !listed.cursor) break;
+    cursor = listed.cursor;
+  }
+  return deleted;
+}
+
+async function deleteR2AllowedModelObjects(bucket: R2BucketLike, prefix: string): Promise<number> {
+  let deleted = 0;
+  let cursor: string | undefined = undefined;
+  for (let page = 0; page < 20; page++) {
+    const listed = await bucket.list({ prefix: prefix || undefined, cursor, limit: 1000 });
+    const toDelete = listed.objects
+      .map((o) => o.key)
+      .filter((k) => Boolean(normalizeModelR2Key(k, true)));
+    for (let i = 0; i < toDelete.length; i += 1000) {
+      const batch = toDelete.slice(i, i + 1000);
       if (batch.length > 0) {
         await bucket.delete(batch);
         deleted += batch.length;
@@ -4776,17 +4852,29 @@ async function resolveActiveModelStatus(env: Env): Promise<{
       };
     }
 
-    // Fallback: auto-discover any .pmx / .pmd uploaded anywhere in the R2 bucket
-    const listed = await bucket.list({ limit: 500 });
-    const discovered = listed.objects
-      .map((o) => o.key)
-      .filter((k) => /\.(pmx|pmd)$/i.test(k) && Boolean(normalizeModelR2Key(k, true)))
-      .sort((a, b) => {
-        const aPmx = a.toLowerCase().endsWith('.pmx') ? 0 : 1;
-        const bPmx = b.toLowerCase().endsWith('.pmx') ? 0 : 1;
-        if (aPmx !== bPmx) return aPmx - bPmx;
-        return a.split('/').length - b.split('/').length;
-      })[0];
+    // Fallback: paginated auto-discovery of manually uploaded .pmx / .pmd anywhere in R2
+    // (explicitly skips unreferenced mmd/v-* staging folders so partial admin uploads never go live)
+    const candidates: string[] = [];
+    let cursor: string | undefined = undefined;
+    for (let page = 0; page < 5; page++) {
+      const listed = await bucket.list({ cursor, limit: 500 });
+      for (const obj of listed.objects) {
+        const k = obj.key;
+        if (/^mmd\/v-[^/]+\//i.test(k)) continue;
+        if (/\.(pmx|pmd)$/i.test(k) && Boolean(normalizeModelR2Key(k, true))) {
+          candidates.push(k);
+        }
+      }
+      if (!listed.truncated || !listed.cursor) break;
+      cursor = listed.cursor;
+    }
+
+    const discovered = candidates.sort((a, b) => {
+      const aPmx = a.toLowerCase().endsWith('.pmx') ? 0 : 1;
+      const bPmx = b.toLowerCase().endsWith('.pmx') ? 0 : 1;
+      if (aPmx !== bPmx) return aPmx - bPmx;
+      return a.split('/').length - b.split('/').length;
+    })[0];
 
     if (discovered) {
       const cleanName = discovered.split('/').pop()?.replace(/\.(pmx|pmd)$/i, '') || '3D 模型';
@@ -4823,23 +4911,47 @@ function guessModelAssetContentType(key: string): string {
   return 'application/octet-stream';
 }
 
-function normalizeModelR2Key(rawPath: string, alreadyDecoded = false): string | null {
-  let decoded = rawPath;
-  if (!alreadyDecoded) {
+function safeDecodeUriPath(rawPath: string): string | null {
+  try {
+    return decodeURIComponent(rawPath);
+  } catch {
+    // Gracefully decode valid %XX escapes while preserving literal '%' (e.g. "shadow_50%.png")
     try {
-      decoded = decodeURIComponent(rawPath);
+      return rawPath.replace(/(?:%[0-9a-fA-F]{2})+/g, (seq) => {
+        try {
+          return decodeURIComponent(seq);
+        } catch {
+          return seq;
+        }
+      });
     } catch {
       return null;
     }
   }
+}
+
+function formatHttpEtag(etag?: string): string | null {
+  if (!etag) return null;
+  const trimmed = etag.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith('"') || trimmed.startsWith('W/"')) return trimmed;
+  return `"${trimmed.replace(/"/g, '')}"`;
+}
+
+function normalizeModelR2Key(rawPath: string, alreadyDecoded = false): string | null {
+  const decoded = alreadyDecoded ? rawPath : safeDecodeUriPath(rawPath);
+  if (decoded === null) return null;
   const normalized = decoded.replace(/\\/g, '/').replace(/^\/+/, '').trim();
   if (
     !normalized ||
     normalized.length > 240 ||
-    normalized.includes('..') ||
     normalized.includes('//') ||
     /[\x00-\x1f\x7f]/.test(normalized)
   ) {
+    return null;
+  }
+  const segments = normalized.split('/');
+  if (segments.some((seg) => !seg || seg === '.' || seg === '..')) {
     return null;
   }
   if (!ALLOWED_MODEL_ASSET_EXT_RE.test(normalized)) {
@@ -4882,8 +4994,14 @@ async function handleModelAssetRoute(request: Request, env: Env, url: URL): Prom
 
   const subPath = url.pathname.replace(/^\/api\/model-asset\/?/, '');
 
-  // Lightweight availability check for the 3D mascot UI
+  // Lightweight availability check for the 3D mascot UI (same-origin & Turnstile gated)
   if (subPath === 'status' || subPath === 'status/') {
+    if (!isSameOriginBrowserRequest(request, url, true)) {
+      return jsonResponse({ ok: false, error: 'Cross-origin model status forbidden' }, 403, 'no-store');
+    }
+    if (isTurnstileEnabled(env) && !(await hasValidHumanPass(request, env))) {
+      return jsonResponse({ ok: false, error: 'Human verification required' }, 403, 'no-store');
+    }
     const resolved = await resolveActiveModelStatus(env);
     if (!resolved.available) {
       return jsonResponse(
@@ -4921,16 +5039,17 @@ async function handleModelAssetRoute(request: Request, env: Env, url: URL): Prom
     if (request.method === 'HEAD') {
       const head = await bucket.head(key);
       if (!head) return new Response(null, { status: 404, headers: { 'Cache-Control': 'no-store' } });
-      return new Response(null, {
-        status: 200,
-        headers: {
-          'Content-Type': head.httpMetadata?.contentType || guessModelAssetContentType(key),
-          'Content-Length': String(head.size),
-          'Cache-Control': 'private, max-age=3600',
-          'Content-Disposition': 'inline',
-          'X-Robots-Tag': 'noindex, nofollow',
-        },
+      const headHeaders = new Headers({
+        'Content-Type': head.httpMetadata?.contentType || guessModelAssetContentType(key),
+        'Content-Length': String(head.size),
+        'Cache-Control': 'private, max-age=3600',
+        'Content-Disposition': 'inline',
+        'X-Robots-Tag': 'noindex, nofollow',
+        'Vary': 'Origin, Referer, Cookie',
       });
+      const quotedHeadEtag = formatHttpEtag(head.etag);
+      if (quotedHeadEtag) headHeaders.set('ETag', quotedHeadEtag);
+      return new Response(null, { status: 200, headers: headHeaders });
     }
 
     const obj = await bucket.get(key);
@@ -4946,7 +5065,8 @@ async function handleModelAssetRoute(request: Request, env: Env, url: URL): Prom
       'X-Robots-Tag': 'noindex, nofollow',
       'Vary': 'Origin, Referer, Cookie',
     });
-    if (obj.etag) headers.set('ETag', obj.etag);
+    const quotedEtag = formatHttpEtag(obj.etag);
+    if (quotedEtag) headers.set('ETag', quotedEtag);
     return new Response(obj.body, { status: 200, headers });
   } catch {
     return jsonResponse({ ok: false, error: 'Failed to read private model asset' }, 502, 'no-store');
@@ -4993,7 +5113,7 @@ async function routeWorkerRequest(request: Request, env: Env, ctx: ExecutionCont
 
     // 3. Random Wallpaper Resolver (resolves exact CDN URL so user can lock current image)
     if (url.pathname === '/api/random-wallpaper' || url.pathname === '/api/random-wallpaper/') {
-      return handleRandomWallpaperRoute(request, url);
+      return handleRandomWallpaperRoute(request, env, url);
     }
 
     // 3b. CORS-Safe Image Proxy for Client-Side Smart Face/Portrait Focal Detection

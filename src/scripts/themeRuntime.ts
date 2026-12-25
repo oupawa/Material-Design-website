@@ -19,6 +19,7 @@ import {
 } from '../config/siteConfig';
 import { wallpaperConfig, type RandomWallpaperApiSource } from '../config/layoutConfig';
 import { galleryConfig } from '../config/galleryConfig';
+import { mascotConfig } from '../config/mascotConfig';
 import { profileConfig } from '../config/profileConfig';
 import { translations } from '../i18n/translations';
 import {
@@ -93,9 +94,9 @@ export function getDefaultPrefs(): UserPrefs {
     font: siteConfig.layout.defaultFont,
     lang: siteConfig.lang,
     mascotAutoShow: false,
-    mascotScale: 100,
-    mascotFraming: 'upper',
-    mascotSubtitleLang: 'both',
+    mascotScale: mascotConfig.defaultScale,
+    mascotFraming: mascotConfig.defaultFraming,
+    mascotSubtitleLang: mascotConfig.defaultSubtitleLang,
     mascotPosX: null,
     mascotPosY: null,
   };
@@ -1005,7 +1006,10 @@ export function applyPrefs(
   const normalizedFont: FontPreset = prefs.font === 'rounded' ? 'rounded' : 'sans';
 
   if (options?.mascotOnly) {
-    const mascotScale = Math.max(60, Math.min(160, Number.isFinite(prefs.mascotScale) ? prefs.mascotScale : 100));
+    const mascotScale = Math.max(
+      mascotConfig.minScale,
+      Math.min(mascotConfig.maxScale, Number.isFinite(prefs.mascotScale) ? prefs.mascotScale : mascotConfig.defaultScale)
+    );
     root.style.setProperty('--md-mascot-scale', String(mascotScale / 100));
     if (persist) {
       try {
@@ -1076,7 +1080,10 @@ export function applyPrefs(
 
     // Google Sans Flex variable ROND axis (when font === 'rounded', push higher)
     root.style.setProperty('--md-font-rond', String(effectiveRond));
-    const mascotScale = Math.max(60, Math.min(160, Number.isFinite(prefs.mascotScale) ? prefs.mascotScale : 100));
+    const mascotScale = Math.max(
+      mascotConfig.minScale,
+      Math.min(mascotConfig.maxScale, Number.isFinite(prefs.mascotScale) ? prefs.mascotScale : mascotConfig.defaultScale)
+    );
     root.style.setProperty('--md-mascot-scale', String(mascotScale / 100));
 
     // Wallpaper image, scrim dimness, blur & focal framing position
@@ -1269,6 +1276,7 @@ export function resetPrefs(): UserPrefs {
   } catch {}
   const defaults = getDefaultPrefs();
   applyPrefs(defaults, true);
+  window.dispatchEvent(new CustomEvent('lumina:mascot-command', { detail: { action: 'toggle-open', open: false } }));
   showSnackbar('已恢复默认外观设置');
   return defaults;
 }

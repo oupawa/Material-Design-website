@@ -1,6 +1,13 @@
 import { unzipSync } from 'fflate';
 
 export const ALLOWED_MMD_ASSET_EXT_RE = /\.(pmx|pmd|vmd|vpd|png|jpe?g|webp|bmp|tga|sph|spa)$/i;
+export const MAX_MMD_FILE_BYTES = 48 * 1024 * 1024;
+export const MAX_MMD_BUNDLE_FILES = 500;
+export const MAX_MMD_R2_KEY_LENGTH = 240;
+
+export function hasUnsafePathSegment(relPath: string): boolean {
+  return relPath.split('/').some((seg) => seg === '' || seg === '.' || seg === '..');
+}
 
 const MIME_BY_EXT: Record<string, string> = {
   '.png': 'image/png',
@@ -138,7 +145,10 @@ export async function parseMmdZipFile(zipFile: File): Promise<ParsedMmdZipArchiv
 
 /**
  * Extract only the selected .pmx/.pmd entry and allowed relative texture/asset
- * files under its directory so uploads stay compact and clean.
+ * files so uploads stay compact and clean. If the selected model sits in a
+ * subfolder while textures live in sibling/parent folders (e.g. models/a.pmx +
+ * textures/b.png), preserves their shared relative hierarchy. Always places the
+ * entry .pmx/.pmd file LAST so interrupted uploads never publish a partial model.
  */
 export function buildUploadBundleForModel(
   archive: ParsedMmdZipArchive,
@@ -153,17 +163,45 @@ export function buildUploadBundleForModel(
     archive.modelEntries.find((m) => m.path === selectedModelPath) || archive.modelEntries[0];
   const lastSlash = modelEntry.path.lastIndexOf('/');
   const baseDir = lastSlash >= 0 ? modelEntry.path.slice(0, lastSlash + 1) : '';
-  const entryRelPath = normalizeRelativePath(
-    baseDir ? modelEntry.path.slice(baseDir.length) : modelEntry.path
+
+  const allowedAssets = archive.allEntries.filter(
+    (entry) =>
+      entry !== modelEntry &&
+      !/\.(pmx|pmd)$/i.test(entry.path) &&
+      ALLOWED_MMD_ASSET_EXT_RE.test(entry.path)
   );
-  const suggestedName = entryRelPath.replace(/\.(pmx|pmd)$/i, '').trim() || '3D 模型';
+
+  // If all allowed assets live under baseDir, strip baseDir directly; otherwise
+  // compute the longest common directory prefix shared by the model and its assets.
+  let stripPrefix = baseDir;
+  if (baseDir && allowedAssets.some((entry) => !entry.path.startsWith(baseDir))) {
+    const allPaths = [modelEntry.path, ...allowedAssets.map((e) => e.path)];
+    let commonDirs = allPaths[0].split('/').slice(0, -1);
+    for (let i = 1; i < allPaths.length && commonDirs.length > 0; i++) {
+      const dirs = allPaths[i].split('/').slice(0, -1);
+      let k = 0;
+      while (k < commonDirs.length && k < dirs.length && commonDirs[k] === dirs[k]) {
+        k++;
+      }
+      commonDirs = commonDirs.slice(0, k);
+    }
+    stripPrefix = commonDirs.length > 0 ? `${commonDirs.join('/')}/` : '';
+  }
+
+  const entryRelPath = normalizeRelativePath(
+    stripPrefix && modelEntry.path.startsWith(stripPrefix)
+      ? modelEntry.path.slice(stripPrefix.length)
+      : modelEntry.path
+  );
+  const entryBaseName = entryRelPath.slice(entryRelPath.lastIndexOf('/') + 1);
+  const suggestedName = entryBaseName.replace(/\.(pmx|pmd)$/i, '').trim() || '3D 模型';
 
   const files: PreparedMmdUploadFile[] = [];
   const seen = new Set<string>();
 
   const pushFile = (relPath: string, bytes: Uint8Array) => {
     const clean = normalizeRelativePath(relPath);
-    if (!clean || clean.includes('..') || clean.includes('//') || seen.has(clean)) return;
+    if (!clean || clean.includes('//') || hasUnsafePathSegment(clean) || seen.has(clean)) return;
     if (!ALLOWED_MMD_ASSET_EXT_RE.test(clean)) return;
     seen.add(clean);
     files.push({
@@ -173,17 +211,14 @@ export function buildUploadBundleForModel(
     });
   };
 
-  pushFile(entryRelPath, modelEntry.bytes);
-
-  for (const entry of archive.allEntries) {
-    if (entry === modelEntry) continue;
-    // Skip secondary .pmx/.pmd files to avoid bloating cloud storage
-    if (/\.(pmx|pmd)$/i.test(entry.path)) continue;
-    if (!ALLOWED_MMD_ASSET_EXT_RE.test(entry.path)) continue;
-    if (baseDir && !entry.path.startsWith(baseDir)) continue;
-    const rel = baseDir ? entry.path.slice(baseDir.length) : entry.path;
+  for (const entry of allowedAssets) {
+    if (stripPrefix && !entry.path.startsWith(stripPrefix)) continue;
+    const rel = stripPrefix ? entry.path.slice(stripPrefix.length) : entry.path;
     pushFile(rel, entry.bytes);
   }
+
+  // Always upload the entry .pmx/.pmd file last after all textures succeed
+  pushFile(entryRelPath, modelEntry.bytes);
 
   const totalBytes = files.reduce((sum, f) => sum + f.bytes.byteLength, 0);
   return { entryRelPath, suggestedName, files, totalBytes };

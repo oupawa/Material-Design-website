@@ -1901,8 +1901,11 @@ export class SonettoMusicEngine {
     this.showToast('已重新校准房间播放进度');
   }
 
+  private roomHeartbeatTick = 0;
+
   private startCloudRoomPolling(): void {
     if (this.roomPollTimer !== null) window.clearInterval(this.roomPollTimer);
+    this.roomHeartbeatTick = 0;
     this.roomPollTimer = window.setInterval(() => {
       void this.pollCloudRoomOnce(false);
     }, 2600);
@@ -1911,12 +1914,24 @@ export class SonettoMusicEngine {
   private async pollCloudRoomOnce(forceSync: boolean): Promise<void> {
     if (!this.room.active || this.room.transport !== 'cloud' || !this.room.code) return;
     try {
-      const qs = new URLSearchParams({
-        code: this.room.code,
-        peerId: this.peerId,
-        name: this.peerName,
-        device: this.peerDevice,
-      });
+      // Send authenticated same-origin POST heartbeat every ~20s (8 ticks) since GET is strictly read-only
+      this.roomHeartbeatTick += 1;
+      if (this.roomHeartbeatTick >= 8) {
+        this.roomHeartbeatTick = 0;
+        void fetch('/api/music/room', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'join',
+            code: this.room.code,
+            peerId: this.peerId,
+            peerName: this.peerName,
+            peerDevice: this.peerDevice,
+          }),
+        }).catch(() => {});
+      }
+
+      const qs = new URLSearchParams({ code: this.room.code });
       const res = await fetchWithTimeout(
         `/api/music/room?${qs.toString()}`,
         { headers: { Accept: 'application/json' } },

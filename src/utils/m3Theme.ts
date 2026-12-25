@@ -209,15 +209,6 @@ export function generateM3TokensFromHex(
   };
 }
 
-export function generateM3TokensFromHue(
-  hue: number,
-  isDark: boolean,
-  variant: M3SchemeVariant = 'tonalSpot',
-  contrastLevel: M3ContrastLevel = 0
-): Record<string, string> {
-  return generateM3TokensFromHex(hueToSeedHex(hue), isDark, variant, contrastLevel);
-}
-
 export function applyM3TokensToRoot(tokens: Record<string, string>): void {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;

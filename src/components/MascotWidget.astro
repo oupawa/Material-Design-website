@@ -8,6 +8,9 @@ const serializedConfig = JSON.stringify({
   localDevModelUrl: mascotConfig.localDevModelUrl,
   defaultFraming: mascotConfig.defaultFraming,
   defaultSubtitleLang: mascotConfig.defaultSubtitleLang,
+  minScale: mascotConfig.minScale,
+  maxScale: mascotConfig.maxScale,
+  defaultScale: mascotConfig.defaultScale,
   dialogues: mascotConfig.dialogues,
 });
 ---
@@ -20,7 +23,7 @@ const serializedConfig = JSON.stringify({
     data-open="false"
     data-move-mode="false"
     data-dragging="false"
-    class="mascot-root pointer-events-none fixed left-0 top-0 z-[44]"
+    class="mascot-root pointer-events-none fixed left-0 top-0 z-[35]"
   >
     <!-- Floating 3D Mascot Stage Shell -->
     <div
@@ -35,9 +38,7 @@ const serializedConfig = JSON.stringify({
         data-visible="false"
         data-sub-lang={mascotConfig.defaultSubtitleLang}
         data-sub-v="above"
-        role="status"
-        aria-live="polite"
-        aria-atomic="true"
+        aria-label="角色语音字幕"
         class="mascot-subtitle-card rounded-[20px] bg-surface-container-high/94 px-3.5 py-2.5 text-on-surface shadow-xl ring-1 ring-outline-variant/45 backdrop-blur-md sm:px-4 sm:py-3"
       >
         <div class="mb-1.5 flex items-center justify-between gap-2">
@@ -63,7 +64,12 @@ const serializedConfig = JSON.stringify({
           </button>
         </div>
 
-        <div class="mascot-sub-scroll max-h-[28vh] overflow-y-auto overscroll-contain sm:max-h-[196px]">
+        <div
+          class="mascot-sub-scroll overflow-y-auto overscroll-contain"
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+        >
           <p id="mascot-sub-zh" class="mascot-sub-zh" lang="zh-CN"></p>
           <p id="mascot-sub-en" class="mascot-sub-en" lang="en"></p>
         </div>
@@ -85,8 +91,10 @@ const serializedConfig = JSON.stringify({
         <!-- WebGL Transparent Canvas -->
         <canvas
           id="mascot-canvas"
+          tabindex="0"
+          role="button"
           class="relative z-10 block h-full w-full cursor-pointer touch-none overscroll-contain active:cursor-grabbing"
-          aria-label="3D 模型交互舞台，点击切换表情与台词"
+          aria-label="3D 模型交互舞台，点击或按回车切换表情与台词"
         />
 
         <!-- Invisible Bottom Grab Zone (press & drag bottom edge directly to move; quick tap still cycles expression) -->
@@ -200,6 +208,9 @@ const serializedConfig = JSON.stringify({
     localDevModelUrl: string;
     defaultFraming: MascotFraming;
     defaultSubtitleLang: MascotSubtitleLang;
+    minScale?: number;
+    maxScale?: number;
+    defaultScale?: number;
     dialogues: MascotDialogueLine[];
   }
 
@@ -265,6 +276,9 @@ const serializedConfig = JSON.stringify({
     const openSettingsBtn = document.getElementById('mascot-open-settings-btn');
 
     const dialogues: MascotDialogueLine[] = Array.isArray(cfg.dialogues) ? cfg.dialogues : [];
+    const minScale = typeof cfg.minScale === 'number' && Number.isFinite(cfg.minScale) ? cfg.minScale : 60;
+    const maxScale = typeof cfg.maxScale === 'number' && Number.isFinite(cfg.maxScale) ? cfg.maxScale : 160;
+    const clampScale = (val: number) => Math.max(minScale, Math.min(maxScale, val));
 
     // isOpen tracks user intent (whether 3D showcase is enabled);
     // stageVisible controls visual visibility on screen so nothing pops up while loading.
@@ -281,7 +295,10 @@ const serializedConfig = JSON.stringify({
     let expressions: MascotExpressionInfo[] = [];
     let activeExpressionId: string | null = null;
     let modelName = '';
-    let pointerDownPos: { x: number; y: number } | null = null;
+    let lastCloudUrl = '';
+    let lastCloudName = '';
+    let loadGeneration = 0;
+    let pointerDownState: { id: number; x: number; y: number } | null = null;
     let lastAutoProbeAt = 0;
 
     // Normalized position in safe movable bounds (0..1); null = default bottom-left (0, 1)
@@ -345,6 +362,10 @@ const serializedConfig = JSON.stringify({
         const placeBelow = spaceAbove < subH + 14 && spaceBelow > spaceAbove;
         subtitleCard.dataset.subV = placeBelow ? 'below' : 'above';
 
+        const availH = placeBelow ? spaceBelow : spaceAbove;
+        const dynamicMaxH = Math.max(88, Math.min(196, Math.floor(availH - 54)));
+        subtitleCard.style.setProperty('--sub-max-h', `${dynamicMaxH}px`);
+
         const centerOnRightHalf = curLeftPx + w * 0.5 > vw * 0.5;
         const preferredLeft = centerOnRightHalf ? curLeftPx + w - subW : curLeftPx;
         const maxSubLeft = Math.max(edgePad, vw - subW - edgePad);
@@ -402,8 +423,19 @@ const serializedConfig = JSON.stringify({
       }
     };
 
-    const setMoveMode = (active: boolean) => {
-      moveMode = Boolean(active && isOpen);
+    const setMoveMode = (active: boolean, notifyBlocked = false) => {
+      if (active && (!hasLoadedModel || !stageVisible)) {
+        if (notifyBlocked) {
+          getLumina()?.showSnackbar?.('请先等待 3D 模型加载完成后再调整位置');
+        }
+        if (moveMode) {
+          moveMode = false;
+        } else {
+          publishState();
+          return;
+        }
+      }
+      moveMode = Boolean(active && isOpen && hasLoadedModel && stageVisible);
       root.dataset.moveMode = moveMode ? 'true' : 'false';
       if (dragShield) {
         dragShield.classList.toggle('hidden', !moveMode);
@@ -518,7 +550,7 @@ const serializedConfig = JSON.stringify({
       try {
         const prefs = readStoredPrefs(incomingPrefs);
         if (prefs && typeof prefs.mascotScale === 'number' && Number.isFinite(prefs.mascotScale)) {
-          const scale = Math.max(60, Math.min(160, prefs.mascotScale));
+          const scale = clampScale(prefs.mascotScale);
           document.documentElement.style.setProperty('--md-mascot-scale', String(scale / 100));
         }
 
@@ -603,6 +635,27 @@ const serializedConfig = JSON.stringify({
           }
           publishState();
         },
+        onContextLost: () => {
+          hideSubtitle();
+        },
+        onContextRestored: () => {
+          if (lastCloudUrl && isOpen && !isLoading) {
+            const gen = ++loadGeneration;
+            isLoading = true;
+            publishState();
+            void engine
+              ?.loadFromUrl(lastCloudUrl, lastCloudName || modelName || '3D 模型')
+              .catch(() => {})
+              .finally(() => {
+                if (gen === loadGeneration) {
+                  isLoading = false;
+                  publishState();
+                }
+              });
+          } else if (stageVisible) {
+            requestAnimationFrame(() => engine?.resize());
+          }
+        },
       });
       engine.setFraming(framing);
       return engine;
@@ -646,6 +699,7 @@ const serializedConfig = JSON.stringify({
 
     const probeAndLoadCloudModel = async (silentIfMissing = false) => {
       if (isLoading) return;
+      const gen = ++loadGeneration;
       isLoading = true;
       // Keep stage hidden during loading; reveal only once loaded cleanly
       applyStageVisibility(false);
@@ -654,6 +708,7 @@ const serializedConfig = JSON.stringify({
 
       try {
         const { modelUrl, modelName: resolvedName } = await fetchCloudModelStatus();
+        if (gen !== loadGeneration) return;
         if (!modelUrl) {
           if (silentIfMissing || !isOpen) {
             return;
@@ -664,15 +719,21 @@ const serializedConfig = JSON.stringify({
         }
 
         const eng = await ensureEngine();
-        await eng.loadFromUrl(modelUrl, resolvedName || '3D 模型');
+        if (gen !== loadGeneration) return;
+        lastCloudUrl = modelUrl;
+        lastCloudName = resolvedName || '3D 模型';
+        await eng.loadFromUrl(modelUrl, lastCloudName);
       } catch (err) {
+        if (gen !== loadGeneration) return;
         if (silentIfMissing || !isOpen) return;
         const msg = err instanceof Error ? err.message : '模型加载失败';
         syncPanels('setup', '模型加载异常', `${msg}，可选择本地 .zip`);
         applyStageVisibility(true);
       } finally {
-        isLoading = false;
-        publishState();
+        if (gen === loadGeneration) {
+          isLoading = false;
+          publishState();
+        }
       }
     };
 
@@ -682,11 +743,14 @@ const serializedConfig = JSON.stringify({
       if (!force && now - lastAutoProbeAt < 4000) return;
       lastAutoProbeAt = now;
 
+      const probeGen = loadGeneration;
       const { modelUrl, modelName: resolvedName } = await fetchCloudModelStatus();
+      if (probeGen !== loadGeneration) return;
       publishState();
 
       const autoShow = readStoredPrefs()?.mascotAutoShow === true;
       if (modelUrl && (isOpen || autoShow) && !isLoading && !hasLoadedModel) {
+        const gen = ++loadGeneration;
         if (autoShow) isOpen = true;
         isLoading = true;
         applyStageVisibility(false);
@@ -694,30 +758,42 @@ const serializedConfig = JSON.stringify({
         publishState();
         try {
           const eng = await ensureEngine();
-          await eng.loadFromUrl(modelUrl, resolvedName || '3D 模型');
+          if (gen !== loadGeneration) return;
+          lastCloudUrl = modelUrl;
+          lastCloudName = resolvedName || '3D 模型';
+          await eng.loadFromUrl(modelUrl, lastCloudName);
         } catch {
+          if (gen !== loadGeneration) return;
           if (isOpen) {
             syncPanels('setup', '3D 模型展示', '拖入或选择本地 .zip 模型包即可预览');
             applyStageVisibility(true);
           }
         } finally {
-          isLoading = false;
-          publishState();
+          if (gen === loadGeneration) {
+            isLoading = false;
+            publishState();
+          }
         }
       }
     };
 
     const loadLocalZip = async (file: File) => {
-      if (!file || isLoading) return;
+      if (!file) return;
+      // Supersede any in-flight background cloud probe so user ZIP import is never silently dropped
+      const gen = ++loadGeneration;
       isOpen = true;
       isLoading = true;
+      lastCloudUrl = '';
+      lastCloudName = '';
       applyStageVisibility(false);
       syncPanels('idle');
       publishState();
       try {
         const eng = await ensureEngine();
+        if (gen !== loadGeneration) return;
         await eng.loadFromZipFile(file);
       } catch (err) {
+        if (gen !== loadGeneration) return;
         const msg = err instanceof Error ? err.message : '压缩包解析失败';
         if (isOpen) {
           syncPanels('setup', '本地预览失败', `${msg}，请确认包含 .pmx 与贴图`);
@@ -725,8 +801,10 @@ const serializedConfig = JSON.stringify({
         }
         getLumina()?.showSnackbar?.(msg);
       } finally {
-        isLoading = false;
-        publishState();
+        if (gen === loadGeneration) {
+          isLoading = false;
+          publishState();
+        }
       }
     };
 
@@ -778,8 +856,29 @@ const serializedConfig = JSON.stringify({
       showNextDialogue();
     };
 
+    const cancelActiveStageDrag = () => {
+      if (!draggingStage) return;
+      const target = activeDragTarget;
+      const pid = activePointerId;
+      draggingStage = false;
+      dragHasMoved = false;
+      root.dataset.dragging = 'false';
+      activeDragTarget = null;
+      activePointerId = -1;
+      if (target && pid >= 0) {
+        try {
+          target.releasePointerCapture(pid);
+        } catch {}
+      }
+    };
+
     const beginStageDrag = (target: HTMLElement, e: PointerEvent) => {
       if (e.button !== 0 && e.pointerType === 'mouse') return;
+      if (!e.isPrimary || draggingStage) {
+        // Multi-touch gesture (e.g. 2-finger pinch): cancel drag cleanly instead of fighting camera
+        cancelActiveStageDrag();
+        return;
+      }
       e.preventDefault();
       e.stopPropagation();
       draggingStage = true;
@@ -812,6 +911,7 @@ const serializedConfig = JSON.stringify({
       if (!draggingStage || e.pointerId !== activePointerId) return;
       const wasDragZone = activeDragTarget === dragZone;
       const moved = dragHasMoved;
+      const cancelled = e.type === 'pointercancel';
       draggingStage = false;
       dragHasMoved = false;
       root.dataset.dragging = 'false';
@@ -822,7 +922,7 @@ const serializedConfig = JSON.stringify({
       activePointerId = -1;
       if (moved) {
         persistCurrentPosition();
-      } else if (wasDragZone && !moveMode) {
+      } else if (!cancelled && wasDragZone && !moveMode) {
         triggerModelTap();
       }
     };
@@ -835,6 +935,34 @@ const serializedConfig = JSON.stringify({
       handleEl.addEventListener('pointercancel', endStageDrag);
     }
 
+    // Prevent wheel over invisible bottom drag zone from scrolling the page and forward zoom to WebGL canvas
+    dragZone?.addEventListener(
+      'wheel',
+      (e: WheelEvent) => {
+        if (!stageVisible || !hasLoadedModel) return;
+        e.preventDefault();
+        if (canvas) {
+          canvas.dispatchEvent(
+            new WheelEvent('wheel', {
+              deltaX: e.deltaX,
+              deltaY: e.deltaY,
+              deltaZ: e.deltaZ,
+              deltaMode: e.deltaMode,
+              clientX: e.clientX,
+              clientY: e.clientY,
+              ctrlKey: e.ctrlKey,
+              shiftKey: e.shiftKey,
+              altKey: e.altKey,
+              metaKey: e.metaKey,
+              bubbles: false,
+              cancelable: true,
+            })
+          );
+        }
+      },
+      { passive: false }
+    );
+
     moveResetBtn?.addEventListener('click', () => {
       posX = null;
       posY = null;
@@ -846,16 +974,18 @@ const serializedConfig = JSON.stringify({
       setMoveMode(false);
     });
 
-    // Subtitle card interactions
+    // Subtitle card interactions (hover pause is desktop mouse-only so mobile taps never lock auto-hide)
     subCloseBtn?.addEventListener('click', (e) => {
       e.stopPropagation();
       hideSubtitle();
     });
-    subtitleCard?.addEventListener('pointerenter', () => {
+    subtitleCard?.addEventListener('pointerenter', (e) => {
+      if (e.pointerType !== 'mouse') return;
       subtitleHovering = true;
       clearSubtitleTimer();
     });
-    subtitleCard?.addEventListener('pointerleave', () => {
+    subtitleCard?.addEventListener('pointerleave', (e) => {
+      if (e.pointerType !== 'mouse') return;
       subtitleHovering = false;
       if (subtitleCard.dataset.visible === 'true' && currentDialogueIndex >= 0) {
         clearSubtitleTimer();
@@ -904,14 +1034,29 @@ const serializedConfig = JSON.stringify({
 
     // Tap canvas (without orbit drag): cycle facial expression AND advance Marsha's bilingual subtitle
     canvas?.addEventListener('pointerdown', (e) => {
-      if (moveMode || draggingStage) return;
-      pointerDownPos = { x: e.clientX, y: e.clientY };
+      if (moveMode || draggingStage || !e.isPrimary) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      pointerDownState = { id: e.pointerId, x: e.clientX, y: e.clientY };
     });
     canvas?.addEventListener('pointerup', (e) => {
-      if (!pointerDownPos || !hasLoadedModel || moveMode || draggingStage) return;
-      const dist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
-      pointerDownPos = null;
+      if (!pointerDownState || e.pointerId !== pointerDownState.id || !hasLoadedModel || moveMode || draggingStage) {
+        return;
+      }
+      const dist = Math.hypot(e.clientX - pointerDownState.x, e.clientY - pointerDownState.y);
+      pointerDownState = null;
       if (dist < 6) {
+        triggerModelTap();
+      }
+    });
+    canvas?.addEventListener('pointercancel', (e) => {
+      if (pointerDownState && e.pointerId === pointerDownState.id) {
+        pointerDownState = null;
+      }
+    });
+    canvas?.addEventListener('keydown', (e) => {
+      if (moveMode || !hasLoadedModel) return;
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
         triggerModelTap();
       }
     });
@@ -932,14 +1077,15 @@ const serializedConfig = JSON.stringify({
         engine?.setExpression(activeExpressionId);
         publishState();
       } else if (detail.action === 'set-move-mode') {
-        setMoveMode(typeof detail.active === 'boolean' ? detail.active : !moveMode);
+        const nextActive = typeof detail.active === 'boolean' ? detail.active : !moveMode;
+        setMoveMode(nextActive, nextActive);
       } else if (detail.action === 'reset-position') {
         posX = null;
         posY = null;
         applyStagePosition();
       } else if (detail.action === 'resize') {
         if (typeof detail.scale === 'number') {
-          const clamped = Math.max(60, Math.min(160, detail.scale));
+          const clamped = clampScale(detail.scale);
           document.documentElement.style.setProperty('--md-mascot-scale', String(clamped / 100));
         }
         requestAnimationFrame(() => {
@@ -1183,8 +1329,9 @@ const serializedConfig = JSON.stringify({
     }
   }
 
-  /* Subtle hidden scrollbar inside subtitle overflow container */
+  /* Subtle hidden scrollbar & dynamic viewport-aware height inside subtitle overflow container */
   .mascot-sub-scroll {
+    max-height: min(28vh, var(--sub-max-h, 196px));
     scrollbar-width: none;
   }
   .mascot-sub-scroll::-webkit-scrollbar {
