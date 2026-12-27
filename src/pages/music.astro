@@ -5,6 +5,8 @@ import MusicPosterModal from '../components/MusicPosterModal.astro';
 import { musicConfig } from '../config';
 
 const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
+const ROOM_REACTION_EMOJIS = ['🎵', '❤️', '✨', '🔥', '🌙'] as const;
+const ROOM_STATUS_PRESETS = ['Coding', 'Chilling', 'Night Owl', 'Focus', 'Vibing'] as const;
 ---
 
 <BaseLayout
@@ -39,13 +41,32 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
               {musicConfig.playlists[0]?.name || 'Tranquil Repose'}
             </p>
           </div>
-          <span
+          <button
             id="mh-room-pill"
-            class="hidden items-center gap-1 rounded-full bg-primary-container px-2.5 py-1 text-[11px] font-bold text-on-primary-container"
+            type="button"
+            class="hidden cursor-pointer items-center gap-1 rounded-full bg-primary-container px-2.5 py-1 text-[11px] font-bold text-on-primary-container transition-colors hover:brightness-95"
+            title="前往一起听房间"
           >
             <Icon name="headphones" size={13} />
             <span id="mh-room-pill-text">一起听</span>
-          </span>
+          </button>
+          <div
+            id="mh-stage-react-bar"
+            class="hidden items-center gap-0.5 rounded-full bg-surface-container/85 px-1.5 py-0.5 ring-1 ring-outline-variant/40 backdrop-blur-md"
+            aria-label="快捷发送房间表情"
+          >
+            {ROOM_REACTION_EMOJIS.map((emoji) => (
+              <button
+                type="button"
+                data-mh-react={emoji}
+                class="mh-react-btn flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-sm transition-colors hover:bg-secondary-container"
+                aria-label={`发送 ${emoji} 心情`}
+                title={`发送 ${emoji}`}
+              >
+                {emoji}
+              </button>
+            ))}
+          </div>
         </div>
 
         <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
@@ -441,22 +462,53 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
 
     <!-- PANEL 3: Co-listening Sync Room ("一起听") -->
     <section id="mh-panel-colisten" data-mh-panel="colisten" class="hidden space-y-5">
-      <!-- Compact Self Nickname Bar -->
-      <div class="md3-card-filled flex flex-wrap items-center gap-3 px-4 py-3 sm:px-5">
-        <div class="flex items-center gap-2 text-xs font-extrabold text-on-surface">
-          <Icon name="person" size={16} class="text-primary" />
-          <span>我的昵称</span>
+      <!-- Compact Self Identity & English Listening Status Bar -->
+      <div class="md3-card-filled space-y-3 px-4 py-3.5 sm:px-5">
+        <div class="flex flex-wrap items-center gap-2.5 sm:gap-3">
+          <div class="flex min-w-[200px] flex-1 items-center gap-2">
+            <span class="flex shrink-0 items-center gap-1.5 text-xs font-extrabold text-on-surface">
+              <Icon name="person" size={16} class="text-primary" />
+              <span>我的昵称</span>
+            </span>
+            <input
+              id="mh-room-nickname"
+              type="text"
+              maxlength="24"
+              placeholder="输入昵称（可选）"
+              class="h-9 min-w-[120px] flex-1 rounded-full border border-outline-variant/80 bg-surface-container-lowest px-3.5 text-xs text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
+            />
+          </div>
+
+          <div class="flex min-w-[210px] flex-1 items-center gap-2">
+            <span class="flex shrink-0 items-center gap-1.5 text-xs font-extrabold text-on-surface">
+              <Icon name="headphones" size={16} class="text-tertiary" />
+              <span>Status</span>
+            </span>
+            <input
+              id="mh-room-status"
+              type="text"
+              maxlength="24"
+              placeholder="Status (e.g. Coding)"
+              class="h-9 min-w-[130px] flex-1 rounded-full border border-outline-variant/80 bg-surface-container-lowest px-3.5 text-xs text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
+            />
+          </div>
+
+          <button id="mh-room-nickname-save" type="button" class="md3-btn md3-btn-tonal h-9 shrink-0 px-4 text-xs">
+            <span>应用</span>
+          </button>
         </div>
-        <input
-          id="mh-room-nickname"
-          type="text"
-          maxlength="24"
-          placeholder="输入昵称（可选）"
-          class="h-9 min-w-[160px] flex-1 rounded-full border border-outline-variant/80 bg-surface-container-lowest px-3.5 text-xs text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none sm:max-w-xs"
-        />
-        <button id="mh-room-nickname-save" type="button" class="md3-btn md3-btn-tonal h-9 px-3.5 text-xs">
-          <span>应用</span>
-        </button>
+
+        <div id="mh-status-presets" class="flex flex-wrap items-center gap-1.5" aria-label="Listening status presets">
+          {ROOM_STATUS_PRESETS.map((preset) => (
+            <button
+              type="button"
+              data-mh-status-preset={preset}
+              class="md3-chip h-7 px-3 text-[11px] font-semibold"
+            >
+              {preset}
+            </button>
+          ))}
+        </div>
       </div>
 
       <!-- Active Room Card -->
@@ -492,6 +544,55 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
               <span>退出房间</span>
             </button>
           </div>
+        </div>
+
+        <!-- Real-Time Reaction Resonance Bar -->
+        <div class="flex flex-wrap items-center justify-between gap-3 border-t border-outline-variant/45 pt-4">
+          <div class="flex items-center gap-2">
+            <Icon name="auto_awesome" size={15} class="text-primary" />
+            <span class="text-xs font-extrabold text-on-surface">心情</span>
+            <span
+              id="mh-room-resonance-pill"
+              class="hidden rounded-full bg-tertiary-container px-2.5 py-0.5 text-[10px] font-bold text-on-tertiary-container"
+            >
+              同频共鸣 ✨
+            </span>
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5" aria-label="房间心情表情">
+            {ROOM_REACTION_EMOJIS.map((emoji) => (
+              <button
+                type="button"
+                data-mh-react={emoji}
+                class="mh-react-btn flex h-9 min-w-[44px] cursor-pointer items-center justify-center rounded-full bg-surface-container px-3 text-base transition-colors hover:bg-secondary-container"
+                aria-label={`发送 ${emoji} 心情`}
+                title={`发送 ${emoji}`}
+              >
+                {emoji}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <!-- Collaborative Song Request Queue -->
+        <div class="border-t border-outline-variant/45 pt-4">
+          <div class="m3e-section-eyebrow">
+            <span class="inline-flex items-center gap-1.5">
+              <Icon name="queue_music" size={15} class="text-primary" />
+              <span>点歌队列</span>
+            </span>
+            <div class="flex items-center gap-2">
+              <button
+                id="mh-room-goto-playlists"
+                type="button"
+                class="md3-chip h-7 px-2.5 text-[11px] font-bold"
+              >
+                <Icon name="add" size={13} />
+                <span>去点歌</span>
+              </button>
+              <span id="mh-room-queue-count" class="m3e-count-pill">0</span>
+            </div>
+          </div>
+          <div id="mh-room-queue-list" class="m3e-seg-group surface-mid" />
         </div>
 
         <!-- Live Joined Members Segmented List -->
@@ -606,6 +707,11 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
       </div>
     </section>
   </div>
+  <div
+    id="mh-reaction-layer"
+    aria-hidden="true"
+    class="pointer-events-none fixed right-4 bottom-24 z-[45] flex max-w-[240px] flex-col items-end gap-2 sm:right-6 sm:bottom-24"
+  />
   <MusicPosterModal />
 </BaseLayout>
 
@@ -632,6 +738,67 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
   .mh-tab-btn.active {
     color: var(--md-sys-color-on-secondary-container);
     background-color: var(--md-sys-color-secondary-container);
+  }
+  .mh-react-btn:active {
+    background-color: color-mix(in srgb, var(--md-sys-color-primary) 18%, var(--md-sys-color-surface-container));
+  }
+  :global(.mh-reaction-bubble) {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    max-width: 100%;
+    padding: 0.35rem 0.75rem;
+    border-radius: 9999px;
+    background: color-mix(in srgb, var(--md-sys-color-primary-container) 92%, transparent);
+    color: var(--md-sys-color-on-primary-container);
+    border: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 45%, transparent);
+    backdrop-filter: blur(10px);
+    box-shadow: 0 6px 18px color-mix(in srgb, var(--md-sys-color-shadow, currentColor) 14%, transparent);
+    font-size: 0.75rem;
+    font-weight: 700;
+    will-change: transform, opacity;
+    animation: mh-reaction-float 2.35s var(--md-sys-motion-emphasized, cubic-bezier(0.2, 0, 0, 1)) forwards;
+  }
+  :global(.mh-reaction-bubble.is-resonance) {
+    background: color-mix(in srgb, var(--md-sys-color-tertiary-container) 94%, transparent);
+    color: var(--md-sys-color-on-tertiary-container);
+  }
+  @keyframes mh-reaction-float {
+    0% {
+      opacity: 0;
+      transform: translate3d(0, 14px, 0) scale(0.92);
+    }
+    14% {
+      opacity: 1;
+      transform: translate3d(var(--rx-dx, 0px), -8px, 0) scale(1);
+    }
+    80% {
+      opacity: 0.96;
+      transform: translate3d(var(--rx-dx, 0px), -76px, 0) scale(1);
+    }
+    100% {
+      opacity: 0;
+      transform: translate3d(var(--rx-dx, 0px), -112px, 0) scale(0.96);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    :global(.mh-reaction-bubble) {
+      animation: mh-reaction-fade 2s ease-out forwards;
+    }
+    @keyframes mh-reaction-fade {
+      0% {
+        opacity: 0;
+      }
+      15% {
+        opacity: 1;
+      }
+      85% {
+        opacity: 1;
+      }
+      100% {
+        opacity: 0;
+      }
+    }
   }
 </style>
 
@@ -683,6 +850,8 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
     const activePlLabel = document.getElementById('mh-active-pl-label');
     const roomPill = document.getElementById('mh-room-pill');
     const roomPillText = document.getElementById('mh-room-pill-text');
+    const stageReactBar = document.getElementById('mh-stage-react-bar');
+    const reactionLayer = document.getElementById('mh-reaction-layer');
     const styleAmbientBtn = document.getElementById('mh-style-ambient');
     const styleMonetBtn = document.getElementById('mh-style-monet');
     const syncSiteBtn = document.getElementById('mh-sync-site-btn');
@@ -740,10 +909,17 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
 
     // Co-listening elements
     const roomNickInput = document.getElementById('mh-room-nickname') as HTMLInputElement | null;
+    const roomStatusInput = document.getElementById('mh-room-status') as HTMLInputElement | null;
     const roomNickSaveBtn = document.getElementById('mh-room-nickname-save');
+    const statusPresetBtns = Array.from(root.querySelectorAll<HTMLButtonElement>('[data-mh-status-preset]'));
+    const reactBtns = Array.from(root.querySelectorAll<HTMLButtonElement>('[data-mh-react]'));
     const roomActiveCard = document.getElementById('mh-room-active-card');
     const roomTransportBadge = document.getElementById('mh-room-transport-badge');
     const roomCodeDisplay = document.getElementById('mh-room-code-display');
+    const roomResonancePill = document.getElementById('mh-room-resonance-pill');
+    const roomGotoPlaylistsBtn = document.getElementById('mh-room-goto-playlists');
+    const roomQueueCountEl = document.getElementById('mh-room-queue-count');
+    const roomQueueListEl = document.getElementById('mh-room-queue-list');
     const roomWaitingPill = document.getElementById('mh-room-waiting-pill');
     const roomMemberCountEl = document.getElementById('mh-room-member-count');
     const roomMembersListEl = document.getElementById('mh-room-members-list');
@@ -770,7 +946,10 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
     let lastPlaylistsSig = '';
     let lastQueueSig = '';
     let lastRoomMembersSig = '';
+    let lastRoomQueueSig = '';
     let lastStatsSig = '';
+    let lastResonanceToastMs = 0;
+    let resonanceTimerId: number | null = null;
     let lastCurSec = -1;
     let lastDurSec = -1;
 
@@ -803,7 +982,7 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
       if (!roomMembersListEl) return;
       const members = snap.room.members || [];
       const sig = `${snap.room.active ? 1 : 0}|${snap.room.code}|${members
-        .map((m) => `${m.peerId}:${m.name}:${m.role}:${m.device}:${m.joinedAt}`)
+        .map((m) => `${m.peerId}:${m.name}:${m.role}:${m.device}:${m.status || ''}:${m.joinedAt}`)
         .join(',')}`;
       if (sig === lastRoomMembersSig) return;
       lastRoomMembersSig = sig;
@@ -823,6 +1002,9 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
           const selfBadge = m.isSelf
             ? `<span class="shrink-0 rounded-full bg-secondary-container px-2 py-0.5 text-[10px] font-bold text-on-secondary-container">我</span>`
             : '';
+          const statusBadge = m.status
+            ? `<span class="shrink-0 rounded-full bg-tertiary-container/85 px-2 py-0.5 text-[10px] font-semibold text-on-tertiary-container">${escapeHtml(m.status)}</span>`
+            : '';
           const tone = m.role === 'host' ? 'tone-primary' : tones[(idx % (tones.length - 1)) + 1];
           return `
             <div class="m3e-seg-item flex min-h-[60px] items-center gap-3 py-2.5 pl-4 pr-5">
@@ -835,6 +1017,7 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
                   <span class="truncate text-sm font-bold text-on-surface">${escapeHtml(m.name)}</span>
                   ${roleBadge}
                   ${selfBadge}
+                  ${statusBadge}
                 </span>
                 <span class="mt-0.5 block truncate text-[11px] text-on-surface-variant">
                   ${escapeHtml(m.device)}${joined ? ` · ${joined} 加入` : ''}
@@ -847,6 +1030,96 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
           `;
         })
         .join('');
+    };
+
+    const renderRoomQueue = (snap: MusicSnapshot) => {
+      if (!roomQueueListEl) return;
+      const queue = snap.room.queue || [];
+      const selfId = snap.room.selfPeerId;
+      const isHost = snap.room.isSelfHost;
+      const sig = `${snap.room.active ? 1 : 0}|${snap.room.code}|${isHost ? 1 : 0}|${queue
+        .map((q) => `${q.id}:${q.votes.join('.')}`)
+        .join(',')}`;
+      if (sig === lastRoomQueueSig) return;
+      lastRoomQueueSig = sig;
+
+      if (roomQueueCountEl) roomQueueCountEl.textContent = String(queue.length);
+      if (queue.length === 0) {
+        roomQueueListEl.innerHTML = `
+          <div class="m3e-seg-item flex flex-wrap items-center justify-between gap-3 py-3.5 pl-4 pr-5">
+            <span class="text-xs text-on-surface-variant">暂无点歌</span>
+            <button type="button" data-mh-goto-playlists="1" class="md3-btn md3-btn-tonal h-8 px-3.5 text-[11px]">
+              <span>前往歌单点歌</span>
+            </button>
+          </div>
+        `;
+        return;
+      }
+
+      roomQueueListEl.innerHTML = queue
+        .map((q, idx) => {
+          const voted = q.votes.includes(selfId);
+          const canRemove = isHost || q.requestedByPeerId === selfId;
+          return `
+            <div class="m3e-seg-item flex min-h-[60px] items-center gap-2.5 py-2 pl-3.5 pr-3 sm:pr-4">
+              <span class="m3e-tabular w-5 shrink-0 font-mono text-[11px] font-bold text-primary">${String(idx + 1).padStart(2, '0')}</span>
+              <img src="${escapeHtml(getSizedCoverUrl(q.cover || '/images/cover-m3.jpg', 160))}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="h-9 w-9 shrink-0 rounded-xl object-cover" />
+              <span class="min-w-0 flex-1">
+                <span class="block truncate text-xs font-bold text-on-surface sm:text-sm">${escapeHtml(q.title)}</span>
+                <span class="block truncate text-[11px] text-on-surface-variant">
+                  ${escapeHtml(q.artist || '未知歌手')} · 点歌：${escapeHtml(q.requestedByName)}
+                </span>
+              </span>
+              <div class="flex shrink-0 items-center gap-1">
+                <button
+                  type="button"
+                  data-mh-rq-vote="${escapeHtml(q.id)}"
+                  aria-pressed="${voted ? 'true' : 'false'}"
+                  class="inline-flex h-8 cursor-pointer items-center gap-1 rounded-full px-2.5 text-[11px] font-bold transition-colors ${
+                    voted
+                      ? 'bg-primary-container text-on-primary-container'
+                      : 'bg-surface-container-highest text-on-surface-variant hover:text-on-surface'
+                  }"
+                  title="${voted ? '取消顶歌' : '顶歌优先播放'}"
+                >
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 12l1.41 1.41L11 7.83V20h2V7.83l5.58 5.59L20 12l-8-8-8 8z"/></svg>
+                  <span class="m3e-tabular">${q.votes.length}</span>
+                </button>
+                ${
+                  isHost
+                    ? `<button type="button" data-mh-rq-play="${escapeHtml(q.id)}" class="md3-icon-btn h-8 w-8" title="立即播放" aria-label="立即播放"><svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></button>`
+                    : ''
+                }
+                ${
+                  canRemove
+                    ? `<button type="button" data-mh-rq-remove="${escapeHtml(q.id)}" class="md3-icon-btn h-8 w-8" title="移出队列" aria-label="移出点歌队列"><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg></button>`
+                    : ''
+                }
+              </div>
+            </div>
+          `;
+        })
+        .join('');
+    };
+
+    const spawnReactionBubble = (emoji: string, peerName: string, resonance: boolean) => {
+      if (!reactionLayer) return;
+      while (reactionLayer.childElementCount >= 10) {
+        reactionLayer.firstElementChild?.remove();
+      }
+      const el = document.createElement('div');
+      el.className = `mh-reaction-bubble${resonance ? ' is-resonance' : ''}`;
+      const dx = Math.round((Math.random() - 0.5) * 28);
+      el.style.setProperty('--rx-dx', `${dx}px`);
+      const emojiSpan = document.createElement('span');
+      emojiSpan.className = 'text-base leading-none';
+      emojiSpan.textContent = emoji;
+      const nameSpan = document.createElement('span');
+      nameSpan.className = 'max-w-[140px] truncate';
+      nameSpan.textContent = peerName;
+      el.append(emojiSpan, nameSpan);
+      el.addEventListener('animationend', () => el.remove(), { once: true });
+      reactionLayer.appendChild(el);
     };
 
     const wavyCtrl = trackBar
@@ -949,7 +1222,11 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
 
     const renderQueue = (snap: MusicSnapshot) => {
       if (!queueListEl) return;
-      const sig = `${snap.activePlaylistId}|${snap.currentIdx}|${queueFilter}|${snap.tracksVersion}|${snap.isLoadingPlaylist ? 1 : 0}|${snap.tracks.length === 0 ? snap.statusHint : ''}`;
+      const queuedKeySet = new Set(
+        (snap.room.queue || []).flatMap((q) => [q.trackId, q.src].filter(Boolean))
+      );
+      const roomQueueSig = snap.room.active ? Array.from(queuedKeySet).join(',') : '';
+      const sig = `${snap.activePlaylistId}|${snap.currentIdx}|${queueFilter}|${snap.tracksVersion}|${snap.isLoadingPlaylist ? 1 : 0}|${snap.room.active ? 1 : 0}|${roomQueueSig}|${snap.tracks.length === 0 ? snap.statusHint : ''}`;
       if (sig === lastQueueSig) return;
       lastQueueSig = sig;
 
@@ -987,6 +1264,7 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
       queueListEl.innerHTML = filtered
         .map(({ t, idx }) => {
           const isCur = idx === snap.currentIdx;
+          const isQueued = snap.room.active && (queuedKeySet.has(t.id) || queuedKeySet.has(t.src));
           return `
             <div class="m3e-seg-item flex min-h-[60px] items-center gap-2 py-2 pl-3.5 pr-3 sm:pr-4 ${isCur ? 'is-selected' : ''}">
               <button type="button" data-mh-play-idx="${idx}" class="flex min-w-0 flex-1 items-center gap-3 text-left cursor-pointer">
@@ -998,6 +1276,11 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
                 </span>
               </button>
               <div class="flex shrink-0 items-center gap-0.5">
+                ${
+                  snap.room.active
+                    ? `<button type="button" data-mh-room-req-idx="${idx}" class="md3-icon-btn ${isQueued ? 'tonal' : ''} h-8 w-8" title="${isQueued ? '已在点歌队列，点击顶歌' : '加入房内点歌队列'}" aria-label="${isQueued ? '顶歌' : '加入点歌队列'}"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg></button>`
+                    : ''
+                }
                 ${
                   isCur
                     ? `<span class="rounded-full bg-primary px-2 py-0.5 text-[10px] font-bold text-on-primary">当前</span>`
@@ -1157,6 +1440,10 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
                 : `房间 ${snap.room.code} · ${snap.room.listenerCount}人`;
         }
       }
+      if (stageReactBar) {
+        stageReactBar.classList.toggle('hidden', !snap.room.active);
+        stageReactBar.classList.toggle('inline-flex', snap.room.active);
+      }
 
       // Track Info & Cover
       const t = snap.currentTrack;
@@ -1229,10 +1516,18 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
       if (prefShowRoma) prefShowRoma.checked = snap.prefs.showRomaji;
       if (prefShortcuts) prefShortcuts.checked = snap.prefs.shortcutsEnabled;
 
-      // Room card & members
+      // Room card, status presets, queue & members
       if (roomNickInput && document.activeElement !== roomNickInput && roomNickInput.value !== snap.room.selfName) {
         roomNickInput.value = snap.room.selfName || '';
       }
+      if (roomStatusInput && document.activeElement !== roomStatusInput && roomStatusInput.value !== snap.room.selfStatus) {
+        roomStatusInput.value = snap.room.selfStatus || '';
+      }
+      statusPresetBtns.forEach((btn) => {
+        const isMatch = Boolean(snap.room.selfStatus) && btn.dataset.mhStatusPreset === snap.room.selfStatus;
+        btn.classList.toggle('active', isMatch);
+        btn.setAttribute('aria-pressed', isMatch ? 'true' : 'false');
+      });
       if (roomActiveCard) {
         roomActiveCard.classList.toggle('hidden', !snap.room.active);
         if (snap.room.active) {
@@ -1243,6 +1538,7 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
                 ? `云端 · ${snap.room.listenerCount} 人`
                 : `本地 · ${snap.room.listenerCount} 人`;
           }
+          renderRoomQueue(snap);
           renderRoomMembers(snap);
         }
       }
@@ -1341,6 +1637,11 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
           void engine!.loadPlaylist(engine!.getSnapshot().activePlaylistId, true, false);
           return;
         }
+        const req = target?.closest<HTMLElement>('[data-mh-room-req-idx]');
+        if (req) {
+          void engine!.addTrackToRoomQueue(Number(req.dataset.mhRoomReqIdx));
+          return;
+        }
         const mv = target?.closest<HTMLElement>('[data-mh-move-from]');
         if (mv) {
           engine!.moveTrack(Number(mv.dataset.mhMoveFrom), Number(mv.dataset.mhMoveTo));
@@ -1382,30 +1683,131 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
     );
 
     // Co-listening bindings
-    const commitNickname = () => {
-      if (!roomNickInput) return;
-      engine!.setRoomNickname(roomNickInput.value);
-      (window as unknown as Record<string, any>).__LUMINA__?.showSnackbar?.(`昵称已更新为「${engine!.getSnapshot().room.selfName}」`);
+    roomPill?.addEventListener('click', () => switchTab('colisten'), { signal });
+    const commitProfile = () => {
+      if (roomNickInput) engine!.setRoomNickname(roomNickInput.value);
+      if (roomStatusInput) engine!.setRoomStatus(roomStatusInput.value);
+      const r = engine!.getSnapshot().room;
+      const summary = r.selfStatus ? `${r.selfName} · ${r.selfStatus}` : r.selfName;
+      (window as unknown as Record<string, any>).__LUMINA__?.showSnackbar?.(`已更新：${summary}`);
     };
-    roomNickSaveBtn?.addEventListener('click', commitNickname, { signal });
+    roomNickSaveBtn?.addEventListener('click', commitProfile, { signal });
     roomNickInput?.addEventListener(
       'keydown',
       (e) => {
         if (e.key === 'Enter') {
           e.preventDefault();
-          commitNickname();
+          commitProfile();
           roomNickInput.blur();
         }
       },
       { signal }
     );
-    roomCreateBtn?.addEventListener('click', () => void engine!.createRoom(roomNickInput?.value), { signal });
+    roomStatusInput?.addEventListener(
+      'keydown',
+      (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          commitProfile();
+          roomStatusInput.blur();
+        }
+      },
+      { signal }
+    );
+    statusPresetBtns.forEach((btn) => {
+      btn.addEventListener(
+        'click',
+        () => {
+          const preset = btn.dataset.mhStatusPreset || '';
+          const cur = engine!.getSnapshot().room.selfStatus;
+          const next = cur === preset ? '' : preset;
+          engine!.setRoomStatus(next);
+          if (roomStatusInput) roomStatusInput.value = next;
+          (window as unknown as Record<string, any>).__LUMINA__?.showSnackbar?.(
+            next ? `Status set to ${next}` : 'Status cleared'
+          );
+        },
+        { signal }
+      );
+    });
+    reactBtns.forEach((btn) => {
+      btn.addEventListener(
+        'click',
+        () => {
+          const emoji = btn.dataset.mhReact || '';
+          if (emoji) void engine!.sendRoomReaction(emoji);
+        },
+        { signal }
+      );
+    });
+    roomGotoPlaylistsBtn?.addEventListener('click', () => switchTab('playlists'), { signal });
+    roomQueueListEl?.addEventListener(
+      'click',
+      (e) => {
+        const target = e.target as HTMLElement | null;
+        if (target?.closest<HTMLElement>('[data-mh-goto-playlists]')) {
+          switchTab('playlists');
+          return;
+        }
+        const voteBtn = target?.closest<HTMLElement>('[data-mh-rq-vote]');
+        if (voteBtn?.dataset.mhRqVote) {
+          void engine!.toggleRoomQueueVote(voteBtn.dataset.mhRqVote);
+          return;
+        }
+        const playBtnEl = target?.closest<HTMLElement>('[data-mh-rq-play]');
+        if (playBtnEl?.dataset.mhRqPlay) {
+          void engine!.playFromRoomQueue(playBtnEl.dataset.mhRqPlay);
+          return;
+        }
+        const rmBtn = target?.closest<HTMLElement>('[data-mh-rq-remove]');
+        if (rmBtn?.dataset.mhRqRemove) {
+          void engine!.removeFromRoomQueue(rmBtn.dataset.mhRqRemove);
+        }
+      },
+      { signal }
+    );
+    window.addEventListener(
+      'lumina:room-reaction',
+      (ev) => {
+        const detail = (ev as CustomEvent<{ reaction?: { emoji?: string; peerName?: string }; resonance?: boolean }>).detail;
+        if (!detail?.reaction?.emoji) return;
+        const isResonance = Boolean(detail.resonance);
+        spawnReactionBubble(detail.reaction.emoji, detail.reaction.peerName || '听众', isResonance);
+        if (isResonance) {
+          roomResonancePill?.classList.remove('hidden');
+          if (resonanceTimerId !== null) window.clearTimeout(resonanceTimerId);
+          resonanceTimerId = window.setTimeout(() => {
+            roomResonancePill?.classList.add('hidden');
+            resonanceTimerId = null;
+          }, 4500);
+          const now = Date.now();
+          if (now - lastResonanceToastMs >= 8000) {
+            lastResonanceToastMs = now;
+            (window as unknown as Record<string, any>).__LUMINA__?.showSnackbar?.('✨ 房内同频共鸣！');
+          }
+        }
+      },
+      { signal }
+    );
+    roomCreateBtn?.addEventListener(
+      'click',
+      () => {
+        if (roomStatusInput && roomStatusInput.value.trim() !== engine!.getSnapshot().room.selfStatus) {
+          engine!.setRoomStatus(roomStatusInput.value);
+        }
+        void engine!.createRoom(roomNickInput?.value);
+      },
+      { signal }
+    );
     roomJoinForm?.addEventListener(
       'submit',
       (e) => {
         e.preventDefault();
         const val = roomJoinInput?.value || '';
         if (!val.trim()) return;
+        if (roomStatusInput && roomStatusInput.value.trim() !== engine!.getSnapshot().room.selfStatus) {
+          engine!.setRoomStatus(roomStatusInput.value);
+        }
         void engine!.joinRoom(val, roomNickInput?.value).then((ok) => {
           if (ok && roomJoinInput) roomJoinInput.value = '';
         });
@@ -1469,6 +1871,10 @@ const defaultVolPct = Math.round(musicConfig.defaultVolume * 100);
     document.addEventListener(
       'astro:before-swap',
       () => {
+        if (resonanceTimerId !== null) {
+          window.clearTimeout(resonanceTimerId);
+          resonanceTimerId = null;
+        }
         unsub();
         unsubTime();
         lyricStage?.destroy();

@@ -4002,8 +4002,33 @@ interface CoListenMemberProfile {
   name: string;
   role: 'host' | 'guest';
   device: string;
+  status?: string;
   joinedAt: number;
   lastSeen: number;
+}
+
+interface CoListenReaction {
+  id: string;
+  peerId: string;
+  peerName: string;
+  emoji: string;
+  at: number;
+}
+
+interface CoListenQueueItem {
+  id: string;
+  trackId: string;
+  title: string;
+  artist: string;
+  album: string;
+  cover: string;
+  src: string;
+  lrc: string;
+  songId: string;
+  requestedByPeerId: string;
+  requestedByName: string;
+  requestedAt: number;
+  votes: string[];
 }
 
 interface CoListenRoomState {
@@ -4026,13 +4051,27 @@ interface CoListenRoomState {
   hostPeerId?: string;
   members: Record<string, number>;
   memberProfiles?: Record<string, CoListenMemberProfile>;
+  reactions?: CoListenReaction[];
+  queue?: CoListenQueueItem[];
 }
+
+const ALLOWED_ROOM_REACTIONS = new Set(['🎵', '❤️', '✨', '🔥', '🌙']);
+const COLISTEN_REACTION_TTL_MS = 25_000;
+const COLISTEN_MAX_REACTIONS = 16;
+const COLISTEN_MAX_QUEUE = 20;
 
 function generateRoomCode(): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   const bytes = new Uint8Array(6);
   crypto.getRandomValues(bytes);
   return Array.from(bytes, (b) => chars[b % chars.length]).join('');
+}
+
+function generateRoomItemId(prefix: string): string {
+  const bytes = new Uint8Array(5);
+  crypto.getRandomValues(bytes);
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  return `${prefix}-${hex}`;
 }
 
 function isValidRoomCode(code: string): boolean {
@@ -4051,10 +4090,101 @@ function sanitizePeerDevice(raw: unknown): string {
   return cleaned || 'Web';
 }
 
+function sanitizePeerStatus(raw: unknown): string {
+  return typeof raw === 'string'
+    ? raw.replace(/[\r\n\t<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 24)
+    : '';
+}
+
+function sanitizeRoomMediaUrl(raw: string, maxLen: number): string {
+  const cleaned = toHttpsUrl(raw).slice(0, maxLen);
+  if (!cleaned) return '';
+  if (cleaned.startsWith('/') && !cleaned.startsWith('//')) return cleaned;
+  return isSafePublicHttpsUrl(cleaned) ? cleaned : '';
+}
+
+function pruneRoomReactions(raw: unknown, now: number): CoListenReaction[] {
+  if (!Array.isArray(raw)) return [];
+  const valid: CoListenReaction[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    const emoji = typeof rec.emoji === 'string' ? rec.emoji.trim() : '';
+    const at = Number(rec.at);
+    const peerId = typeof rec.peerId === 'string' ? rec.peerId.trim().slice(0, 40) : '';
+    const id = typeof rec.id === 'string' ? rec.id.trim().slice(0, 48) : '';
+    if (!id || !peerId || !ALLOWED_ROOM_REACTIONS.has(emoji)) continue;
+    if (!Number.isFinite(at) || now - at > COLISTEN_REACTION_TTL_MS || at > now + 5_000) continue;
+    valid.push({
+      id,
+      peerId,
+      peerName: sanitizePeerName(rec.peerName, peerId),
+      emoji,
+      at,
+    });
+  }
+  return valid.slice(-COLISTEN_MAX_REACTIONS);
+}
+
+function sortRoomQueue(items: CoListenQueueItem[]): CoListenQueueItem[] {
+  return items.sort((a, b) => {
+    if (b.votes.length !== a.votes.length) return b.votes.length - a.votes.length;
+    return a.requestedAt - b.requestedAt;
+  });
+}
+
+function sanitizeRoomQueue(raw: unknown): CoListenQueueItem[] {
+  if (!Array.isArray(raw)) return [];
+  const cleaned: CoListenQueueItem[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    const id = typeof rec.id === 'string' ? rec.id.trim().slice(0, 40) : '';
+    const title = typeof rec.title === 'string' ? rec.title.replace(/[\r\n\t<>]/g, '').trim().slice(0, 140) : '';
+    const src = sanitizeRoomMediaUrl(typeof rec.src === 'string' ? rec.src.trim() : '', 600);
+    if (!id || !title || !src) continue;
+    const requestedByPeerId =
+      typeof rec.requestedByPeerId === 'string' ? rec.requestedByPeerId.trim().slice(0, 40) : 'peer';
+    const rawVotes = Array.isArray(rec.votes) ? rec.votes : [];
+    const voteSet = new Set<string>();
+    for (const v of rawVotes) {
+      if (typeof v === 'string' && v.trim()) {
+        voteSet.add(v.trim().slice(0, 40));
+        if (voteSet.size >= 8) break;
+      }
+    }
+    cleaned.push({
+      id,
+      trackId: typeof rec.trackId === 'string' ? rec.trackId.trim().slice(0, 80) : '',
+      title,
+      artist: typeof rec.artist === 'string' ? rec.artist.replace(/[\r\n\t<>]/g, '').trim().slice(0, 120) : '',
+      album: typeof rec.album === 'string' ? rec.album.replace(/[\r\n\t<>]/g, '').trim().slice(0, 120) : '',
+      cover: sanitizeRoomMediaUrl(typeof rec.cover === 'string' ? rec.cover.trim() : '', 400),
+      src,
+      lrc: sanitizeRoomMediaUrl(typeof rec.lrc === 'string' ? rec.lrc.trim() : '', 600),
+      songId: typeof rec.songId === 'string' ? rec.songId.trim().slice(0, 24) : '',
+      requestedByPeerId,
+      requestedByName: sanitizePeerName(rec.requestedByName, requestedByPeerId),
+      requestedAt: Number.isFinite(Number(rec.requestedAt)) ? Number(rec.requestedAt) : Date.now(),
+      votes: Array.from(voteSet),
+    });
+    if (cleaned.length >= COLISTEN_MAX_QUEUE) break;
+  }
+  return sortRoomQueue(cleaned);
+}
+
 function syncRoomMembers(
   room: CoListenRoomState,
   now: number,
-  peer?: { peerId: string; name?: unknown; device?: unknown; isHost?: boolean; forceWrite?: boolean }
+  peer?: {
+    peerId: string;
+    name?: unknown;
+    device?: unknown;
+    status?: unknown;
+    hasStatus?: boolean;
+    isHost?: boolean;
+    forceWrite?: boolean;
+  }
 ): { changed: boolean; memberList: CoListenMemberProfile[] } {
   const activeTimestamps: Record<string, number> = {};
   const existingProfiles = room.memberProfiles || {};
@@ -4065,11 +4195,13 @@ function syncRoomMembers(
     if (now - seenAt < 45_000) {
       activeTimestamps[id] = seenAt;
       const old = existingProfiles[id];
+      const oldStatus = sanitizePeerStatus(old?.status);
       nextProfiles[id] = {
         peerId: id,
         name: sanitizePeerName(old?.name, id),
         role: old?.role === 'host' ? 'host' : 'guest',
         device: sanitizePeerDevice(old?.device),
+        ...(oldStatus ? { status: oldStatus } : {}),
         joinedAt: typeof old?.joinedAt === 'number' && old.joinedAt > 0 ? old.joinedAt : seenAt,
         lastSeen: seenAt,
       };
@@ -4093,6 +4225,7 @@ function syncRoomMembers(
       const incomingDevice = typeof peer.device === 'string' ? peer.device.replace(/[\r\n\t<>]/g, '').trim().slice(0, 32) : '';
       const nextName = incomingName || prevProfile?.name || sanitizePeerName('', id);
       const nextDevice = incomingDevice || prevProfile?.device || 'Web';
+      const nextStatus = peer.hasStatus ? sanitizePeerStatus(peer.status) : prevProfile?.status || '';
       const joinedAt = prevProfile?.joinedAt || now;
       const shouldRefreshSeen = !isExisting || peer.forceWrite || now - prevSeen >= 15_000;
 
@@ -4101,6 +4234,7 @@ function syncRoomMembers(
         peer.forceWrite ||
         nextName !== prevProfile?.name ||
         nextDevice !== prevProfile?.device ||
+        nextStatus !== (prevProfile?.status || '') ||
         shouldRefreshSeen
       ) {
         changed = true;
@@ -4113,6 +4247,7 @@ function syncRoomMembers(
         name: nextName,
         role: id === hostId ? 'host' : 'guest',
         device: nextDevice,
+        ...(nextStatus ? { status: nextStatus } : {}),
         joinedAt,
         lastSeen: effectiveSeen,
       };
@@ -4164,6 +4299,8 @@ async function handleMusicRoomRoute(request: Request, env: Env, url: URL): Promi
       const now = Date.now();
       // Strictly read-only on GET/HEAD (never mutate KV or insert members from unauthenticated query params)
       const { memberList } = syncRoomMembers(room, now, undefined);
+      room.reactions = pruneRoomReactions(room.reactions, now);
+      room.queue = sanitizeRoomQueue(room.queue);
       return jsonResponse(
         {
           ok: true,
@@ -4199,14 +4336,9 @@ async function handleMusicRoomRoute(request: Request, env: Env, url: URL): Promi
     const peerId = (typeof body.peerId === 'string' ? body.peerId.trim() : '').slice(0, 40) || 'peer';
     const peerName = body.peerName;
     const peerDevice = body.peerDevice;
+    const hasPeerStatus = typeof body.peerStatus === 'string';
+    const peerStatus = body.peerStatus;
     const now = Date.now();
-
-    const sanitizeRoomMediaUrl = (raw: string, maxLen: number): string => {
-      const cleaned = toHttpsUrl(raw).slice(0, maxLen);
-      if (!cleaned) return '';
-      if (cleaned.startsWith('/') && !cleaned.startsWith('//')) return cleaned;
-      return isSafePublicHttpsUrl(cleaned) ? cleaned : '';
-    };
 
     const extractState = (src: Record<string, unknown>, prev?: CoListenRoomState): CoListenRoomState => {
       const str = (k: string, fb = '') => (typeof src[k] === 'string' ? (src[k] as string).trim() : fb);
@@ -4231,8 +4363,18 @@ async function handleMusicRoomRoute(request: Request, env: Env, url: URL): Promi
         hostPeerId: prev?.hostPeerId || peerId,
         members: { ...(prev?.members || {}) },
         memberProfiles: { ...(prev?.memberProfiles || {}) },
+        reactions: pruneRoomReactions(prev?.reactions, now),
+        queue: sanitizeRoomQueue(prev?.queue),
       };
-      syncRoomMembers(base, now, { peerId, name: peerName, device: peerDevice, isHost: !prev, forceWrite: true });
+      syncRoomMembers(base, now, {
+        peerId,
+        name: peerName,
+        device: peerDevice,
+        status: peerStatus,
+        hasStatus: hasPeerStatus,
+        isHost: !prev,
+        forceWrite: true,
+      });
       return base;
     };
 
@@ -4262,6 +4404,9 @@ async function handleMusicRoomRoute(request: Request, env: Env, url: URL): Promi
       return jsonResponse({ ok: false, error: '房间状态损坏，请重新创建房间' }, 500, 'no-store');
     }
 
+    existing.reactions = pruneRoomReactions(existing.reactions, now);
+    existing.queue = sanitizeRoomQueue(existing.queue);
+
     if (action === 'leave') {
       if (existing.members) delete existing.members[peerId];
       if (existing.memberProfiles) delete existing.memberProfiles[peerId];
@@ -4275,6 +4420,8 @@ async function handleMusicRoomRoute(request: Request, env: Env, url: URL): Promi
         peerId,
         name: peerName,
         device: peerDevice,
+        status: peerStatus,
+        hasStatus: hasPeerStatus,
         forceWrite: true,
       });
       await kv.put(`${COLISTEN_KEY_PREFIX}${code}`, JSON.stringify(existing), { expirationTtl: COLISTEN_ROOM_TTL_SEC });
@@ -4282,6 +4429,238 @@ async function handleMusicRoomRoute(request: Request, env: Env, url: URL): Promi
         {
           ok: true,
           persisted: true,
+          serverNow: now,
+          listenerCount: Math.max(1, memberList.length),
+          members: memberList,
+          room: existing,
+        },
+        200,
+        'no-store'
+      );
+    }
+
+    if (action === 'react') {
+      const emoji = typeof body.emoji === 'string' ? body.emoji.trim() : '';
+      if (!ALLOWED_ROOM_REACTIONS.has(emoji)) {
+        return jsonResponse({ ok: false, error: '不支持的表情符号' }, 400, 'no-store');
+      }
+      const lastByPeer = [...existing.reactions].reverse().find((r) => r.peerId === peerId);
+      if (lastByPeer && now - lastByPeer.at < 900) {
+        return jsonResponse({ ok: false, error: '互动太频繁，请稍候再试' }, 429, 'no-store');
+      }
+      const { memberList } = syncRoomMembers(existing, now, {
+        peerId,
+        name: peerName,
+        device: peerDevice,
+        status: peerStatus,
+        hasStatus: hasPeerStatus,
+      });
+      const senderName = existing.memberProfiles?.[peerId]?.name || sanitizePeerName(peerName, peerId);
+      const reaction: CoListenReaction = {
+        id: generateRoomItemId(`rx-${now}`),
+        peerId,
+        peerName: senderName,
+        emoji,
+        at: now,
+      };
+      existing.reactions = [...existing.reactions, reaction].slice(-COLISTEN_MAX_REACTIONS);
+      await kv.put(`${COLISTEN_KEY_PREFIX}${code}`, JSON.stringify(existing), { expirationTtl: COLISTEN_ROOM_TTL_SEC });
+      return jsonResponse(
+        {
+          ok: true,
+          persisted: true,
+          serverNow: now,
+          listenerCount: Math.max(1, memberList.length),
+          members: memberList,
+          reaction,
+          room: existing,
+        },
+        200,
+        'no-store'
+      );
+    }
+
+    if (action === 'queue-add') {
+      const trackObj =
+        body.track && typeof body.track === 'object' ? (body.track as Record<string, unknown>) : body;
+      const trackId = typeof trackObj.trackId === 'string' ? trackObj.trackId.trim().slice(0, 80) : '';
+      const title =
+        typeof trackObj.title === 'string' ? trackObj.title.replace(/[\r\n\t<>]/g, '').trim().slice(0, 140) : '';
+      const artist =
+        typeof trackObj.artist === 'string' ? trackObj.artist.replace(/[\r\n\t<>]/g, '').trim().slice(0, 120) : '';
+      const album =
+        typeof trackObj.album === 'string' ? trackObj.album.replace(/[\r\n\t<>]/g, '').trim().slice(0, 120) : '';
+      const cover = sanitizeRoomMediaUrl(typeof trackObj.cover === 'string' ? trackObj.cover.trim() : '', 400);
+      const src = sanitizeRoomMediaUrl(typeof trackObj.src === 'string' ? trackObj.src.trim() : '', 600);
+      const lrc = sanitizeRoomMediaUrl(typeof trackObj.lrc === 'string' ? trackObj.lrc.trim() : '', 600);
+      const songId = typeof trackObj.songId === 'string' ? trackObj.songId.trim().slice(0, 24) : '';
+      if (!title || !src) {
+        return jsonResponse({ ok: false, error: '无效的曲目信息' }, 400, 'no-store');
+      }
+
+      const { memberList } = syncRoomMembers(existing, now, {
+        peerId,
+        name: peerName,
+        device: peerDevice,
+        status: peerStatus,
+        hasStatus: hasPeerStatus,
+      });
+      const requesterName = existing.memberProfiles?.[peerId]?.name || sanitizePeerName(peerName, peerId);
+
+      const dup = existing.queue.find((q) => (trackId && q.trackId === trackId) || q.src === src);
+      let deduplicated = false;
+      let targetItem: CoListenQueueItem;
+      if (dup) {
+        deduplicated = true;
+        if (!dup.votes.includes(peerId) && dup.votes.length < 8) {
+          dup.votes.push(peerId);
+        }
+        targetItem = dup;
+      } else {
+        if (existing.queue.length >= COLISTEN_MAX_QUEUE) {
+          return jsonResponse({ ok: false, error: '点歌队列已满（最多 20 首）' }, 400, 'no-store');
+        }
+        const prevMaxRequestedAt = existing.queue.reduce((mx, q) => Math.max(mx, q.requestedAt), 0);
+        targetItem = {
+          id: generateRoomItemId('q'),
+          trackId,
+          title,
+          artist,
+          album,
+          cover,
+          src,
+          lrc,
+          songId,
+          requestedByPeerId: peerId,
+          requestedByName: requesterName,
+          requestedAt: Math.max(now, prevMaxRequestedAt + 1),
+          votes: [peerId],
+        };
+        existing.queue.push(targetItem);
+      }
+
+      existing.queue = sortRoomQueue(existing.queue);
+      await kv.put(`${COLISTEN_KEY_PREFIX}${code}`, JSON.stringify(existing), { expirationTtl: COLISTEN_ROOM_TTL_SEC });
+      return jsonResponse(
+        {
+          ok: true,
+          persisted: true,
+          deduplicated,
+          item: targetItem,
+          serverNow: now,
+          listenerCount: Math.max(1, memberList.length),
+          members: memberList,
+          room: existing,
+        },
+        200,
+        'no-store'
+      );
+    }
+
+    if (action === 'queue-vote') {
+      const queueId = typeof body.queueId === 'string' ? body.queueId.trim().slice(0, 40) : '';
+      const item = existing.queue.find((q) => q.id === queueId);
+      if (!item) {
+        return jsonResponse({ ok: false, error: '队列中未找到该曲目' }, 404, 'no-store');
+      }
+      const idx = item.votes.indexOf(peerId);
+      if (idx >= 0) {
+        item.votes.splice(idx, 1);
+      } else if (item.votes.length < 8) {
+        item.votes.push(peerId);
+      }
+      existing.queue = sortRoomQueue(existing.queue);
+      const { memberList } = syncRoomMembers(existing, now, {
+        peerId,
+        name: peerName,
+        device: peerDevice,
+      });
+      await kv.put(`${COLISTEN_KEY_PREFIX}${code}`, JSON.stringify(existing), { expirationTtl: COLISTEN_ROOM_TTL_SEC });
+      return jsonResponse(
+        {
+          ok: true,
+          persisted: true,
+          serverNow: now,
+          listenerCount: Math.max(1, memberList.length),
+          members: memberList,
+          room: existing,
+        },
+        200,
+        'no-store'
+      );
+    }
+
+    if (action === 'queue-remove') {
+      const queueId = typeof body.queueId === 'string' ? body.queueId.trim().slice(0, 40) : '';
+      const { memberList } = syncRoomMembers(existing, now, {
+        peerId,
+        name: peerName,
+        device: peerDevice,
+      });
+      const idx = existing.queue.findIndex((q) => q.id === queueId);
+      if (idx < 0) {
+        return jsonResponse({ ok: false, error: '队列中未找到该曲目' }, 404, 'no-store');
+      }
+      const target = existing.queue[idx];
+      const isHost = existing.hostPeerId === peerId;
+      if (!isHost && target.requestedByPeerId !== peerId) {
+        return jsonResponse({ ok: false, error: '仅房主或点歌人可移除该曲目' }, 403, 'no-store');
+      }
+      existing.queue.splice(idx, 1);
+      await kv.put(`${COLISTEN_KEY_PREFIX}${code}`, JSON.stringify(existing), { expirationTtl: COLISTEN_ROOM_TTL_SEC });
+      return jsonResponse(
+        {
+          ok: true,
+          persisted: true,
+          serverNow: now,
+          listenerCount: Math.max(1, memberList.length),
+          members: memberList,
+          room: existing,
+        },
+        200,
+        'no-store'
+      );
+    }
+
+    if (action === 'queue-play' || action === 'queue-pop') {
+      const { memberList } = syncRoomMembers(existing, now, {
+        peerId,
+        name: peerName,
+        device: peerDevice,
+      });
+      const isHost = existing.hostPeerId === peerId || memberList.length <= 1;
+      if (!isHost) {
+        return jsonResponse({ ok: false, error: '仅房主可切换播放点歌队列' }, 403, 'no-store');
+      }
+      const queueId = typeof body.queueId === 'string' ? body.queueId.trim().slice(0, 40) : '';
+      const idx =
+        action === 'queue-play' && queueId
+          ? existing.queue.findIndex((q) => q.id === queueId)
+          : existing.queue.length > 0
+            ? 0
+            : -1;
+      if (idx < 0) {
+        return jsonResponse({ ok: false, error: '点歌队列为空' }, 404, 'no-store');
+      }
+      const [picked] = existing.queue.splice(idx, 1);
+      existing.trackId = picked.trackId;
+      existing.trackTitle = picked.title;
+      existing.trackArtist = picked.artist;
+      existing.trackCover = picked.cover;
+      existing.trackSrc = picked.src;
+      existing.trackLrc = picked.lrc;
+      existing.trackSongId = picked.songId;
+      existing.isPlaying = true;
+      existing.positionSec = 0;
+      existing.updatedAt = now;
+      existing.updatedBy = peerId;
+      existing.seq = (existing.seq || 0) + 1;
+      await kv.put(`${COLISTEN_KEY_PREFIX}${code}`, JSON.stringify(existing), { expirationTtl: COLISTEN_ROOM_TTL_SEC });
+      return jsonResponse(
+        {
+          ok: true,
+          persisted: true,
+          playedItem: picked,
           serverNow: now,
           listenerCount: Math.max(1, memberList.length),
           members: memberList,

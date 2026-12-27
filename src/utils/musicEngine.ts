@@ -48,14 +48,42 @@ export interface MusicUserPrefs {
   activePlaylistId: string;
 }
 
+export const ALLOWED_ROOM_REACTIONS = ['🎵', '❤️', '✨', '🔥', '🌙'] as const;
+export type RoomReactionEmoji = (typeof ALLOWED_ROOM_REACTIONS)[number];
+
 export interface CoListenMember {
   peerId: string;
   name: string;
   role: 'host' | 'guest';
   device: string;
+  status?: string;
   joinedAt: number;
   lastSeen: number;
   isSelf?: boolean;
+}
+
+export interface CoListenReaction {
+  id: string;
+  peerId: string;
+  peerName: string;
+  emoji: string;
+  at: number;
+}
+
+export interface CoListenQueueItem {
+  id: string;
+  trackId: string;
+  title: string;
+  artist: string;
+  album: string;
+  cover: string;
+  src: string;
+  lrc: string;
+  songId: string;
+  requestedByPeerId: string;
+  requestedByName: string;
+  requestedAt: number;
+  votes: string[];
 }
 
 export interface CoListenState {
@@ -64,7 +92,12 @@ export interface CoListenState {
   transport: 'cloud' | 'local';
   listenerCount: number;
   members: CoListenMember[];
+  selfPeerId: string;
   selfName: string;
+  selfStatus: string;
+  isSelfHost: boolean;
+  reactions: CoListenReaction[];
+  queue: CoListenQueueItem[];
   lastSyncedAt: number;
   statusMessage: string;
 }
@@ -104,6 +137,7 @@ const PLAYLIST_CACHE_KEY = 'sonetto_music_pl_cache_v1';
 const LOCAL_ROOM_STORAGE_PREFIX = 'sonetto_local_room_v1:';
 const PEER_ID_KEY = 'sonetto_music_peer_id_v1';
 const PEER_NICK_KEY = 'sonetto_music_nickname_v1';
+const PEER_STATUS_KEY = 'sonetto_music_status_v1';
 
 async function fetchWithTimeout(
   input: RequestInfo | URL,
@@ -153,6 +187,20 @@ function loadSavedNickname(peerId: string): string {
     if (saved) return saved;
   } catch {}
   return getDefaultNickname(peerId);
+}
+
+function sanitizeRoomStatus(raw: unknown): string {
+  return typeof raw === 'string'
+    ? raw.replace(/[\r\n\t<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 24)
+    : '';
+}
+
+function loadSavedStatus(): string {
+  try {
+    return sanitizeRoomStatus(localStorage.getItem(PEER_STATUS_KEY) || '');
+  } catch {
+    return '';
+  }
 }
 
 function toHttps(url?: string): string {
@@ -244,13 +292,19 @@ export class SonettoMusicEngine {
   private peerId = getOrCreatePeerId();
   private peerDevice = detectDeviceLabel();
   private peerName = loadSavedNickname(this.peerId);
+  private peerStatus = loadSavedStatus();
   private room: CoListenState = {
     active: false,
     code: '',
     transport: 'cloud',
     listenerCount: 1,
     members: [],
+    selfPeerId: this.peerId,
     selfName: this.peerName,
+    selfStatus: this.peerStatus,
+    isSelfHost: false,
+    reactions: [],
+    queue: [],
     lastSyncedAt: 0,
     statusMessage: '',
   };
@@ -260,6 +314,9 @@ export class SonettoMusicEngine {
   private applyingRemoteRoom = false;
   private knownMemberNames = new Map<string, string>();
   private localRoomMembers = new Map<string, CoListenMember>();
+  private seenReactionIds = new Set<string>();
+  private recentReactionLog: Array<{ peerId: string; at: number }> = [];
+  private lastSelfReactionMs = 0;
 
   private prefs: MusicUserPrefs = {
     playbackMode: 'repeat',
@@ -509,7 +566,12 @@ export class SonettoMusicEngine {
       palette: this.palette,
       prefs: { ...this.prefs },
       isFullscreenOpen: this.isFullscreenOpen,
-      room: { ...this.room, members: this.room.members.map((m) => ({ ...m })) },
+      room: {
+        ...this.room,
+        members: this.room.members.map((m) => ({ ...m })),
+        reactions: this.room.reactions.map((r) => ({ ...r })),
+        queue: this.room.queue.map((q) => ({ ...q, votes: [...q.votes] })),
+      },
     };
   }
 
@@ -697,6 +759,8 @@ export class SonettoMusicEngine {
         this.audio.currentTime = 0;
         this.smoothTime = 0;
         void this.playCurrentTrack(true);
+      } else if (this.room.active && this.room.queue.length > 0 && this.room.isSelfHost) {
+        void this.playFromRoomQueue();
       } else {
         this.selectTrack(this.getNextIndex(1), true);
       }
@@ -1237,7 +1301,7 @@ export class SonettoMusicEngine {
     return (this.currentIdx + step + this.tracks.length) % this.tracks.length;
   }
 
-  async playCurrentTrack(skipFade = false): Promise<void> {
+  async playCurrentTrack(skipFade = false, suppressRoomBroadcast = false): Promise<void> {
     this.cancelFade();
     if (!this.hasLoadedRemotePlaylist && this.cfg.mode === 'meting') {
       await this.ensurePlaylistLoaded();
@@ -1281,7 +1345,7 @@ export class SonettoMusicEngine {
       this.syncMediaSessionPlaybackState();
       this.syncMediaPosition();
       this.emit();
-      this.broadcastRoomStateIfActive();
+      if (!suppressRoomBroadcast) this.broadcastRoomStateIfActive();
     } catch {
       this.handleTrackError();
     }
@@ -1336,7 +1400,7 @@ export class SonettoMusicEngine {
     this.selectTrack(this.getNextIndex(1), true);
   }
 
-  selectTrack(idx: number, autoPlay = true): void {
+  selectTrack(idx: number, autoPlay = true, suppressRoomBroadcast = false): void {
     if (this.tracks.length === 0) return;
     this.flushListeningTick();
     this.currentIdx = ((idx % this.tracks.length) + this.tracks.length) % this.tracks.length;
@@ -1350,10 +1414,10 @@ export class SonettoMusicEngine {
     }
     this.emit();
     if (autoPlay) {
-      void this.playCurrentTrack(document.hidden);
+      void this.playCurrentTrack(document.hidden, suppressRoomBroadcast);
     } else {
       if (t) void this.loadLyricsForTrack(t);
-      this.broadcastRoomStateIfActive();
+      if (!suppressRoomBroadcast) this.broadcastRoomStateIfActive();
     }
   }
 
@@ -1529,6 +1593,7 @@ export class SonettoMusicEngine {
       name: this.peerName,
       role,
       device: this.peerDevice,
+      status: this.peerStatus || undefined,
       joinedAt,
       lastSeen: now,
       isSelf: true,
@@ -1544,19 +1609,121 @@ export class SonettoMusicEngine {
     }
     const list: CoListenMember[] = arr
       .filter((it) => it && typeof it === 'object' && typeof it.peerId === 'string')
-      .map((it) => ({
-        peerId: String(it.peerId),
-        name: String(it.name || getDefaultNickname(String(it.peerId))).slice(0, 24),
-        role: (it.role === 'host' ? 'host' : 'guest') as 'host' | 'guest',
-        device: String(it.device || 'Web').slice(0, 32),
-        joinedAt: Number(it.joinedAt) || Date.now(),
-        lastSeen: Number(it.lastSeen) || Date.now(),
-        isSelf: String(it.peerId) === this.peerId,
-      }));
+      .map((it) => {
+        const status = sanitizeRoomStatus(it.status);
+        return {
+          peerId: String(it.peerId),
+          name: String(it.name || getDefaultNickname(String(it.peerId))).slice(0, 24),
+          role: (it.role === 'host' ? 'host' : 'guest') as 'host' | 'guest',
+          device: String(it.device || 'Web').slice(0, 32),
+          ...(status ? { status } : {}),
+          joinedAt: Number(it.joinedAt) || Date.now(),
+          lastSeen: Number(it.lastSeen) || Date.now(),
+          isSelf: String(it.peerId) === this.peerId,
+        };
+      });
     return list.sort((a, b) => {
       if (a.role !== b.role) return a.role === 'host' ? -1 : 1;
       return a.joinedAt - b.joinedAt;
     });
+  }
+
+  private normalizeReactions(raw: unknown): CoListenReaction[] {
+    if (!Array.isArray(raw)) return [];
+    const now = Date.now();
+    const allowed = new Set<string>(ALLOWED_ROOM_REACTIONS);
+    const out: CoListenReaction[] = [];
+    for (const item of raw) {
+      if (!item || typeof item !== 'object') continue;
+      const rec = item as Record<string, unknown>;
+      const id = typeof rec.id === 'string' ? rec.id.trim().slice(0, 48) : '';
+      const peerId = typeof rec.peerId === 'string' ? rec.peerId.trim().slice(0, 40) : '';
+      const emoji = typeof rec.emoji === 'string' ? rec.emoji.trim() : '';
+      const at = Number(rec.at) || now;
+      if (!id || !peerId || !allowed.has(emoji)) continue;
+      if (now - at > 26_000) continue;
+      out.push({
+        id,
+        peerId,
+        peerName: String(rec.peerName || getDefaultNickname(peerId)).slice(0, 24),
+        emoji,
+        at,
+      });
+    }
+    return out.slice(-16);
+  }
+
+  private ingestIncomingReactions(raw: unknown, suppressEvents = false): void {
+    const normalized = this.normalizeReactions(raw);
+    this.room.reactions = normalized;
+    const now = Date.now();
+
+    for (const r of normalized) {
+      if (this.seenReactionIds.has(r.id)) continue;
+      this.seenReactionIds.add(r.id);
+      if (this.seenReactionIds.size > 80) {
+        const first = this.seenReactionIds.values().next().value;
+        if (first) this.seenReactionIds.delete(first);
+      }
+      if (!suppressEvents) {
+        this.recentReactionLog.push({ peerId: r.peerId, at: now });
+        this.recentReactionLog = this.recentReactionLog.filter((entry) => now - entry.at <= 5_000);
+        const distinctPeers = new Set(this.recentReactionLog.map((entry) => entry.peerId)).size;
+        window.dispatchEvent(
+          new CustomEvent('lumina:room-reaction', {
+            detail: { reaction: r, resonance: distinctPeers >= 2 },
+          })
+        );
+      }
+    }
+  }
+
+  private sortQueueItems(items: CoListenQueueItem[]): CoListenQueueItem[] {
+    return items.sort((a, b) => {
+      if (b.votes.length !== a.votes.length) return b.votes.length - a.votes.length;
+      return a.requestedAt - b.requestedAt;
+    });
+  }
+
+  private normalizeQueue(raw: unknown): CoListenQueueItem[] {
+    if (!Array.isArray(raw)) return [];
+    const out: CoListenQueueItem[] = [];
+    for (const item of raw) {
+      if (!item || typeof item !== 'object') continue;
+      const rec = item as Record<string, unknown>;
+      const id = typeof rec.id === 'string' ? rec.id.trim().slice(0, 40) : '';
+      const title = typeof rec.title === 'string' ? rec.title.trim().slice(0, 140) : '';
+      const src = toHttps(typeof rec.src === 'string' ? rec.src.trim() : '');
+      if (!id || !title || !src) continue;
+      const requestedByPeerId =
+        typeof rec.requestedByPeerId === 'string' ? rec.requestedByPeerId.trim().slice(0, 40) : 'peer';
+      const voteSet = new Set<string>();
+      if (Array.isArray(rec.votes)) {
+        for (const v of rec.votes) {
+          if (typeof v === 'string' && v.trim()) {
+            voteSet.add(v.trim().slice(0, 40));
+            if (voteSet.size >= 8) break;
+          }
+        }
+      }
+      out.push({
+        id,
+        trackId: typeof rec.trackId === 'string' ? rec.trackId.trim().slice(0, 80) : '',
+        title,
+        artist: typeof rec.artist === 'string' ? rec.artist.trim().slice(0, 120) : '',
+        album: typeof rec.album === 'string' ? rec.album.trim().slice(0, 120) : '',
+        cover: toHttps(typeof rec.cover === 'string' ? rec.cover.trim() : ''),
+        src,
+        lrc: toHttps(typeof rec.lrc === 'string' ? rec.lrc.trim() : ''),
+        songId: typeof rec.songId === 'string' ? rec.songId.trim().slice(0, 24) : '',
+        requestedByPeerId,
+        requestedByName: String(rec.requestedByName || getDefaultNickname(requestedByPeerId)).slice(0, 24),
+        requestedAt: Number.isFinite(Number(rec.requestedAt)) ? Number(rec.requestedAt) : Date.now(),
+        votes: Array.from(voteSet),
+      });
+      if (out.length >= 20) break;
+    }
+    return this.sortQueueItems(out);
   }
 
   private updateRoomMembers(nextList: CoListenMember[], notifyDiff = true): void {
@@ -1579,6 +1746,8 @@ export class SonettoMusicEngine {
     }
     this.room.members = nextList;
     this.room.listenerCount = Math.max(1, nextList.length);
+    const selfMember = nextList.find((m) => m.peerId === this.peerId);
+    this.room.isSelfHost = selfMember ? selfMember.role === 'host' : nextList.length <= 1;
   }
 
   setRoomNickname(rawName: string): void {
@@ -1607,6 +1776,7 @@ export class SonettoMusicEngine {
             peerId: this.peerId,
             peerName: this.peerName,
             peerDevice: this.peerDevice,
+            peerStatus: this.peerStatus,
           }),
         })
           .then((r) => (r.ok ? r.json() : null))
@@ -1630,6 +1800,392 @@ export class SonettoMusicEngine {
     this.emit();
   }
 
+  setRoomStatus(rawStatus: string): void {
+    const next = sanitizeRoomStatus(rawStatus);
+    this.peerStatus = next;
+    this.room.selfStatus = next;
+    try {
+      if (next) localStorage.setItem(PEER_STATUS_KEY, next);
+      else localStorage.removeItem(PEER_STATUS_KEY);
+    } catch {}
+
+    if (this.room.active) {
+      const existing = this.room.members.find((m) => m.peerId === this.peerId);
+      if (existing) {
+        existing.status = next || undefined;
+      }
+      if (this.room.transport === 'cloud' && this.room.code) {
+        void fetch('/api/music/room', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'rename',
+            code: this.room.code,
+            peerId: this.peerId,
+            peerName: this.peerName,
+            peerDevice: this.peerDevice,
+            peerStatus: this.peerStatus,
+          }),
+        })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((data: any) => {
+            if (data?.members) {
+              this.updateRoomMembers(this.normalizeMembersList(data.members), false);
+              this.emit();
+            }
+          })
+          .catch(() => {});
+      } else if (this.room.transport === 'local') {
+        const selfLocal = this.localRoomMembers.get(this.peerId);
+        if (selfLocal) {
+          selfLocal.status = next || undefined;
+          selfLocal.lastSeen = Date.now();
+        }
+        this.syncLocalRoomMembersFromMap(false);
+        this.publishLocalRoomState('rename');
+      }
+    }
+    this.emit();
+  }
+
+  async sendRoomReaction(emoji: string): Promise<boolean> {
+    if (!this.room.active || !this.room.code) return false;
+    if (!(ALLOWED_ROOM_REACTIONS as readonly string[]).includes(emoji)) return false;
+    const now = Date.now();
+    if (now - this.lastSelfReactionMs < 1_050) return false;
+    this.lastSelfReactionMs = now;
+
+    if (this.room.transport === 'cloud') {
+      try {
+        const res = await fetchWithTimeout(
+          '/api/music/room',
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              action: 'react',
+              code: this.room.code,
+              peerId: this.peerId,
+              peerName: this.peerName,
+              peerDevice: this.peerDevice,
+              peerStatus: this.peerStatus,
+              emoji,
+            }),
+          },
+          4500
+        );
+        if (!res.ok) return false;
+        const data = (await res.json()) as {
+          ok?: boolean;
+          members?: CoListenMember[];
+          room?: { reactions?: CoListenReaction[]; memberProfiles?: Record<string, any> };
+        };
+        if (!data.ok || !data.room) return false;
+        const nextMembers = this.normalizeMembersList(data.members || data.room.memberProfiles);
+        if (nextMembers.length > 0) this.updateRoomMembers(nextMembers, false);
+        this.ingestIncomingReactions(data.room.reactions, false);
+        this.emit();
+        return true;
+      } catch {
+        return false;
+      }
+    }
+
+    const reaction: CoListenReaction = {
+      id: `rx-${now}-${Math.random().toString(36).slice(2, 7)}`,
+      peerId: this.peerId,
+      peerName: this.peerName,
+      emoji,
+      at: now,
+    };
+    const nextReactions = [...this.room.reactions, reaction].slice(-16);
+    this.ingestIncomingReactions(nextReactions, false);
+    this.publishLocalRoomState('react');
+    this.emit();
+    return true;
+  }
+
+  async addTrackToRoomQueue(trackOrIdx: number | MusicTrack): Promise<boolean> {
+    if (!this.room.active || !this.room.code) {
+      this.showToast('请先创建或加入一起听房间');
+      return false;
+    }
+    const track = typeof trackOrIdx === 'number' ? this.tracks[trackOrIdx] : trackOrIdx;
+    if (!track || !track.src) {
+      this.showToast('当前曲目暂不可点歌');
+      return false;
+    }
+
+    if (this.room.transport === 'cloud') {
+      try {
+        const res = await fetchWithTimeout(
+          '/api/music/room',
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              action: 'queue-add',
+              code: this.room.code,
+              peerId: this.peerId,
+              peerName: this.peerName,
+              peerDevice: this.peerDevice,
+              peerStatus: this.peerStatus,
+              track: {
+                trackId: track.id,
+                title: track.title,
+                artist: track.artist,
+                album: track.album,
+                cover: track.cover,
+                src: track.src,
+                lrc: track.lrc,
+                songId: track.songId || '',
+              },
+            }),
+          },
+          5000
+        );
+        const data = (await res.json().catch(() => null)) as {
+          ok?: boolean;
+          error?: string;
+          deduplicated?: boolean;
+          members?: CoListenMember[];
+          room?: { queue?: CoListenQueueItem[]; memberProfiles?: Record<string, any> };
+        } | null;
+        if (!res.ok || !data?.ok || !data.room) {
+          this.showToast(data?.error || '点歌失败，请稍后再试');
+          return false;
+        }
+        const nextMembers = this.normalizeMembersList(data.members || data.room.memberProfiles);
+        if (nextMembers.length > 0) this.updateRoomMembers(nextMembers, false);
+        this.room.queue = this.normalizeQueue(data.room.queue);
+        this.showToast(data.deduplicated ? `「${track.title}」已在队列，已顶歌` : `已点歌：${track.title}`);
+        this.emit();
+        return true;
+      } catch {
+        this.showToast('点歌网络请求失败');
+        return false;
+      }
+    }
+
+    const dup = this.room.queue.find((q) => (track.id && q.trackId === track.id) || q.src === track.src);
+    if (dup) {
+      if (!dup.votes.includes(this.peerId) && dup.votes.length < 8) {
+        dup.votes.push(this.peerId);
+      }
+      this.room.queue = this.sortQueueItems([...this.room.queue]);
+      this.publishLocalRoomState('queue-sync');
+      this.showToast(`「${track.title}」已在队列，已顶歌`);
+      this.emit();
+      return true;
+    }
+    if (this.room.queue.length >= 20) {
+      this.showToast('点歌队列已满（最多 20 首）');
+      return false;
+    }
+    const prevMaxRequestedAt = this.room.queue.reduce((mx, q) => Math.max(mx, q.requestedAt), 0);
+    const item: CoListenQueueItem = {
+      id: `q-${Math.random().toString(36).slice(2, 10)}`,
+      trackId: track.id,
+      title: track.title,
+      artist: track.artist || '',
+      album: track.album || '',
+      cover: track.cover || '',
+      src: track.src,
+      lrc: track.lrc || '',
+      songId: track.songId || '',
+      requestedByPeerId: this.peerId,
+      requestedByName: this.peerName,
+      requestedAt: Math.max(Date.now(), prevMaxRequestedAt + 1),
+      votes: [this.peerId],
+    };
+    this.room.queue = this.sortQueueItems([...this.room.queue, item]);
+    this.publishLocalRoomState('queue-sync');
+    this.showToast(`已点歌：${track.title}`);
+    this.emit();
+    return true;
+  }
+
+  async toggleRoomQueueVote(queueId: string): Promise<boolean> {
+    if (!this.room.active || !this.room.code || !queueId) return false;
+    if (this.room.transport === 'cloud') {
+      try {
+        const res = await fetchWithTimeout(
+          '/api/music/room',
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              action: 'queue-vote',
+              code: this.room.code,
+              peerId: this.peerId,
+              peerName: this.peerName,
+              peerDevice: this.peerDevice,
+              queueId,
+            }),
+          },
+          4500
+        );
+        const data = (await res.json().catch(() => null)) as {
+          ok?: boolean;
+          room?: { queue?: CoListenQueueItem[] };
+        } | null;
+        if (!res.ok || !data?.ok || !data.room) return false;
+        this.room.queue = this.normalizeQueue(data.room.queue);
+        this.emit();
+        return true;
+      } catch {
+        return false;
+      }
+    }
+
+    const next = this.room.queue.map((q) => {
+      if (q.id !== queueId) return q;
+      const votes = [...q.votes];
+      const idx = votes.indexOf(this.peerId);
+      if (idx >= 0) votes.splice(idx, 1);
+      else if (votes.length < 8) votes.push(this.peerId);
+      return { ...q, votes };
+    });
+    this.room.queue = this.sortQueueItems(next);
+    this.publishLocalRoomState('queue-sync');
+    this.emit();
+    return true;
+  }
+
+  async removeFromRoomQueue(queueId: string): Promise<boolean> {
+    if (!this.room.active || !this.room.code || !queueId) return false;
+    if (this.room.transport === 'cloud') {
+      try {
+        const res = await fetchWithTimeout(
+          '/api/music/room',
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              action: 'queue-remove',
+              code: this.room.code,
+              peerId: this.peerId,
+              peerName: this.peerName,
+              peerDevice: this.peerDevice,
+              queueId,
+            }),
+          },
+          4500
+        );
+        const data = (await res.json().catch(() => null)) as {
+          ok?: boolean;
+          error?: string;
+          room?: { queue?: CoListenQueueItem[] };
+        } | null;
+        if (!res.ok || !data?.ok || !data.room) {
+          this.showToast(data?.error || '无法移除该点歌');
+          return false;
+        }
+        this.room.queue = this.normalizeQueue(data.room.queue);
+        this.showToast('已移出点歌队列');
+        this.emit();
+        return true;
+      } catch {
+        return false;
+      }
+    }
+
+    const target = this.room.queue.find((q) => q.id === queueId);
+    if (!target) return false;
+    if (!this.room.isSelfHost && target.requestedByPeerId !== this.peerId) {
+      this.showToast('仅房主或点歌人可移除该曲目');
+      return false;
+    }
+    this.room.queue = this.room.queue.filter((q) => q.id !== queueId);
+    this.publishLocalRoomState('queue-sync');
+    this.showToast('已移出点歌队列');
+    this.emit();
+    return true;
+  }
+
+  private playQueueItemLocally(item: CoListenQueueItem, suppressBroadcast: boolean): void {
+    let targetIdx = this.tracks.findIndex(
+      (t) => (item.trackId && t.id === item.trackId) || (item.src && t.src === item.src)
+    );
+    if (targetIdx === -1) {
+      const injected: MusicTrack = {
+        id: item.trackId || `room-q-${Date.now()}`,
+        songId: item.songId || '',
+        title: item.title,
+        artist: item.artist || '点歌队列',
+        album: item.album || `房间 ${this.room.code}`,
+        duration: 0,
+        cover: toHttps(item.cover) || '/images/cover-m3.jpg',
+        src: toHttps(item.src),
+        lrc: toHttps(item.lrc),
+      };
+      this.tracks.unshift(injected);
+      this.tracksVersion += 1;
+      targetIdx = 0;
+    }
+    this.selectTrack(targetIdx, true, suppressBroadcast);
+  }
+
+  async playFromRoomQueue(queueId?: string): Promise<boolean> {
+    if (!this.room.active || !this.room.code) return false;
+    if (!this.room.isSelfHost) {
+      this.showToast('仅房主可切换播放点歌队列');
+      return false;
+    }
+    if (this.room.queue.length === 0) return false;
+
+    if (this.room.transport === 'cloud') {
+      try {
+        const res = await fetchWithTimeout(
+          '/api/music/room',
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              action: queueId ? 'queue-play' : 'queue-pop',
+              code: this.room.code,
+              peerId: this.peerId,
+              peerName: this.peerName,
+              peerDevice: this.peerDevice,
+              ...(queueId ? { queueId } : {}),
+            }),
+          },
+          5000
+        );
+        const data = (await res.json().catch(() => null)) as {
+          ok?: boolean;
+          error?: string;
+          playedItem?: CoListenQueueItem;
+          room?: { seq?: number; queue?: CoListenQueueItem[] };
+        } | null;
+        if (!res.ok || !data?.ok || !data.room || !data.playedItem) {
+          this.showToast(data?.error || '播放点歌失败');
+          return false;
+        }
+        if (typeof data.room.seq === 'number') this.roomSeq = data.room.seq;
+        this.room.queue = this.normalizeQueue(data.room.queue);
+        this.playQueueItemLocally(data.playedItem, true);
+        this.showToast(`正在播放点歌：${data.playedItem.title}`);
+        this.emit();
+        return true;
+      } catch {
+        this.showToast('切换点歌失败');
+        return false;
+      }
+    }
+
+    const idx = queueId ? this.room.queue.findIndex((q) => q.id === queueId) : 0;
+    if (idx < 0) return false;
+    const nextQueue = [...this.room.queue];
+    const [picked] = nextQueue.splice(idx, 1);
+    this.room.queue = nextQueue;
+    this.playQueueItemLocally(picked, true);
+    this.publishLocalRoomState('sync');
+    this.showToast(`正在播放点歌：${picked.title}`);
+    this.emit();
+    return true;
+  }
+
   private buildRoomPayload(action: string, code?: string) {
     const t = this.getCurrentTrack();
     const pl = this.getAllPlaylists().find((p) => p.id === this.prefs.activePlaylistId);
@@ -1639,6 +2195,7 @@ export class SonettoMusicEngine {
       peerId: this.peerId,
       peerName: this.peerName,
       peerDevice: this.peerDevice,
+      peerStatus: this.peerStatus,
       playlistId: pl?.id || this.prefs.activePlaylistId,
       server: pl?.server || 'netease',
       metingId: pl?.metingId || this.cfg.meting.id,
@@ -1675,7 +2232,13 @@ export class SonettoMusicEngine {
       if (res.ok && (res.headers.get('content-type') || '').includes('application/json')) {
         const data = (await res.json()) as {
           ok?: boolean;
-          room?: { code: string; seq: number; memberProfiles?: Record<string, any> };
+          room?: {
+            code: string;
+            seq: number;
+            memberProfiles?: Record<string, any>;
+            reactions?: CoListenReaction[];
+            queue?: CoListenQueueItem[];
+          };
           members?: CoListenMember[];
           listenerCount?: number;
         };
@@ -1687,11 +2250,17 @@ export class SonettoMusicEngine {
             transport: 'cloud',
             listenerCount: Math.max(1, members.length || data.listenerCount || 1),
             members: members.length > 0 ? members : [this.buildSelfMember('host')],
+            selfPeerId: this.peerId,
             selfName: this.peerName,
+            selfStatus: this.peerStatus,
+            isSelfHost: true,
+            reactions: [],
+            queue: this.normalizeQueue(data.room.queue),
             lastSyncedAt: Date.now(),
             statusMessage: '',
           };
           this.updateRoomMembers(this.room.members, false);
+          this.ingestIncomingReactions(data.room.reactions, true);
           this.roomSeq = data.room.seq || 1;
           this.startCloudRoomPolling();
           this.showToast(`已创建房间：${data.room.code}`);
@@ -1715,7 +2284,12 @@ export class SonettoMusicEngine {
       transport: 'local',
       listenerCount: 1,
       members: [hostSelf],
+      selfPeerId: this.peerId,
       selfName: this.peerName,
+      selfStatus: this.peerStatus,
+      isSelfHost: true,
+      reactions: [],
+      queue: [],
       lastSyncedAt: Date.now(),
       statusMessage: '',
     };
@@ -1742,7 +2316,7 @@ export class SonettoMusicEngine {
 
     this.leaveRoom(true);
 
-    // 1. Try cloud KV room via POST action='join' (registers joiner name & device immediately)
+    // 1. Try cloud KV room via POST action='join' (registers joiner name, device & status immediately)
     try {
       const res = await fetchWithTimeout(
         '/api/music/room',
@@ -1755,6 +2329,7 @@ export class SonettoMusicEngine {
             peerId: this.peerId,
             peerName: this.peerName,
             peerDevice: this.peerDevice,
+            peerStatus: this.peerStatus,
           }),
         },
         5000
@@ -1775,11 +2350,17 @@ export class SonettoMusicEngine {
             transport: 'cloud',
             listenerCount: Math.max(1, members.length || data.listenerCount || 2),
             members: members.length > 0 ? members : [this.buildSelfMember('guest')],
+            selfPeerId: this.peerId,
             selfName: this.peerName,
+            selfStatus: this.peerStatus,
+            isSelfHost: false,
+            reactions: [],
+            queue: this.normalizeQueue(data.room.queue),
             lastSyncedAt: Date.now(),
             statusMessage: '',
           };
           this.updateRoomMembers(this.room.members, false);
+          this.ingestIncomingReactions(data.room.reactions, true);
           this.roomSeq = 0;
           await this.applyIncomingRoomState(data.room, data.serverNow || Date.now(), true);
           this.startCloudRoomPolling();
@@ -1816,11 +2397,17 @@ export class SonettoMusicEngine {
       transport: 'local',
       listenerCount: this.localRoomMembers.size,
       members: [],
+      selfPeerId: this.peerId,
       selfName: this.peerName,
+      selfStatus: this.peerStatus,
+      isSelfHost: !hasHost,
+      reactions: [],
+      queue: this.normalizeQueue(localParsed?.queue),
       lastSyncedAt: Date.now(),
       statusMessage: '',
     };
     this.syncLocalRoomMembersFromMap(false);
+    this.ingestIncomingReactions(localParsed?.reactions, true);
     this.roomSeq = 0;
     this.setupLocalRoomChannel(code);
     if (localParsed) {
@@ -1858,13 +2445,20 @@ export class SonettoMusicEngine {
     }
     this.knownMemberNames.clear();
     this.localRoomMembers.clear();
+    this.seenReactionIds.clear();
+    this.recentReactionLog = [];
     this.room = {
       active: false,
       code: '',
       transport: 'cloud',
       listenerCount: 1,
       members: [],
+      selfPeerId: this.peerId,
       selfName: this.peerName,
+      selfStatus: this.peerStatus,
+      isSelfHost: false,
+      reactions: [],
+      queue: [],
       lastSyncedAt: 0,
       statusMessage: '',
     };
@@ -1893,6 +2487,9 @@ export class SonettoMusicEngine {
           const parsed = JSON.parse(raw);
           if (parsed?.membersList) {
             this.mergeLocalMembers(parsed.membersList, false);
+          }
+          if (parsed?.queue) {
+            this.room.queue = this.normalizeQueue(parsed.queue);
           }
           await this.applyIncomingRoomState(parsed, Date.now(), true);
         }
@@ -1927,6 +2524,7 @@ export class SonettoMusicEngine {
             peerId: this.peerId,
             peerName: this.peerName,
             peerDevice: this.peerDevice,
+            peerStatus: this.peerStatus,
           }),
         }).catch(() => {});
       }
@@ -1952,6 +2550,8 @@ export class SonettoMusicEngine {
       } else {
         this.room.listenerCount = data.listenerCount || 1;
       }
+      this.room.queue = this.normalizeQueue(data.room.queue);
+      this.ingestIncomingReactions(data.room.reactions, false);
       this.room.lastSyncedAt = Date.now();
       await this.applyIncomingRoomState(data.room, data.serverNow || Date.now(), forceSync);
       this.emit();
@@ -1989,6 +2589,7 @@ export class SonettoMusicEngine {
     if (!this.room.active || this.room.transport !== 'local' || !this.room.code) return;
     const selfMember = this.localRoomMembers.get(this.peerId) || this.buildSelfMember('guest');
     selfMember.lastSeen = Date.now();
+    selfMember.status = this.peerStatus || undefined;
     this.localRoomMembers.set(this.peerId, selfMember);
     try {
       this.roomChannel?.postMessage({
@@ -2037,6 +2638,13 @@ export class SonettoMusicEngine {
         this.syncLocalRoomMembersFromMap(true);
       }
 
+      if (Array.isArray(msg.queue)) {
+        this.room.queue = this.normalizeQueue(msg.queue);
+      }
+      if (Array.isArray(msg.reactions)) {
+        this.ingestIncomingReactions(msg.reactions, false);
+      }
+
       this.room.lastSyncedAt = Date.now();
 
       // Reply with our presence & current playback state when a new peer announces join
@@ -2050,7 +2658,7 @@ export class SonettoMusicEngine {
         return;
       }
 
-      if (msg.action === 'hello' || msg.action === 'rename') {
+      if (msg.action === 'hello' || msg.action === 'rename' || msg.action === 'react' || msg.action === 'queue-sync') {
         this.emit();
         return;
       }
@@ -2061,14 +2669,21 @@ export class SonettoMusicEngine {
 
   private publishLocalRoomState(action = 'sync'): void {
     if (!this.room.active || this.room.transport !== 'local' || !this.room.code) return;
-    this.roomSeq += 1;
+    if (action === 'sync' || action === 'create') {
+      this.roomSeq += 1;
+    }
     const selfMember = this.localRoomMembers.get(this.peerId);
-    if (selfMember) selfMember.lastSeen = Date.now();
+    if (selfMember) {
+      selfMember.lastSeen = Date.now();
+      selfMember.status = this.peerStatus || undefined;
+    }
     const payload = {
       ...this.buildRoomPayload(action, this.room.code),
       seq: this.roomSeq,
       member: selfMember,
       membersList: Array.from(this.localRoomMembers.values()),
+      queue: this.room.queue,
+      reactions: this.room.reactions,
     };
     try {
       localStorage.setItem(`${LOCAL_ROOM_STORAGE_PREFIX}${this.room.code}`, JSON.stringify(payload));
@@ -2098,6 +2713,12 @@ export class SonettoMusicEngine {
             this.updateRoomMembers(nextMembers, true);
           } else {
             this.room.listenerCount = data.listenerCount || this.room.listenerCount;
+          }
+          if (Array.isArray(data.room.queue)) {
+            this.room.queue = this.normalizeQueue(data.room.queue);
+          }
+          if (Array.isArray(data.room.reactions)) {
+            this.ingestIncomingReactions(data.room.reactions, false);
           }
           this.room.lastSyncedAt = Date.now();
           this.emit();

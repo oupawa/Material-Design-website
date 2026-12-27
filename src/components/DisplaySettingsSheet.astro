@@ -245,6 +245,17 @@ const mascotEnabled = siteConfig.features.mascot && mascotConfig.enabled;
           </div>
         </section>
 
+        <!-- 1.5 Storm (Reverse Storm Atmosphere — off by default) -->
+        <section>
+          <h3 class="mb-2 text-xs font-bold tracking-wide text-on-surface-variant">
+            Storm
+          </h3>
+          <div class="md3-segmented grid w-full grid-cols-2" data-setting-group="ambientWeather">
+            <button type="button" data-value="off">关闭</button>
+            <button type="button" data-value="reverse-storm">开启</button>
+          </div>
+        </section>
+
         <!-- 2. Core Wallpaper Source Card -->
         <section class="space-y-3 rounded-[24px] bg-surface-container p-4">
           <div class="flex items-center justify-between gap-2">
@@ -843,10 +854,45 @@ const mascotEnabled = siteConfig.features.mascot && mascotConfig.enabled;
               </div>
             </div>
 
+            <!-- Scene-Aware Reaction Toggle -->
+            <div class="space-y-2 border-t border-outline-variant/40 pt-3">
+              <span class="block text-xs font-semibold text-on-surface-variant">互动联动</span>
+              <button
+                id="toggle-mascot-scene-react-btn"
+                type="button"
+                aria-pressed="true"
+                class="md3-chip h-9 w-full justify-center px-3 text-xs"
+              >
+                <Icon name="auto_awesome" size={14} />
+                <span>场景感知</span>
+              </button>
+            </div>
+
             <!-- Dynamic Model Expressions (auto-populated once model loads) -->
             <div id="settings-mascot-exp-wrap" class="hidden space-y-1.5 border-t border-outline-variant/40 pt-3">
               <span class="block text-xs font-semibold text-on-surface-variant">表情切换</span>
               <div id="settings-mascot-exp-list" class="flex flex-wrap gap-1.5" />
+            </div>
+
+            <!-- Salute Gestures (visible once model loads) -->
+            <div id="settings-mascot-gesture-wrap" class="hidden space-y-1.5 border-t border-outline-variant/40 pt-3">
+              <span class="block text-xs font-semibold text-on-surface-variant">致意动作</span>
+              <div class="grid grid-cols-2 gap-2">
+                <button
+                  id="mascot-salute-btn"
+                  type="button"
+                  class="md3-btn md3-btn-tonal h-9 px-2.5 text-xs"
+                >
+                  <span>骑士致意</span>
+                </button>
+                <button
+                  id="mascot-peace-salute-btn"
+                  type="button"
+                  class="md3-btn md3-btn-tonal h-9 px-2.5 text-xs"
+                >
+                  <span>和平致意</span>
+                </button>
+              </div>
             </div>
 
             <!-- Action: Local ZIP Import (cloud model is detected automatically) -->
@@ -1262,7 +1308,11 @@ const mascotEnabled = siteConfig.features.mascot && mascotConfig.enabled;
     const mascotPowerGroup = document.getElementById('settings-mascot-power-group');
     const mascotExpWrap = document.getElementById('settings-mascot-exp-wrap');
     const mascotExpList = document.getElementById('settings-mascot-exp-list');
+    const mascotGestureWrap = document.getElementById('settings-mascot-gesture-wrap');
+    const mascotSaluteBtn = document.getElementById('mascot-salute-btn');
+    const mascotPeaceSaluteBtn = document.getElementById('mascot-peace-salute-btn');
     const mascotZipInput = document.getElementById('settings-mascot-zip-input') as HTMLInputElement | null;
+    const toggleMascotSceneReactBtn = document.getElementById('toggle-mascot-scene-react-btn');
     const toggleAutoFocusBtn = document.getElementById('toggle-auto-focus-btn');
     const autoFocusLabel = document.getElementById('auto-focus-label');
     const resetBgPosBtn = document.getElementById('reset-bg-pos-btn');
@@ -1694,11 +1744,18 @@ const mascotEnabled = siteConfig.features.mascot && mascotConfig.enabled;
           : '默认左下';
       }
 
+      if (toggleMascotSceneReactBtn) {
+        const sceneReactOn = prefs.mascotSceneReact !== false;
+        toggleMascotSceneReactBtn.classList.toggle('active', sceneReactOn);
+        toggleMascotSceneReactBtn.setAttribute('aria-pressed', sceneReactOn ? 'true' : 'false');
+      }
+
       const groups = [
         'mode',
         'variant',
         'contrast',
         'wallpaper',
+        'ambientWeather',
         'postLayout',
         'sidebar',
         'font',
@@ -1713,7 +1770,9 @@ const mascotEnabled = siteConfig.features.mascot && mascotConfig.enabled;
               ? String(prefs.mascotFraming || 'upper')
               : group === 'mascotSubtitleLang'
                 ? String(prefs.mascotSubtitleLang || 'both')
-                : String(prefs[group]);
+                : group === 'ambientWeather'
+                  ? String(prefs.ambientWeather || 'off')
+                  : String(prefs[group]);
           const active = String(btn.dataset.value) === val;
           btn.classList.toggle('active', active);
           btn.setAttribute('aria-pressed', active ? 'true' : 'false');
@@ -1768,6 +1827,10 @@ const mascotEnabled = siteConfig.features.mascot && mascotConfig.enabled;
           btn.setAttribute('aria-pressed', active ? 'true' : 'false');
           btn.dataset.selected = active ? 'true' : 'false';
         });
+      }
+
+      if (mascotGestureWrap) {
+        mascotGestureWrap.classList.toggle('hidden', !Boolean(state?.hasLoadedModel && state?.isOpen));
       }
 
       const exps = Array.isArray(state?.expressions) ? state.expressions : [];
@@ -2324,6 +2387,37 @@ const mascotEnabled = siteConfig.features.mascot && mascotConfig.enabled;
         if (!btn) return;
         const id = btn.dataset.mascotExpId || null;
         window.dispatchEvent(new CustomEvent('lumina:mascot-command', { detail: { action: 'set-expression', id } }));
+      },
+      { signal }
+    );
+
+    mascotSaluteBtn?.addEventListener(
+      'click',
+      () => {
+        window.dispatchEvent(new CustomEvent('lumina:mascot-command', { detail: { action: 'salute' } }));
+        closeSheet();
+      },
+      { signal }
+    );
+
+    mascotPeaceSaluteBtn?.addEventListener(
+      'click',
+      () => {
+        window.dispatchEvent(new CustomEvent('lumina:mascot-command', { detail: { action: 'peace-salute' } }));
+        closeSheet();
+      },
+      { signal }
+    );
+
+    toggleMascotSceneReactBtn?.addEventListener(
+      'click',
+      () => {
+        const api = getApi();
+        if (!api) return;
+        const cur = api.loadPrefs();
+        const nextVal = cur.mascotSceneReact === false;
+        api.updatePrefs({ mascotSceneReact: nextVal });
+        api.showSnackbar?.(nextVal ? '已开启场景感知互动' : '已关闭场景感知互动');
       },
       { signal }
     );

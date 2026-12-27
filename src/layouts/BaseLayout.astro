@@ -9,6 +9,7 @@ import DisplaySettingsSheet from '../components/DisplaySettingsSheet.astro';
 import SearchModal from '../components/SearchModal.astro';
 import MusicPlayer from '../components/MusicPlayer.astro';
 import MascotWidget from '../components/MascotWidget.astro';
+import AmbientWeatherLayer from '../components/AmbientWeatherLayer.astro';
 import FloatingActions from '../components/FloatingActions.astro';
 import M3Snackbar from '../components/M3Snackbar.astro';
 import MobileNavBar from '../components/MobileNavBar.astro';
@@ -178,6 +179,8 @@ const jsonLd = article
 
             if (prefs) {
               if (prefs.wallpaper) root.dataset.wallpaper = prefs.wallpaper;
+              if (prefs.ambientWeather === 'reverse-storm') root.dataset.ambient = 'reverse-storm';
+              else root.dataset.ambient = 'off';
               if (prefs.sidebar) root.dataset.sidebar = prefs.sidebar;
               if (prefs.font) root.dataset.font = prefs.font === 'rounded' ? 'rounded' : 'sans';
               if (prefs.postLayout) root.dataset.postLayout = prefs.postLayout;
@@ -239,6 +242,7 @@ const jsonLd = article
 
               var copyAttrs = [
                 'data-wallpaper',
+                'data-ambient',
                 'data-sidebar',
                 'data-font',
                 'data-post-layout',
@@ -464,6 +468,7 @@ const jsonLd = article
     <DisplaySettingsSheet />
     <SearchModal />
     <MusicPlayer />
+    <AmbientWeatherLayer />
     <MascotWidget />
     <FloatingActions />
     <M3Snackbar />

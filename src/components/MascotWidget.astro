@@ -233,7 +233,9 @@ const serializedConfig = JSON.stringify({
     | { action: 'set-expression'; id: string | null }
     | { action: 'set-move-mode'; active?: boolean }
     | { action: 'reset-position' }
-    | { action: 'resize'; scale?: number };
+    | { action: 'resize'; scale?: number }
+    | { action: 'salute' }
+    | { action: 'peace-salute' };
 
   interface MascotPrefsSlice {
     mascotAutoShow?: boolean;
@@ -242,6 +244,8 @@ const serializedConfig = JSON.stringify({
     mascotSubtitleLang?: MascotSubtitleLang;
     mascotPosX?: number | null;
     mascotPosY?: number | null;
+    mascotSceneReact?: boolean;
+    ambientWeather?: 'off' | 'reverse-storm';
   }
 
   function initMascotWidget() {
@@ -299,7 +303,17 @@ const serializedConfig = JSON.stringify({
     let lastCloudName = '';
     let loadGeneration = 0;
     let pointerDownState: { id: number; x: number; y: number } | null = null;
+    let lastCanvasTapAt = 0;
+    let saluteToggleNextPeace = true;
     let lastAutoProbeAt = 0;
+
+    // Scene-awareness state
+    let sceneReactEnabled = true;
+    let lastObservedDark = document.documentElement.classList.contains('dark');
+    let lastObservedWeather: string = document.documentElement.dataset.ambient || 'off';
+    let lastAutoSceneAt = 0;
+    let lastReactedPath = window.location.pathname;
+    const titleCycleCursors = new Map<string, number>();
 
     // Normalized position in safe movable bounds (0..1); null = default bottom-left (0, 1)
     let posX: number | null = null;
@@ -546,12 +560,83 @@ const serializedConfig = JSON.stringify({
       renderSubtitleLine(nextIdx, true);
     };
 
+    const showDialogueByTitles = (titles: string[], forceImmediate = false): boolean => {
+      if (dialogues.length === 0 || !isOpen || !stageVisible || !hasLoadedModel || moveMode) return false;
+      const now = Date.now();
+      if (!forceImmediate && now - lastAutoSceneAt < 10_000) return false;
+
+      const matchingIndices: number[] = [];
+      for (const title of titles) {
+        const idx = dialogues.findIndex((d) => d.title === title);
+        if (idx >= 0 && !matchingIndices.includes(idx)) matchingIndices.push(idx);
+      }
+      if (matchingIndices.length === 0) return false;
+
+      const key = titles.join('|');
+      const cursor = titleCycleCursors.get(key) ?? 0;
+      const pickedIdx = matchingIndices[cursor % matchingIndices.length];
+      titleCycleCursors.set(key, cursor + 1);
+      lastAutoSceneAt = now;
+      renderSubtitleLine(pickedIdx, true);
+      return true;
+    };
+
+    const reactToScene = (
+      titles: string[],
+      options?: { forceImmediate?: boolean; nod?: boolean; salute?: boolean }
+    ) => {
+      if (!sceneReactEnabled || !isOpen || !stageVisible || !hasLoadedModel || moveMode) return;
+      const shown = showDialogueByTitles(titles, Boolean(options?.forceImmediate));
+      if (!shown) return;
+      if (options?.salute) engine?.triggerSaluteReaction();
+      else if (options?.nod) engine?.triggerTapReaction();
+    };
+
+    const renderCustomSubtitleLine = (title: string, zh: string, en: string) => {
+      if (!subtitleCard || moveMode || !isOpen || !stageVisible || !hasLoadedModel) return;
+      subtitleCard.dataset.subLang = subtitleLang;
+      if (subTitleEl) subTitleEl.textContent = title;
+      if (subZhEl) subZhEl.textContent = zh;
+      if (subEnEl) subEnEl.textContent = en;
+      const scrollWrap = subtitleCard.querySelector<HTMLElement>('.mascot-sub-scroll');
+      if (scrollWrap) scrollWrap.scrollTop = 0;
+      subtitleCard.dataset.visible = 'true';
+      requestAnimationFrame(() => positionOverlaysSmartly());
+      scheduleSubtitleAutoHide({ id: 'custom-salute', title, category: 'lobby', zh, en });
+    };
+
+    const triggerSaluteEasterEgg = () => {
+      if (!hasLoadedModel) return;
+      engine?.triggerSaluteReaction();
+      if (expressions.length > 0 && !activeExpressionId) {
+        const smileExp = expressions.find((e) => e.label === '微笑' || e.label === '闪亮');
+        if (smileExp) {
+          activeExpressionId = smileExp.id;
+          engine?.setExpression(activeExpressionId);
+          publishState();
+        }
+      }
+      if (!showDialogueByTitles(['洞悉', '赞赏', '致未来'], true)) {
+        showNextDialogue();
+      }
+    };
+
+    const triggerPeaceSaluteEasterEgg = () => {
+      if (!hasLoadedModel) return;
+      engine?.triggerPeaceSaluteReaction();
+      renderCustomSubtitleLine('和平致意', '愿和平与我们同在。', 'May the peace be with us.');
+    };
+
     const syncFromPrefs = (incomingPrefs?: MascotPrefsSlice) => {
       try {
         const prefs = readStoredPrefs(incomingPrefs);
         if (prefs && typeof prefs.mascotScale === 'number' && Number.isFinite(prefs.mascotScale)) {
           const scale = clampScale(prefs.mascotScale);
           document.documentElement.style.setProperty('--md-mascot-scale', String(scale / 100));
+        }
+
+        if (prefs) {
+          sceneReactEnabled = prefs.mascotSceneReact !== false;
         }
 
         if (prefs) {
@@ -1045,7 +1130,19 @@ const serializedConfig = JSON.stringify({
       const dist = Math.hypot(e.clientX - pointerDownState.x, e.clientY - pointerDownState.y);
       pointerDownState = null;
       if (dist < 6) {
-        triggerModelTap();
+        const now = Date.now();
+        if (now - lastCanvasTapAt < 340) {
+          lastCanvasTapAt = 0;
+          if (saluteToggleNextPeace) {
+            triggerPeaceSaluteEasterEgg();
+          } else {
+            triggerSaluteEasterEgg();
+          }
+          saluteToggleNextPeace = !saluteToggleNextPeace;
+        } else {
+          lastCanvasTapAt = now;
+          triggerModelTap();
+        }
       }
     });
     canvas?.addEventListener('pointercancel', (e) => {
@@ -1083,6 +1180,10 @@ const serializedConfig = JSON.stringify({
         posX = null;
         posY = null;
         applyStagePosition();
+      } else if (detail.action === 'salute') {
+        triggerSaluteEasterEgg();
+      } else if (detail.action === 'peace-salute') {
+        triggerPeaceSaluteEasterEgg();
       } else if (detail.action === 'resize') {
         if (typeof detail.scale === 'number') {
           const clamped = clampScale(detail.scale);
@@ -1099,11 +1200,55 @@ const serializedConfig = JSON.stringify({
       if (moveMode) setMoveMode(false);
     });
 
-    // Global theme & preference sync
+    // Global theme, Storm & preference sync (with contextual scene reactions)
     window.addEventListener('lumina:prefs-changed', (ev) => {
       const detail = (ev as CustomEvent<{ prefs?: MascotPrefsSlice }>).detail;
       syncFromPrefs(detail?.prefs);
-      engine?.setTheme(document.documentElement.classList.contains('dark'));
+
+      const nowDark = document.documentElement.classList.contains('dark');
+      engine?.setTheme(nowDark);
+
+      const nextWeather = detail?.prefs?.ambientWeather || document.documentElement.dataset.ambient || 'off';
+      if (nextWeather !== lastObservedWeather) {
+        lastObservedWeather = nextWeather;
+        if (nextWeather === 'reverse-storm') {
+          reactToScene(['箱中气候'], { forceImmediate: true, nod: true });
+        }
+      }
+
+      if (nowDark !== lastObservedDark) {
+        lastObservedDark = nowDark;
+        reactToScene(nowDark ? ['夜暮', '信任-夜暮'] : ['朝晨', '信任-朝晨'], {
+          forceImmediate: true,
+          nod: true,
+        });
+      }
+    });
+
+    // Route-aware contextual greeting when navigating between site spaces
+    const ROUTE_DIALOGUE_MAP: Array<{ match: (p: string) => boolean; titles: string[] }> = [
+      { match: (p) => p.startsWith('/music'), titles: ['洞悉之底', '问候'] },
+      { match: (p) => p.startsWith('/gallery'), titles: ['衣着与身形', '嗜好'] },
+      { match: (p) => p.startsWith('/archive') || p.startsWith('/posts/'), titles: ['孑立', '嗜好'] },
+      { match: (p) => p.startsWith('/moments'), titles: ['闲谈Ⅰ', '闲谈Ⅱ'] },
+      { match: (p) => p.startsWith('/projects'), titles: ['致未来', '袖与手'] },
+      { match: (p) => p.startsWith('/friends'), titles: ['赞赏', '亲昵'] },
+      { match: (p) => p.startsWith('/rss'), titles: ['嗜好', '孑立'] },
+      { match: (p) => p.startsWith('/about'), titles: ['独白', '初遇'] },
+    ];
+
+    let routeReactTimer: number | null = null;
+    document.addEventListener('astro:page-load', () => {
+      const nextPath = window.location.pathname;
+      if (nextPath === lastReactedPath) return;
+      lastReactedPath = nextPath;
+      if (routeReactTimer !== null) window.clearTimeout(routeReactTimer);
+      const hit = ROUTE_DIALOGUE_MAP.find((r) => r.match(nextPath));
+      if (!hit || !sceneReactEnabled) return;
+      routeReactTimer = window.setTimeout(() => {
+        routeReactTimer = null;
+        reactToScene(hit.titles, { forceImmediate: false, nod: true });
+      }, 650);
     });
 
     if (viewport && typeof ResizeObserver !== 'undefined') {
@@ -1145,6 +1290,8 @@ const serializedConfig = JSON.stringify({
     });
 
     syncFromPrefs();
+    lastObservedDark = document.documentElement.classList.contains('dark');
+    lastObservedWeather = readStoredPrefs()?.ambientWeather || document.documentElement.dataset.ambient || 'off';
     publishState();
 
     // Automatically detect cloud-hosted 3D model on page load

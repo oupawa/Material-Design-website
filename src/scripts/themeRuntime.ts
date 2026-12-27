@@ -30,6 +30,8 @@ import {
   type FocalPoint,
 } from '../utils/smartFocal';
 
+export type AmbientWeatherMode = 'off' | 'reverse-storm';
+
 export interface UserPrefs {
   mode: ThemeMode;
   seedHex: string;
@@ -38,6 +40,7 @@ export interface UserPrefs {
   contrast: M3ContrastLevel;
   roundness: number; // Google Sans Flex ROND axis 0..100
   wallpaper: WallpaperMode;
+  ambientWeather: AmbientWeatherMode; // 'off' (default) | 'reverse-storm' (Storm)
   wallpaperImage: string; // '__reverse1999__' (default), preset URL, custom URL, '__custom__', or '__random__' (external API)
   wallpaperRandomSource: string; // builtin API id ('alcy' | 'loliapi' | 'likefirefly') or custom API id
   wallpaperDim: number; // 0..90 scrim opacity %
@@ -59,6 +62,7 @@ export interface UserPrefs {
   mascotSubtitleLang: 'zh' | 'en' | 'both'; // subtitle display mode (Chinese, English, or Bilingual)
   mascotPosX: number | null; // 0..1 normalized horizontal placement (null = default bottom-left)
   mascotPosY: number | null; // 0..1 normalized vertical placement (null = default bottom-left)
+  mascotSceneReact: boolean; // react to Storm, dark/light theme & page visits
 }
 
 // Bumped to v3 so users immediately receive the high-legibility SPEC_2025 palette
@@ -78,6 +82,7 @@ export function getDefaultPrefs(): UserPrefs {
     contrast: siteConfig.theme.defaultContrast,
     roundness: siteConfig.theme.defaultRoundness,
     wallpaper: siteConfig.layout.defaultWallpaperMode,
+    ambientWeather: 'off',
     wallpaperImage: '__reverse1999__',
     wallpaperRandomSource: wallpaperConfig.randomApis[0]?.id || 'alcy',
     wallpaperDim: 50,
@@ -99,7 +104,12 @@ export function getDefaultPrefs(): UserPrefs {
     mascotSubtitleLang: mascotConfig.defaultSubtitleLang,
     mascotPosX: null,
     mascotPosY: null,
+    mascotSceneReact: true,
   };
+}
+
+function normalizeAmbientWeather(raw: unknown): AmbientWeatherMode {
+  return raw === 'reverse-storm' ? 'reverse-storm' : 'off';
 }
 
 export function loadPrefs(): UserPrefs {
@@ -109,6 +119,8 @@ export function loadPrefs(): UserPrefs {
     if (!raw) return defaults;
     const parsed = { ...defaults, ...JSON.parse(raw) } as UserPrefs;
     parsed.font = parsed.font === 'rounded' ? 'rounded' : 'sans';
+    parsed.ambientWeather = normalizeAmbientWeather(parsed.ambientWeather);
+    parsed.mascotSceneReact = parsed.mascotSceneReact !== false;
     return parsed;
   } catch {
     return defaults;
@@ -1000,10 +1012,38 @@ function updateDynamicMonetFavicon(bgHex: string, fgHex: string): void {
 export function applyPrefs(
   prefs: UserPrefs,
   persist = true,
-  options?: { silent?: boolean; themeOnly?: boolean; mascotOnly?: boolean }
+  options?: { silent?: boolean; themeOnly?: boolean; mascotOnly?: boolean; ambientOnly?: boolean }
 ): void {
   const root = document.documentElement;
   const normalizedFont: FontPreset = prefs.font === 'rounded' ? 'rounded' : 'sans';
+  const normalizedAmbient = normalizeAmbientWeather(prefs.ambientWeather);
+
+  if (options?.ambientOnly) {
+    root.dataset.ambient = normalizedAmbient;
+    if (persist) {
+      try {
+        const persistedPrefs: UserPrefs = {
+          ...prefs,
+          font: normalizedFont,
+          ambientWeather: normalizedAmbient,
+        };
+        localStorage.setItem(PREFS_KEY, JSON.stringify(persistedPrefs));
+      } catch {}
+    }
+    if (!options?.silent) {
+      window.dispatchEvent(
+        new CustomEvent('lumina:prefs-changed', {
+          detail: {
+            prefs: { ...prefs, ambientWeather: normalizedAmbient },
+            isDark: root.classList.contains('dark'),
+            tokens: lastTokens,
+            ambientOnly: true,
+          },
+        })
+      );
+    }
+    return;
+  }
 
   if (options?.mascotOnly) {
     const mascotScale = Math.max(
@@ -1013,7 +1053,7 @@ export function applyPrefs(
     root.style.setProperty('--md-mascot-scale', String(mascotScale / 100));
     if (persist) {
       try {
-        const persistedPrefs: UserPrefs = { ...prefs, font: normalizedFont };
+        const persistedPrefs: UserPrefs = { ...prefs, font: normalizedFont, ambientWeather: normalizedAmbient };
         localStorage.setItem(PREFS_KEY, JSON.stringify(persistedPrefs));
       } catch {}
     }
@@ -1072,6 +1112,7 @@ export function applyPrefs(
 
   if (!options?.themeOnly) {
     root.dataset.wallpaper = prefs.wallpaper;
+    root.dataset.ambient = normalizedAmbient;
     root.dataset.sidebar = prefs.sidebar;
     root.dataset.font = normalizedFont;
     root.dataset.postLayout = prefs.postLayout;
@@ -1232,6 +1273,7 @@ export function updatePrefs(partial: Partial<UserPrefs>): UserPrefs {
   }
   const keys = Object.keys(partial);
   const themeOnly = keys.length > 0 && keys.every((k) => k === 'mode');
+  const ambientOnly = keys.length > 0 && keys.every((k) => k === 'ambientWeather');
   const mascotOnly =
     keys.length > 0 &&
     keys.every(
@@ -1241,9 +1283,10 @@ export function updatePrefs(partial: Partial<UserPrefs>): UserPrefs {
         k === 'mascotAutoShow' ||
         k === 'mascotSubtitleLang' ||
         k === 'mascotPosX' ||
-        k === 'mascotPosY'
+        k === 'mascotPosY' ||
+        k === 'mascotSceneReact'
     );
-  applyPrefs(next, true, { themeOnly, mascotOnly });
+  applyPrefs(next, true, { themeOnly, mascotOnly, ambientOnly });
   return next;
 }
 

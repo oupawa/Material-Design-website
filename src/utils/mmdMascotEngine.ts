@@ -101,6 +101,22 @@ export class MmdMascotEngine {
     rightArm: null,
     leftElbow: null,
     rightElbow: null,
+    leftWrist: null,
+    leftThumb0: null,
+    leftThumb1: null,
+    leftThumb2: null,
+    leftIndex1: null,
+    leftIndex2: null,
+    leftIndex3: null,
+    leftMiddle1: null,
+    leftMiddle2: null,
+    leftMiddle3: null,
+    leftRing1: null,
+    leftRing2: null,
+    leftRing3: null,
+    leftPinky1: null,
+    leftPinky2: null,
+    leftPinky3: null,
     leftEye: null,
     rightEye: null,
   };
@@ -119,6 +135,9 @@ export class MmdMascotEngine {
   private pointerSmoothX = 0;
   private pointerSmoothY = 0;
   private tapBoost = 0;
+  private saluteBoost = 0;
+  private peaceSaluteTimer = -1;
+  private peaceSaluteNeedsReset = false;
   private cameraAlphaBase = Math.PI / 2;
   private cameraBetaBase = Math.PI / 2 - 0.04;
 
@@ -364,6 +383,22 @@ export class MmdMascotEngine {
       capture('rightArm', ['右腕', 'right arm', 'arm_r']);
       capture('leftElbow', ['左ひじ', '左肘', 'left elbow', 'elbow_l']);
       capture('rightElbow', ['右ひじ', '右肘', 'right elbow', 'elbow_r']);
+      capture('leftWrist', ['左手首', '左手腕', 'left wrist', 'wrist_l']);
+      capture('leftThumb0', ['左親指０', '左亲指0', 'left thumb0']);
+      capture('leftThumb1', ['左親指１', '左亲指1', 'left thumb1']);
+      capture('leftThumb2', ['左親指２', '左亲指2', 'left thumb2']);
+      capture('leftIndex1', ['左人指１', '左食指1', 'left index1']);
+      capture('leftIndex2', ['左人指２', '左食指2', 'left index2']);
+      capture('leftIndex3', ['左人指３', '左食指3', 'left index3']);
+      capture('leftMiddle1', ['左中指１', '左中指1', 'left middle1']);
+      capture('leftMiddle2', ['左中指２', '左中指2', 'left middle2']);
+      capture('leftMiddle3', ['左中指３', '左中指3', 'left middle3']);
+      capture('leftRing1', ['左薬指１', '左无名指1', 'left ring1']);
+      capture('leftRing2', ['左薬指２', '左无名指2', 'left ring2']);
+      capture('leftRing3', ['左薬指３', '左无名指3', 'left ring3']);
+      capture('leftPinky1', ['左小指１', '左小指1', 'left pinky1']);
+      capture('leftPinky2', ['左小指２', '左小指2', 'left pinky2']);
+      capture('leftPinky3', ['左小指３', '左小指3', 'left pinky3']);
       capture('leftEye', ['左目', '左眼', 'left eye', 'eye_l']);
       capture('rightEye', ['右目', '右眼', 'right eye', 'eye_r']);
     }
@@ -555,6 +590,22 @@ export class MmdMascotEngine {
     tracked.bone.setRotationQuaternion(next, 0);
   }
 
+  private applyBoneSlerp(
+    key: string,
+    fromEuler: [number, number, number],
+    toEuler: [number, number, number],
+    weight: number
+  ): void {
+    const tracked = this.trackedBones[key];
+    if (!tracked) return;
+    const w = Math.max(0, Math.min(1, weight));
+    const qFrom = Quaternion.FromEulerAngles(fromEuler[0], fromEuler[1], fromEuler[2]);
+    const qTo = Quaternion.FromEulerAngles(toEuler[0], toEuler[1], toEuler[2]);
+    const delta = Quaternion.Slerp(qFrom, qTo, w);
+    const next = tracked.baseRot.multiply(delta);
+    tracked.bone.setRotationQuaternion(next, 0);
+  }
+
   private updateProceduralRig(dt: number): void {
     if (!this.container) return;
 
@@ -566,26 +617,120 @@ export class MmdMascotEngine {
     if (this.tapBoost > 0) {
       this.tapBoost = Math.max(0, this.tapBoost - dt * 1.55);
     }
+    if (this.saluteBoost > 0) {
+      this.saluteBoost = Math.max(0, this.saluteBoost - dt * 0.92);
+    }
+
+    // Sonetto "May the peace be with us." two-finger right-hand salute envelope (2.7s total)
+    let peaceWeight = 0;
+    if (this.peaceSaluteTimer >= 0) {
+      this.peaceSaluteTimer += dt;
+      const t = this.peaceSaluteTimer;
+      const riseDur = 0.52;
+      const holdEnd = 2.08;
+      const totalDur = 2.7;
+      if (t >= totalDur) {
+        this.peaceSaluteTimer = -1;
+        peaceWeight = 0;
+      } else if (t < riseDur) {
+        const u = t / riseDur;
+        peaceWeight = 1 - Math.pow(1 - u, 3);
+      } else if (t <= holdEnd) {
+        peaceWeight = 1;
+      } else {
+        const u = (t - holdEnd) / (totalDur - holdEnd);
+        peaceWeight = 1 - (u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2);
+      }
+      this.peaceSaluteNeedsReset = true;
+    }
 
     const breath = this.reducedMotion ? 0 : Math.sin(this.elapsedSec * 1.55);
     const sway = this.reducedMotion ? 0 : Math.sin(this.elapsedSec * 0.72);
     const tapNod = Math.sin(this.tapBoost * Math.PI) * 0.12;
+    const saluteBow = Math.sin(this.saluteBoost * Math.PI);
 
-    // Natural relaxed posture (reduces stiff MMD A-pose arms smoothly to natural resting hang)
-    this.applyBoneOffset('leftShoulder', 0, 0, -0.05 + breath * 0.012);
-    this.applyBoneOffset('rightShoulder', 0, 0, 0.05 - breath * 0.012);
-    this.applyBoneOffset('leftArm', 0.06, 0.04, -0.56 + breath * 0.018);
-    this.applyBoneOffset('rightArm', 0.06, -0.04, 0.56 - breath * 0.018);
-    this.applyBoneOffset('leftElbow', 0, 0.14, -0.08);
-    this.applyBoneOffset('rightElbow', 0, -0.14, 0.08);
+    // Right arm stays in natural relaxed posture centered cleanly between cloak & tunic hips
+    const armBreath = breath * 0.003;
+    this.applyBoneOffset('rightShoulder', 0, -0.04, 0.03);
+    this.applyBoneOffset('rightArm', 0.02, -0.16, 0.57 - armBreath);
+    this.applyBoneOffset('rightElbow', -0.06, -0.08, -0.07);
+
+    // Left arm: Slerps smoothly into Sonetto's "May the peace be with us." left-fist-over-heart salute
+    const restLeftShoulder: [number, number, number] = [0, 0.04, -0.03];
+    const restLeftArm: [number, number, number] = [0.02, 0.16, -0.57 + armBreath];
+    const restLeftElbow: [number, number, number] = [-0.06, 0.08, 0.07];
+    const restLeftWrist: [number, number, number] = [0, 0, 0];
+
+    if (peaceWeight > 0.001) {
+      const holdMicro = breath * 0.006 * peaceWeight;
+      this.applyBoneSlerp('leftShoulder', restLeftShoulder, [0, 0.121, -0.072], peaceWeight);
+      this.applyBoneSlerp('leftArm', restLeftArm, [0.148, 0.839, -0.303 + holdMicro], peaceWeight);
+      this.applyBoneSlerp('leftElbow', restLeftElbow, [0.679, 2.386, 1.576 - holdMicro], peaceWeight);
+      this.applyBoneSlerp('leftWrist', restLeftWrist, [0.6, -0.062, -0.239], peaceWeight);
+
+      // Gentle solemn fist over upper chest (back of hand facing forward, palm facing chest)
+      this.applyBoneOffset('leftIndex1', 0, 0, -1.42 * peaceWeight);
+      this.applyBoneOffset('leftIndex2', 0, 0, -1.52 * peaceWeight);
+      this.applyBoneOffset('leftIndex3', 0, 0, -1.2 * peaceWeight);
+
+      this.applyBoneOffset('leftMiddle1', 0, 0, -1.45 * peaceWeight);
+      this.applyBoneOffset('leftMiddle2', 0, 0, -1.55 * peaceWeight);
+      this.applyBoneOffset('leftMiddle3', 0, 0, -1.22 * peaceWeight);
+
+      this.applyBoneOffset('leftRing1', 0, 0, -1.48 * peaceWeight);
+      this.applyBoneOffset('leftRing2', 0, 0, -1.55 * peaceWeight);
+      this.applyBoneOffset('leftRing3', 0, 0, -1.25 * peaceWeight);
+
+      this.applyBoneOffset('leftPinky1', 0, 0, -1.5 * peaceWeight);
+      this.applyBoneOffset('leftPinky2', 0, 0, -1.55 * peaceWeight);
+      this.applyBoneOffset('leftPinky3', 0, 0, -1.25 * peaceWeight);
+
+      this.applyBoneOffset('leftThumb0', 0.175 * peaceWeight, 0.075 * peaceWeight, -0.07 * peaceWeight);
+      this.applyBoneOffset('leftThumb1', -0.955 * peaceWeight, -0.58 * peaceWeight, 0.03 * peaceWeight);
+      this.applyBoneOffset('leftThumb2', 0, -0.18 * peaceWeight, -0.35 * peaceWeight);
+    } else {
+      this.applyBoneOffset('leftShoulder', ...restLeftShoulder);
+      this.applyBoneOffset('leftArm', ...restLeftArm);
+      this.applyBoneOffset('leftElbow', ...restLeftElbow);
+      if (this.peaceSaluteNeedsReset) {
+        this.peaceSaluteNeedsReset = false;
+        const resetKeys = [
+          'leftWrist',
+          'leftThumb0',
+          'leftThumb1',
+          'leftThumb2',
+          'leftIndex1',
+          'leftIndex2',
+          'leftIndex3',
+          'leftMiddle1',
+          'leftMiddle2',
+          'leftMiddle3',
+          'leftRing1',
+          'leftRing2',
+          'leftRing3',
+          'leftPinky1',
+          'leftPinky2',
+          'leftPinky3',
+        ];
+        for (const rk of resetKeys) {
+          this.applyBoneOffset(rk, 0, 0, 0);
+        }
+      }
+    }
 
     // Subtle breathing + gentle upper-torso follow toward cursor (Babylon LH: -ry turns right, +rx tilts up)
-    const lookYaw = this.reducedMotion ? 0 : -this.pointerSmoothX * 0.48;
-    const lookPitch = this.reducedMotion ? 0 : -this.pointerSmoothY * 0.30 - tapNod;
-    const lookRoll = this.reducedMotion ? 0 : -this.pointerSmoothX * 0.085;
+    const lookYaw = this.reducedMotion ? 0 : -this.pointerSmoothX * 0.48 + peaceWeight * 0.08;
+    const lookPitch =
+      this.reducedMotion ? 0 : -this.pointerSmoothY * 0.30 - tapNod - saluteBow * 0.19 - peaceWeight * 0.045;
+    const lookRoll = this.reducedMotion ? 0 : -this.pointerSmoothX * 0.085 + peaceWeight * 0.04;
 
-    this.applyBoneOffset('upperBody', breath * 0.014, sway * 0.016, sway * 0.008);
-    this.applyBoneOffset('upperBody2', breath * 0.018 + lookPitch * 0.12, lookYaw * 0.20, lookRoll * 0.25);
+    this.applyBoneOffset('upperBody', breath * 0.014 - saluteBow * 0.06, sway * 0.016, sway * 0.008);
+    this.applyBoneOffset(
+      'upperBody2',
+      breath * 0.018 + lookPitch * 0.12 - saluteBow * 0.12,
+      lookYaw * 0.20,
+      lookRoll * 0.25
+    );
 
     // Expressive cursor Look-At across neck, head & eyes
     this.applyBoneOffset('neck', lookPitch * 0.42, lookYaw * 0.42, lookRoll * 0.35);
@@ -614,13 +759,16 @@ export class MmdMascotEngine {
       m.influence = blinkWeight;
     }
 
-    // Expression morph blending (tap reaction gives a subtle nod without forcing smile over explicit expressions)
+    // Expression morph blending (knightly & peace salutes add subtle serene warmth when no explicit expression is locked)
+    const saluteSmile = !this.activeExpressionId ? Math.max(saluteBow * 0.48, peaceWeight * 0.36) : 0;
     const tapSmile =
-      this.expressionMap.size === 0 ? Math.sin(this.tapBoost * Math.PI) * 0.85 : 0;
+      this.expressionMap.size === 0 ? Math.max(Math.sin(this.tapBoost * Math.PI) * 0.85, saluteSmile) : 0;
     for (const [id, morphs] of this.expressionMap.entries()) {
-      const targetVal = id === this.activeExpressionId ? 0.92 : 0;
+      const isActive = id === this.activeExpressionId;
       for (const m of morphs) {
         if (this.blinkMorphs.includes(m)) continue;
+        const isSmileTarget = this.smileMorphs.includes(m);
+        const targetVal = isActive ? 0.92 : isSmileTarget ? saluteSmile : 0;
         m.influence += (targetVal - m.influence) * Math.min(1, dt * 10);
       }
     }
@@ -668,6 +816,16 @@ export class MmdMascotEngine {
 
   triggerTapReaction(): void {
     this.tapBoost = 1;
+  }
+
+  triggerSaluteReaction(): void {
+    this.peaceSaluteTimer = -1;
+    this.saluteBoost = 1;
+  }
+
+  triggerPeaceSaluteReaction(): void {
+    this.saluteBoost = 0;
+    this.peaceSaluteTimer = 0;
   }
 
   setTheme(isDark: boolean): void {
