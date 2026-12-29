@@ -15,8 +15,17 @@ const posts = defineCollection({
     pinned: z.boolean().default(false),
     draft: z.boolean().default(false),
     encrypted: z.boolean().default(false),
+    encryptedStorage: z.enum(['kv', 'inline']).optional(),
     password: z.string().optional(),
     passwordHint: z.string().optional(),
+    encryptedPayload: z
+      .object({
+        salt: z.string(),
+        iv: z.string(),
+        ciphertext: z.string(),
+        iterations: z.number().optional(),
+      })
+      .optional(),
     author: z.string().optional(),
   }),
 });

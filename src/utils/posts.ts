@@ -31,13 +31,28 @@ export function estimateReadingTime(words: number): number {
   return Math.max(1, Math.ceil(words / 280));
 }
 
+const UTC8_OFFSET_MS = 8 * 60 * 60 * 1000;
+
+export function getUtc8DateParts(date: Date): { year: number; month: number; day: number } {
+  const shifted = new Date(date.getTime() + UTC8_OFFSET_MS);
+  return {
+    year: shifted.getUTCFullYear(),
+    month: shifted.getUTCMonth() + 1,
+    day: shifted.getUTCDate(),
+  };
+}
+
+export function getPostYearUtc8(date: Date): number {
+  return getUtc8DateParts(date).year;
+}
+
 export function formatDate(date: Date, style: 'full' | 'short' | 'month' = 'full'): string {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
-  if (style === 'month') return `${y}-${m}`;
+  const { year, month, day } = getUtc8DateParts(date);
+  const m = String(month).padStart(2, '0');
+  const d = String(day).padStart(2, '0');
+  if (style === 'month') return `${year}-${m}`;
   if (style === 'short') return `${m}-${d}`;
-  return `${y}-${m}-${d}`;
+  return `${year}-${m}-${d}`;
 }
 
 export async function getPublishedPosts(): Promise<PostMeta[]> {
@@ -51,7 +66,7 @@ export async function getPublishedPosts(): Promise<PostMeta[]> {
   });
 
   return sorted.map((entry) => {
-    const words = countWords(entry.body || '');
+    const words = entry.data.encrypted ? 0 : countWords(entry.body || '');
     return {
       entry,
       slug: entry.id.replace(/\.(md|mdx)$/i, ''),

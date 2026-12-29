@@ -31,6 +31,13 @@
  *   - TURNSTILE_TTL_HOURS   : Optional clearance cookie lifetime in hours (1..168, defaults to 24)
  */
 
+import {
+  DurableObject,
+  type CfWebSocket,
+  type DurableObjectNamespace,
+  type DurableObjectState,
+} from 'cloudflare:workers';
+
 interface FetcherLike {
   fetch(input: Request | string, init?: RequestInit): Promise<Response>;
 }
@@ -84,6 +91,7 @@ interface Env {
   ASSETS: FetcherLike;
   SITE_KV?: KVNamespaceLike;
   SPONSORS_KV?: KVNamespaceLike;
+  MUSIC_ROOM_DO?: DurableObjectNamespace;
   MODEL_R2?: R2BucketLike;
   'sonetto-model-base'?: R2BucketLike;
   MODEL_ASSET_ENTRY?: string;
@@ -393,16 +401,6 @@ function getEdgeCache(): Cache | null {
 }
 
 async function readCachedPayload(env: Env): Promise<SponsorsPayload | null> {
-  const kv = getSiteKv(env);
-  if (kv) {
-    try {
-      const raw = await kv.get(KV_CACHE_KEY);
-      if (raw) return JSON.parse(raw) as SponsorsPayload;
-    } catch {
-      // Fall through to Edge cache / origin fetch
-    }
-  }
-
   const edgeCache = getEdgeCache();
   if (edgeCache) {
     try {
@@ -410,6 +408,31 @@ async function readCachedPayload(env: Env): Promise<SponsorsPayload | null> {
       if (cachedRes) return (await cachedRes.json()) as SponsorsPayload;
     } catch {
       // Ignore cache miss
+    }
+  }
+
+  const kv = getSiteKv(env);
+  if (kv) {
+    try {
+      const raw = await kv.get(KV_CACHE_KEY);
+      if (raw) {
+        if (edgeCache) {
+          edgeCache
+            .put(
+              EDGE_CACHE_URL,
+              new Response(raw, {
+                headers: {
+                  'Content-Type': 'application/json; charset=utf-8',
+                  'Cache-Control': `public, max-age=${CACHE_TTL_SECONDS}`,
+                },
+              })
+            )
+            .catch(() => {});
+        }
+        return JSON.parse(raw) as SponsorsPayload;
+      }
+    } catch {
+      // Fall through to origin fetch
     }
   }
   return null;
@@ -552,23 +575,14 @@ export async function createAdminSessionToken(secret: string, nowSec = Math.floo
   return `${exp}.${jti}.${sig}`;
 }
 
-function parseAdminSessionParts(token: string): { exp: number; jti: string; sig: string; legacy: boolean } | null {
+function parseAdminSessionParts(token: string): { exp: number; jti: string; sig: string } | null {
   const parts = token.split('.');
-  if (parts.length === 3) {
-    const [expStr, jti, sig] = parts;
-    if (!/^\d+$/.test(expStr) || !/^[0-9a-f]{16,48}$/.test(jti) || !/^[0-9a-f]{64}$/.test(sig)) return null;
-    const exp = Number(expStr);
-    if (!Number.isFinite(exp)) return null;
-    return { exp, jti, sig, legacy: false };
-  }
-  if (parts.length === 2) {
-    const [expStr, sig] = parts;
-    if (!/^\d+$/.test(expStr) || !/^[0-9a-f]{64}$/.test(sig)) return null;
-    const exp = Number(expStr);
-    if (!Number.isFinite(exp)) return null;
-    return { exp, jti: '', sig, legacy: true };
-  }
-  return null;
+  if (parts.length !== 3) return null;
+  const [expStr, jti, sig] = parts;
+  if (!/^\d+$/.test(expStr) || !/^[0-9a-f]{16,48}$/.test(jti) || !/^[0-9a-f]{64}$/.test(sig)) return null;
+  const exp = Number(expStr);
+  if (!Number.isFinite(exp)) return null;
+  return { exp, jti, sig };
 }
 
 export async function verifyAdminSessionToken(
@@ -578,9 +592,7 @@ export async function verifyAdminSessionToken(
 ): Promise<boolean> {
   const parsed = parseAdminSessionParts(token);
   if (!parsed || parsed.exp <= nowSec) return false;
-  const msg = parsed.legacy
-    ? `sonetto-admin-session-v1:${parsed.exp}`
-    : `sonetto-admin-session-v2:${parsed.exp}:${parsed.jti}`;
+  const msg = `sonetto-admin-session-v2:${parsed.exp}:${parsed.jti}`;
   const expectedSig = await hmacSha256Hex(secret, msg);
   return timingSafeEqualStr(parsed.sig, expectedSig);
 }
@@ -790,6 +802,13 @@ function normalizeStringArray(input: unknown): string[] {
   return [];
 }
 
+export interface EncryptedPostPayload {
+  salt: string;
+  iv: string;
+  ciphertext: string;
+  iterations?: number;
+}
+
 export interface PublishPostInput {
   title: string;
   description?: string;
@@ -801,8 +820,10 @@ export interface PublishPostInput {
   pinned?: boolean;
   draft?: boolean;
   encrypted?: boolean;
+  encryptedStorage?: 'kv' | 'inline';
   password?: string;
   passwordHint?: string;
+  encryptedPayload?: EncryptedPostPayload;
   body: string;
 }
 
@@ -825,15 +846,166 @@ function sanitizeFrontmatterDate(raw: string | undefined, fallback: string): str
   return yamlStr(cleaned.slice(0, 64));
 }
 
+function sanitizeEncryptedPayload(raw: unknown): EncryptedPostPayload | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const obj = raw as Record<string, unknown>;
+  const salt = typeof obj.salt === 'string' ? obj.salt.trim() : '';
+  const iv = typeof obj.iv === 'string' ? obj.iv.trim() : '';
+  const ciphertext = typeof obj.ciphertext === 'string' ? obj.ciphertext.trim() : '';
+  const b64Re = /^[A-Za-z0-9+/=]+$/;
+  if (!salt || !iv || !ciphertext) return undefined;
+  if (!b64Re.test(salt) || !b64Re.test(iv) || !b64Re.test(ciphertext)) return undefined;
+  if (salt.length > 64 || iv.length > 64 || ciphertext.length > 2_000_000) return undefined;
+  const iterNum = Number(obj.iterations);
+  const iterations =
+    Number.isFinite(iterNum) && iterNum >= 100_000 && iterNum <= 2_000_000
+      ? Math.floor(iterNum)
+      : 600_000;
+  return { salt, iv, ciphertext, iterations };
+}
+
+function renderEncryptedMarkdownInWorker(rawMd: string): string {
+  const normalized = (rawMd || '').replace(/\r\n?/g, '\n');
+  const escaped = normalized.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const codeBlocks: string[] = [];
+  let html = escaped.replace(/```([a-zA-Z0-9_-]*)[ \t]*\n([\s\S]*?)```/g, (_, rawLang, code) => {
+    const idx = codeBlocks.length;
+    const lang = (String(rawLang || 'text').trim().toLowerCase() || 'text').replace(/[^a-z0-9_-]/g, '');
+    const cleanCode = String(code || '').replace(/\n$/, '');
+    codeBlocks.push(`<pre class="astro-code" data-language="${lang}"><code>${cleanCode}</code></pre>`);
+    return `\n\n@@CODEBLOCK_${idx}@@\n\n`;
+  });
+  html = html
+    .replace(/^### (.+)$/gm, '<h3>$1</h3>')
+    .replace(/^## (.+)$/gm, '<h2>$1</h2>')
+    .replace(/^# (.+)$/gm, '<h1>$1</h1>')
+    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/`([^`\n]+)`/g, '<code>$1</code>');
+  html = html
+    .split(/\n{2,}/)
+    .map((block) => {
+      const trimmed = block.trim();
+      if (!trimmed) return '';
+      if (/^@@CODEBLOCK_\d+@@$/.test(trimmed) || /^<h[1-3]>/.test(trimmed)) return trimmed;
+      const lines = trimmed.split('\n');
+      if (lines.every((l) => /^&gt;\s?/.test(l))) {
+        return `<blockquote><p>${lines.map((l) => l.replace(/^&gt;\s?/, '')).join('<br/>')}</p></blockquote>`;
+      }
+      if (lines.every((l) => /^[-*]\s+/.test(l))) {
+        return `<ul>${lines.map((l) => `<li>${l.replace(/^[-*]\s+/, '')}</li>`).join('')}</ul>`;
+      }
+      if (lines.every((l) => /^\d+\.\s+/.test(l))) {
+        return `<ol>${lines.map((l) => `<li>${l.replace(/^\d+\.\s+/, '')}</li>`).join('')}</ol>`;
+      }
+      return `<p>${trimmed.replace(/\n/g, '<br/>')}</p>`;
+    })
+    .filter(Boolean)
+    .join('\n');
+  codeBlocks.forEach((blk, idx) => {
+    html = html.replace(`@@CODEBLOCK_${idx}@@`, () => blk);
+  });
+  return html;
+}
+
+const PRIVATE_POST_KV_PREFIX = 'private_post_v1:';
+const WORKER_PBKDF2_ITERATIONS = 100_000;
+
+interface PrivateKvPostRecord {
+  version: 1;
+  slug: string;
+  passwordSalt: string;
+  passwordHash: string;
+  bodyMarkdown: string;
+  bodyHtml: string;
+  updatedAt: string;
+}
+
+function decodeBase64Bytes(b64: string): Uint8Array<ArrayBuffer> {
+  const binary = atob(b64.replace(/\s+/g, ''));
+  const buf = new ArrayBuffer(binary.length);
+  const bytes = new Uint8Array(buf);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
+export async function hashPrivatePostPassword(
+  password: string,
+  existingSaltB64?: string
+): Promise<{ salt: string; hash: string }> {
+  const encoder = new TextEncoder();
+  const saltBytes: Uint8Array<ArrayBuffer> = existingSaltB64
+    ? decodeBase64Bytes(existingSaltB64)
+    : crypto.getRandomValues(new Uint8Array(new ArrayBuffer(16)));
+  const keyMat = await crypto.subtle.importKey('raw', encoder.encode(password), 'PBKDF2', false, ['deriveBits']);
+  const derived = await crypto.subtle.deriveBits(
+    { name: 'PBKDF2', salt: saltBytes, iterations: WORKER_PBKDF2_ITERATIONS, hash: 'SHA-256' },
+    keyMat,
+    256
+  );
+  const hashHex = Array.from(new Uint8Array(derived))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+  return {
+    salt: existingSaltB64 || bytesToBase64(saltBytes),
+    hash: hashHex,
+  };
+}
+
+export async function verifyPrivatePostPassword(
+  password: string,
+  saltB64: string,
+  expectedHash: string
+): Promise<boolean> {
+  if (!password || !saltB64 || !expectedHash) return false;
+  try {
+    const { hash } = await hashPrivatePostPassword(password, saltB64);
+    return timingSafeEqualStr(hash, expectedHash);
+  } catch {
+    return false;
+  }
+}
+
+async function encryptPostMarkdownInWorker(rawMd: string, password: string): Promise<EncryptedPostPayload> {
+  const plainHtml = renderEncryptedMarkdownInWorker(rawMd);
+  const encoder = new TextEncoder();
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const iterations = WORKER_PBKDF2_ITERATIONS;
+  const keyMat = await crypto.subtle.importKey('raw', encoder.encode(password), 'PBKDF2', false, ['deriveKey']);
+  const key = await crypto.subtle.deriveKey(
+    { name: 'PBKDF2', salt, iterations, hash: 'SHA-256' },
+    keyMat,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt']
+  );
+  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, encoder.encode(plainHtml));
+  return {
+    salt: bytesToBase64(salt),
+    iv: bytesToBase64(iv),
+    ciphertext: bytesToBase64(new Uint8Array(ct)),
+    iterations,
+  };
+}
+
 export function buildPostMarkdown(input: PublishPostInput, nowIso: string): string {
   const title = input.title.trim();
   const body = input.body.trim();
-  const autoDesc = body
-    .replace(/```[\s\S]*?```/g, '')
-    .replace(/[#>*_`[\]()!-]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 120);
+  const encrypted = Boolean(input.encrypted);
+  const isKvPrivate = Boolean(encrypted && input.encryptedStorage === 'kv');
+  const encryptedPayload = isKvPrivate ? undefined : sanitizeEncryptedPayload(input.encryptedPayload);
+  const isPreEncrypted = Boolean(encrypted && encryptedPayload);
+  const isZeroLeakEncrypted = isKvPrivate || isPreEncrypted;
+  const autoDesc = isZeroLeakEncrypted
+    ? '该文章已加密，请输入访问密码解锁阅读。'
+    : body
+        .replace(/```[\s\S]*?```/g, '')
+        .replace(/[#>*_`[\]()!-]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 120);
   const description = (input.description || '').trim() || autoDesc || title;
   const pubDate = sanitizeFrontmatterDate(input.pubDate, nowIso);
   const category = (input.category || '').trim() || '随笔';
@@ -841,7 +1013,6 @@ export function buildPostMarkdown(input: PublishPostInput, nowIso: string): stri
   const cover = (input.cover || '').trim();
   const pinned = Boolean(input.pinned);
   const draft = Boolean(input.draft);
-  const encrypted = Boolean(input.encrypted);
   const password = (input.password || '').trim();
   const passwordHint = (input.passwordHint || '').trim();
 
@@ -864,12 +1035,30 @@ export function buildPostMarkdown(input: PublishPostInput, nowIso: string): stri
   if (cover) lines.push(`cover: ${yamlStr(cover)}`);
   lines.push(`pinned: ${pinned ? 'true' : 'false'}`);
   lines.push(`draft: ${draft ? 'true' : 'false'}`);
-  if (encrypted && password) {
+  if (isKvPrivate) {
+    lines.push('encrypted: true');
+    lines.push('encryptedStorage: "kv"');
+    if (passwordHint) lines.push(`passwordHint: ${yamlStr(passwordHint)}`);
+  } else if (isPreEncrypted && encryptedPayload) {
+    lines.push('encrypted: true');
+    lines.push('encryptedStorage: "inline"');
+    lines.push('encryptedPayload:');
+    lines.push(`  salt: ${yamlStr(encryptedPayload.salt)}`);
+    lines.push(`  iv: ${yamlStr(encryptedPayload.iv)}`);
+    lines.push(`  ciphertext: ${yamlStr(encryptedPayload.ciphertext)}`);
+    lines.push(`  iterations: ${encryptedPayload.iterations || WORKER_PBKDF2_ITERATIONS}`);
+    if (passwordHint) lines.push(`passwordHint: ${yamlStr(passwordHint)}`);
+  } else if (encrypted && password) {
     lines.push('encrypted: true');
     lines.push(`password: ${yamlStr(password)}`);
     if (passwordHint) lines.push(`passwordHint: ${yamlStr(passwordHint)}`);
   }
-  lines.push('---', '', body, '');
+  const finalBody = isKvPrivate
+    ? '<!-- Private post content stored securely in Cloudflare KV -->'
+    : isPreEncrypted
+      ? '<!-- Encrypted post content stored safely in frontmatter encryptedPayload -->'
+      : body;
+  lines.push('---', '', finalBody, '');
   return lines.join('\n');
 }
 
@@ -1116,11 +1305,35 @@ async function handleAdminRoute(request: Request, env: Env, url: URL): Promise<R
         return jsonResponse({ error: `读取文件失败 (${res.status})` }, res.status === 404 ? 404 : 502);
       }
       const data = (await res.json()) as { path?: string; sha?: string; content?: string; html_url?: string };
+      const rawText = data.content ? base64ToUtf8(data.content) : '';
+      let privateBody: string | undefined;
+      let encryptedStorage: 'kv' | 'inline' | undefined;
+      let hasStoredPassword = false;
+
+      if (targetPath.startsWith('src/content/posts/') && /encryptedStorage\s*:\s*"?kv"?/i.test(rawText)) {
+        encryptedStorage = 'kv';
+        const kv = getSiteKv(env);
+        const postSlug = targetPath.replace(/^src\/content\/posts\//, '').replace(/\.(md|mdx)$/i, '');
+        if (kv && postSlug) {
+          try {
+            const storedRaw = await kv.get(`${PRIVATE_POST_KV_PREFIX}${postSlug}`);
+            if (storedRaw) {
+              const rec = JSON.parse(storedRaw) as Partial<PrivateKvPostRecord>;
+              if (typeof rec.bodyMarkdown === 'string') privateBody = rec.bodyMarkdown;
+              if (typeof rec.passwordHash === 'string' && rec.passwordHash) hasStoredPassword = true;
+            }
+          } catch {}
+        }
+      }
+
       return jsonResponse({
         path: data.path || targetPath,
         sha: data.sha || '',
-        raw: data.content ? base64ToUtf8(data.content) : '',
+        raw: rawText,
         htmlUrl: data.html_url || '',
+        ...(encryptedStorage ? { encryptedStorage } : {}),
+        ...(privateBody !== undefined ? { privateBody } : {}),
+        ...(hasStoredPassword ? { hasStoredPassword: true } : {}),
       });
     }
 
@@ -1151,6 +1364,15 @@ async function handleAdminRoute(request: Request, env: Env, url: URL): Promise<R
       if (!res.ok) {
         const errText = await res.text();
         return jsonResponse({ error: `删除失败 (${res.status})`, detail: errText.slice(0, 240) }, 502);
+      }
+      if (targetPath.startsWith('src/content/posts/')) {
+        const kv = getSiteKv(env);
+        const postSlug = targetPath.replace(/^src\/content\/posts\//, '').replace(/\.(md|mdx)$/i, '');
+        if (kv && postSlug) {
+          try {
+            await kv.delete(`${PRIVATE_POST_KV_PREFIX}${postSlug}`);
+          } catch {}
+        }
       }
       const data = (await res.json()) as { commit?: { html_url?: string } };
       return jsonResponse({ ok: true, path: targetPath, commitUrl: data.commit?.html_url || '' });
@@ -1188,18 +1410,78 @@ async function handleAdminRoute(request: Request, env: Env, url: URL): Promise<R
     let markdown: string;
     let commitMsg: string;
     let sitePath: string;
+    let pendingKvRecord: { key: string; value: string } | null = null;
+    let deleteKvKeyOnSuccess: string | null = null;
 
     if (kind === 'post') {
       const title = typeof payload.title === 'string' ? payload.title.trim() : '';
       const bodyText = typeof payload.body === 'string' ? payload.body.trim() : '';
+      const wantsEncrypted = Boolean(payload.encrypted);
+      const rawPassword = typeof payload.password === 'string' ? payload.password.trim() : '';
+      const requestedStorage = payload.storage === 'inline' ? 'inline' : 'kv';
+      let encryptedPayload = sanitizeEncryptedPayload(payload.encryptedPayload);
+
       if (!title) return jsonResponse({ error: '请填写文章标题' }, 400);
-      if (!bodyText) return jsonResponse({ error: '请填写文章正文' }, 400);
 
       const rawSlug = typeof payload.slug === 'string' ? payload.slug : '';
       const slug = sanitizeSlug(rawSlug, `post-${stamp}`);
       targetPath = isEditing ? existingPath : `src/content/posts/${slug}.md`;
       const finalSlug = targetPath.replace(/^src\/content\/posts\//, '').replace(/\.(md|mdx)$/i, '');
       sitePath = `/posts/${finalSlug}`;
+
+      const kv = getSiteKv(env);
+      const kvKey = `${PRIVATE_POST_KV_PREFIX}${finalSlug}`;
+      let resolvedStorage: 'kv' | 'inline' | undefined;
+
+      if (wantsEncrypted) {
+        if (kv && requestedStorage === 'kv') {
+          if (!bodyText) return jsonResponse({ error: '请填写文章正文' }, 400);
+          let passwordSalt = '';
+          let passwordHash = '';
+          if (rawPassword) {
+            const hashed = await hashPrivatePostPassword(rawPassword);
+            passwordSalt = hashed.salt;
+            passwordHash = hashed.hash;
+          } else if (isEditing) {
+            try {
+              const prevRaw = await kv.get(kvKey);
+              if (prevRaw) {
+                const prevRec = JSON.parse(prevRaw) as Partial<PrivateKvPostRecord>;
+                if (prevRec.passwordSalt && prevRec.passwordHash) {
+                  passwordSalt = prevRec.passwordSalt;
+                  passwordHash = prevRec.passwordHash;
+                }
+              }
+            } catch {}
+          }
+          if (!passwordSalt || !passwordHash) {
+            return jsonResponse({ error: '加密文章请填写访问密码' }, 400);
+          }
+          const kvRecord: PrivateKvPostRecord = {
+            version: 1,
+            slug: finalSlug,
+            passwordSalt,
+            passwordHash,
+            bodyMarkdown: bodyText,
+            bodyHtml: renderEncryptedMarkdownInWorker(bodyText),
+            updatedAt: nowIso,
+          };
+          pendingKvRecord = { key: kvKey, value: JSON.stringify(kvRecord) };
+          resolvedStorage = 'kv';
+        } else {
+          if (!encryptedPayload) {
+            if (!rawPassword) return jsonResponse({ error: '加密文章请填写访问密码' }, 400);
+            if (!bodyText) return jsonResponse({ error: '请填写文章正文' }, 400);
+            encryptedPayload = await encryptPostMarkdownInWorker(bodyText, rawPassword);
+          }
+          resolvedStorage = 'inline';
+        }
+      } else {
+        if (!bodyText) return jsonResponse({ error: '请填写文章正文' }, 400);
+        if (isEditing && kv) {
+          deleteKvKeyOnSuccess = kvKey;
+        }
+      }
 
       markdown = buildPostMarkdown(
         {
@@ -1212,10 +1494,11 @@ async function handleAdminRoute(request: Request, env: Env, url: URL): Promise<R
           cover: typeof payload.cover === 'string' ? payload.cover : '',
           pinned: Boolean(payload.pinned),
           draft: Boolean(payload.draft),
-          encrypted: Boolean(payload.encrypted),
-          password: typeof payload.password === 'string' ? payload.password : '',
+          encrypted: wantsEncrypted,
+          encryptedStorage: resolvedStorage,
+          encryptedPayload: resolvedStorage === 'inline' ? encryptedPayload : undefined,
           passwordHint: typeof payload.passwordHint === 'string' ? payload.passwordHint : '',
-          body: bodyText,
+          body: wantsEncrypted ? '' : bodyText,
         },
         nowIso
       );
@@ -1282,12 +1565,30 @@ async function handleAdminRoute(request: Request, env: Env, url: URL): Promise<R
       content?: { path?: string; sha?: string };
       commit?: { html_url?: string };
     };
+    const kv = getSiteKv(env);
+    if (pendingKvRecord && kv) {
+      try {
+        await kv.put(pendingKvRecord.key, pendingKvRecord.value);
+      } catch (err) {
+        return jsonResponse(
+          {
+            error: `文章目录已提交到 GitHub，但写入私有 KV 正文失败：${err instanceof Error ? err.message : '未知错误'}`,
+          },
+          502
+        );
+      }
+    } else if (deleteKvKeyOnSuccess && kv) {
+      try {
+        await kv.delete(deleteKvKeyOnSuccess);
+      } catch {}
+    }
     return jsonResponse({
       ok: true,
       path: putData.content?.path || targetPath,
       sha: putData.content?.sha || '',
       commitUrl: putData.commit?.html_url || '',
       sitePath,
+      encryptedStorage: pendingKvRecord ? 'kv' : undefined,
     });
   }
 
@@ -1723,6 +2024,20 @@ async function handleAdminRoute(request: Request, env: Env, url: URL): Promise<R
         return jsonResponse({ error: '尚未在 Cloudflare 绑定 R2 存储桶（变量名：MODEL_R2）' }, 503);
       }
       try {
+        // Optional scoped cleanup for a cancelled/aborted versioned upload (never deletes active manifest/model)
+        const rawPrefix = (url.searchParams.get('prefix') || '').trim();
+        if (rawPrefix) {
+          if (!/^mmd\/v-[a-z0-9_-]{3,40}\/$/i.test(rawPrefix)) {
+            return jsonResponse({ error: '非法版本目录前缀' }, 400);
+          }
+          const active = await resolveActiveModelStatus(env);
+          if (active.available && active.entryKey.startsWith(rawPrefix)) {
+            return jsonResponse({ error: '无法清理当前正在线上生效的模型版本' }, 409);
+          }
+          const deletedCount = await deleteR2PrefixObjects(modelBucket, rawPrefix, new Set([MODEL_R2_MANIFEST_KEY]));
+          return jsonResponse({ ok: true, deletedCount, scopedPrefix: rawPrefix });
+        }
+
         let deletedCount = await deleteR2PrefixObjects(modelBucket, 'mmd/', new Set());
         // Also clear any manually uploaded model files outside mmd/ that auto-discovery picked up
         const residual = await resolveActiveModelStatus(env);
@@ -1762,6 +2077,30 @@ async function handleAdminRoute(request: Request, env: Env, url: URL): Promise<R
       return jsonResponse({ error: `单文件体积超出限制（最大 ${Math.round(MAX_MODEL_FILE_BYTES / 1024 / 1024)} MB）` }, 413);
     }
     try {
+      const contentType = guessModelAssetContentType(key);
+      // Stream directly to R2 when Content-Length is known & bounded (avoids 2x RAM spike on large .pmx files)
+      if (request.body && Number.isFinite(contentLen) && contentLen > 0 && contentLen <= MAX_MODEL_FILE_BYTES) {
+        let streamedBytes = 0;
+        const limiter = new TransformStream<Uint8Array, Uint8Array>({
+          transform(chunk, controller) {
+            streamedBytes += chunk.byteLength;
+            if (streamedBytes > MAX_MODEL_FILE_BYTES) {
+              controller.error(new Error('MODEL_FILE_TOO_LARGE'));
+              return;
+            }
+            controller.enqueue(chunk);
+          },
+        });
+        await modelBucket.put(key, request.body.pipeThrough(limiter), {
+          httpMetadata: { contentType },
+        });
+        if (streamedBytes === 0) {
+          await modelBucket.delete(key);
+          return jsonResponse({ error: '文件内容为空' }, 400);
+        }
+        return jsonResponse({ ok: true, key, size: streamedBytes });
+      }
+
       const bytes = await readBytesWithLimit(new Response(request.body), MAX_MODEL_FILE_BYTES);
       if (bytes === null) {
         return jsonResponse({ error: `单文件体积超出限制（最大 ${Math.round(MAX_MODEL_FILE_BYTES / 1024 / 1024)} MB）` }, 413);
@@ -1770,10 +2109,13 @@ async function handleAdminRoute(request: Request, env: Env, url: URL): Promise<R
         return jsonResponse({ error: '文件内容为空' }, 400);
       }
       await modelBucket.put(key, bytes, {
-        httpMetadata: { contentType: guessModelAssetContentType(key) },
+        httpMetadata: { contentType },
       });
       return jsonResponse({ ok: true, key, size: bytes.byteLength });
     } catch (err) {
+      if (err instanceof Error && err.message === 'MODEL_FILE_TOO_LARGE') {
+        return jsonResponse({ error: `单文件体积超出限制（最大 ${Math.round(MAX_MODEL_FILE_BYTES / 1024 / 1024)} MB）` }, 413);
+      }
       return jsonResponse(
         { error: err instanceof Error ? `写入 R2 失败：${err.message}` : '写入 R2 失败' },
         502
@@ -2331,8 +2673,29 @@ async function handleBangumiSearch(q: string, kind: string): Promise<Response> {
 /* ============================================================================
    Real-Time Moment Likes API (Cloudflare KV persistent counter)
    ============================================================================ */
+async function checkIpRateLimit(scope: string, ip: string, maxRequests: number, windowSec: number): Promise<boolean> {
+  const edgeCache = getEdgeCache();
+  if (!edgeCache) return true;
+  const bucket = Math.floor(Date.now() / (windowSec * 1000));
+  const key = new Request(
+    `https://rl-cache.sonetto.internal/v1/${encodeURIComponent(scope)}/${md5Hex(ip)}/${bucket}`
+  );
+  try {
+    const hit = await edgeCache.match(key);
+    const count = hit ? Math.max(0, Number(await hit.text()) || 0) : 0;
+    if (count >= maxRequests) return false;
+    await edgeCache.put(
+      key,
+      new Response(String(count + 1), {
+        headers: { 'Cache-Control': `public, max-age=${windowSec}` },
+      })
+    );
+  } catch {}
+  return true;
+}
+
 export function isValidLikeId(id: string): boolean {
-  return /^[a-zA-Z0-9._-]{1,120}$/.test(id) && !id.includes('..');
+  return /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$/.test(id) && !id.includes('..');
 }
 
 async function readLikeCount(kv: KVNamespaceLike, id: string): Promise<number> {
@@ -2377,6 +2740,12 @@ async function handleLikesRoute(request: Request, env: Env, url: URL): Promise<R
   if (request.method === 'POST') {
     if (!isSameOriginBrowserRequest(request, url, true)) {
       return jsonResponse({ error: 'Cross-origin request rejected' }, 403);
+    }
+
+    const clientIp = (request.headers.get('CF-Connecting-IP') || 'unknown').trim();
+    const allowed = await checkIpRateLimit('likes', clientIp, 20, 60);
+    if (!allowed) {
+      return jsonResponse({ error: '操作过于频繁，请稍后再试' }, 429);
     }
 
     let body: { id?: string; action?: string };
@@ -2445,14 +2814,20 @@ export function isSafePublicHttpsUrl(raw: string): boolean {
   return true;
 }
 
+function matchesDomain(host: string, domain: string): boolean {
+  return host === domain || host.endsWith(`.${domain}`);
+}
+
 function isAllowedMusicCdnHost(host: string): boolean {
   const h = host.toLowerCase();
   return (
-    h.endsWith('music.126.net') ||
-    h.endsWith('gtimg.cn') ||
-    h.endsWith('y.qq.com') ||
-    h.endsWith('kugou.com') ||
-    h.endsWith('kuwo.cn')
+    matchesDomain(h, 'music.126.net') ||
+    matchesDomain(h, 'gtimg.cn') ||
+    matchesDomain(h, 'y.qq.com') ||
+    matchesDomain(h, 'qqmusic.qq.com') ||
+    matchesDomain(h, 'kugou.com') ||
+    matchesDomain(h, 'kuwo.cn') ||
+    matchesDomain(h, 'qianqian.com')
   );
 }
 
@@ -2601,13 +2976,20 @@ const ALLOWED_PROXY_IMAGE_MIMES = new Set([
 ]);
 const MAX_PROXY_IMAGE_BYTES = 15 * 1024 * 1024;
 
-async function handleImageCorsProxyRoute(request: Request, url: URL): Promise<Response> {
+async function handleImageCorsProxyRoute(request: Request, env: Env, url: URL): Promise<Response> {
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     return jsonResponse({ error: 'Method Not Allowed' }, 405);
   }
   // Restrict CORS image proxy strictly to same-origin browser usage (prevents open-proxy abuse)
   if (!isSameOriginBrowserRequest(request, url, true)) {
     return jsonResponse({ error: 'Cross-origin image proxy forbidden' }, 403);
+  }
+  if (isTurnstileEnabled(env) && !(await hasValidHumanPass(request, env))) {
+    return jsonResponse({ error: 'Human verification required' }, 403);
+  }
+  const clientIp = (request.headers.get('CF-Connecting-IP') || 'unknown').trim();
+  if (!(await checkIpRateLimit('image-cors', clientIp, 90, 60))) {
+    return jsonResponse({ error: 'Too many image proxy requests' }, 429);
   }
   const rawTarget = (url.searchParams.get('url') || '').trim();
   const target = toHttpsUrl(rawTarget);
@@ -2894,19 +3276,32 @@ async function handleReverse1999WallpapersRoute(request: Request, env: Env, url:
     const poolCacheUrl = 'https://r1999-cache.sonetto.internal/v1/pool';
 
     if (!forceRefresh) {
-      if (kv) {
-        try {
-          const cached = await kv.get(poolKvKey);
-          if (cached) {
-            return jsonResponse(JSON.parse(cached), 200, 'public, max-age=300, s-maxage=1800');
-          }
-        } catch {}
-      }
       if (edgeCache) {
         try {
           const hit = await edgeCache.match(poolCacheUrl);
           if (hit) {
             return jsonResponse(await hit.json(), 200, 'public, max-age=300, s-maxage=1800');
+          }
+        } catch {}
+      }
+      if (kv) {
+        try {
+          const cached = await kv.get(poolKvKey);
+          if (cached) {
+            if (edgeCache) {
+              edgeCache
+                .put(
+                  poolCacheUrl,
+                  new Response(cached, {
+                    headers: {
+                      'Content-Type': 'application/json; charset=utf-8',
+                      'Cache-Control': `public, max-age=${REVERSE1999_POOL_CACHE_TTL_SEC}`,
+                    },
+                  })
+                )
+                .catch(() => {});
+            }
+            return jsonResponse(JSON.parse(cached), 200, 'public, max-age=300, s-maxage=1800');
           }
         } catch {}
       }
@@ -2958,19 +3353,32 @@ async function handleReverse1999WallpapersRoute(request: Request, env: Env, url:
   const cacheUrl = `https://r1999-cache.sonetto.internal/v1/p${page}_s${pageSize}`;
 
   if (!forceRefresh) {
-    if (kv) {
-      try {
-        const cached = await kv.get(kvKey);
-        if (cached) {
-          return jsonResponse(JSON.parse(cached), 200, 'public, max-age=120, s-maxage=600');
-        }
-      } catch {}
-    }
     if (edgeCache) {
       try {
         const hit = await edgeCache.match(cacheUrl);
         if (hit) {
           return jsonResponse(await hit.json(), 200, 'public, max-age=120, s-maxage=600');
+        }
+      } catch {}
+    }
+    if (kv) {
+      try {
+        const cached = await kv.get(kvKey);
+        if (cached) {
+          if (edgeCache) {
+            edgeCache
+              .put(
+                cacheUrl,
+                new Response(cached, {
+                  headers: {
+                    'Content-Type': 'application/json; charset=utf-8',
+                    'Cache-Control': `public, max-age=${REVERSE1999_CACHE_TTL_SEC}`,
+                  },
+                })
+              )
+              .catch(() => {});
+          }
+          return jsonResponse(JSON.parse(cached), 200, 'public, max-age=120, s-maxage=600');
         }
       } catch {}
     }
@@ -3042,23 +3450,47 @@ export interface ParsedRssFeedPayload {
   error?: string;
 }
 
-function decodeXmlEntities(input: string): string {
+function safeFromCodePoint(code: number): string {
+  if (!Number.isInteger(code) || code < 0 || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) {
+    return '';
+  }
+  try {
+    return String.fromCodePoint(code);
+  } catch {
+    return '';
+  }
+}
+
+function decodeXmlEntitiesOnly(input: string): string {
   return input
-    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
-    .replace(/&#x([0-9a-fA-F]+);/g, (_m, hex) => {
-      const code = Number.parseInt(hex, 16);
-      return Number.isFinite(code) ? String.fromCodePoint(code) : '';
-    })
-    .replace(/&#(\d+);/g, (_m, dec) => {
-      const code = Number.parseInt(dec, 10);
-      return Number.isFinite(code) ? String.fromCodePoint(code) : '';
-    })
+    .replace(/&#x([0-9a-fA-F]{1,8});/g, (_m, hex) => safeFromCodePoint(Number.parseInt(hex, 16)))
+    .replace(/&#(\d{1,10});/g, (_m, dec) => safeFromCodePoint(Number.parseInt(dec, 10)))
     .replace(/&quot;/g, '"')
     .replace(/&apos;/g, "'")
     .replace(/&#39;/g, "'")
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
     .replace(/&amp;/g, '&');
+}
+
+function decodeXmlEntities(input: string): string {
+  if (!input) return '';
+  let out = '';
+  let lastIdx = 0;
+  const cdataRe = /<!\[CDATA\[([\s\S]*?)\]\]>/g;
+  let m: RegExpExecArray | null;
+  while ((m = cdataRe.exec(input)) !== null) {
+    if (m.index > lastIdx) {
+      out += decodeXmlEntitiesOnly(input.slice(lastIdx, m.index));
+    }
+    // Preserve raw CDATA content verbatim so HTML entities like &lt;script&gt; inside code examples stay escaped
+    out += m[1];
+    lastIdx = cdataRe.lastIndex;
+  }
+  if (lastIdx < input.length) {
+    out += decodeXmlEntitiesOnly(input.slice(lastIdx));
+  }
+  return out;
 }
 
 function stripHtmlTags(html: string): string {
@@ -3084,18 +3516,29 @@ const RSS_DROP_SUBTREE_TAGS = new Set([
   'noscript', 'template', 'form', 'input', 'button', 'textarea', 'select',
 ]);
 
-function sanitizeRssAttrUrl(raw: string, allowMailto: boolean): string {
-  const decoded = decodeXmlEntities(raw)
+function sanitizeRssAttrUrl(raw: string, allowMailto: boolean, baseUrl?: string): string {
+  const decoded = decodeXmlEntitiesOnly(raw)
     .replace(/[\u0000-\u001f\u007f]+/g, '')
     .trim();
   if (!decoded) return '';
-  if (/^https?:\/\//i.test(decoded)) {
-    return toHttpsUrl(decoded);
-  }
   if (allowMailto && /^mailto:[^\s]+$/i.test(decoded)) {
     return decoded;
   }
-  return '';
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(decoded) && !/^https?:/i.test(decoded)) {
+    return '';
+  }
+  try {
+    const resolved = /^https?:\/\//i.test(decoded)
+      ? new URL(decoded)
+      : baseUrl && /^https?:\/\//i.test(baseUrl)
+        ? new URL(decoded, baseUrl)
+        : null;
+    if (!resolved) return '';
+    if (resolved.protocol !== 'https:' && resolved.protocol !== 'http:') return '';
+    return toHttpsUrl(resolved.toString());
+  } catch {
+    return '';
+  }
 }
 
 function escapeHtmlAttrSafe(str: string): string {
@@ -3118,7 +3561,7 @@ function parseTagAttributes(attrSrc: string): Map<string, string> {
   return attrs;
 }
 
-export function sanitizeRssHtml(rawHtml: string): string {
+export function sanitizeRssHtml(rawHtml: string, baseUrl?: string): string {
   if (!rawHtml) return '';
   let out = '';
   const dropStack: string[] = [];
@@ -3164,19 +3607,19 @@ export function sanitizeRssHtml(rawHtml: string): string {
     const cleanAttrs: string[] = [];
 
     if (tag === 'a') {
-      const safeHref = sanitizeRssAttrUrl(attrs.get('href') || '', true);
+      const safeHref = sanitizeRssAttrUrl(attrs.get('href') || '', true, baseUrl);
       if (safeHref) cleanAttrs.push(`href="${escapeHtmlAttrSafe(safeHref)}"`);
       const title = (attrs.get('title') || '').trim();
-      if (title) cleanAttrs.push(`title="${escapeHtmlAttrSafe(decodeXmlEntities(title).slice(0, 200))}"`);
+      if (title) cleanAttrs.push(`title="${escapeHtmlAttrSafe(decodeXmlEntitiesOnly(title).slice(0, 200))}"`);
       cleanAttrs.push('target="_blank"', 'rel="noopener noreferrer"');
     } else if (tag === 'img') {
-      const safeSrc = sanitizeRssAttrUrl(attrs.get('src') || '', false);
+      const safeSrc = sanitizeRssAttrUrl(attrs.get('src') || '', false, baseUrl);
       if (!safeSrc) continue;
       cleanAttrs.push(`src="${escapeHtmlAttrSafe(safeSrc)}"`);
       const alt = (attrs.get('alt') || '').trim();
-      if (alt) cleanAttrs.push(`alt="${escapeHtmlAttrSafe(decodeXmlEntities(alt).slice(0, 240))}"`);
+      if (alt) cleanAttrs.push(`alt="${escapeHtmlAttrSafe(decodeXmlEntitiesOnly(alt).slice(0, 240))}"`);
       const title = (attrs.get('title') || '').trim();
-      if (title) cleanAttrs.push(`title="${escapeHtmlAttrSafe(decodeXmlEntities(title).slice(0, 200))}"`);
+      if (title) cleanAttrs.push(`title="${escapeHtmlAttrSafe(decodeXmlEntitiesOnly(title).slice(0, 200))}"`);
       const width = (attrs.get('width') || '').trim();
       const height = (attrs.get('height') || '').trim();
       if (/^\d{1,4}$/.test(width)) cleanAttrs.push(`width="${width}"`);
@@ -3189,7 +3632,7 @@ export function sanitizeRssHtml(rawHtml: string): string {
       if (/^\d{1,2}$/.test(rowspan)) cleanAttrs.push(`rowspan="${rowspan}"`);
     } else if (tag === 'abbr') {
       const title = (attrs.get('title') || '').trim();
-      if (title) cleanAttrs.push(`title="${escapeHtmlAttrSafe(decodeXmlEntities(title).slice(0, 200))}"`);
+      if (title) cleanAttrs.push(`title="${escapeHtmlAttrSafe(decodeXmlEntitiesOnly(title).slice(0, 200))}"`);
     }
 
     const attrStr = cleanAttrs.length > 0 ? ` ${cleanAttrs.join(' ')}` : '';
@@ -3214,23 +3657,69 @@ function extractFirstImageSrc(html: string): string {
   return /^https?:\/\//i.test(candidate) ? toHttpsUrl(candidate) : '';
 }
 
+function extractAtomPreferredLink(block: string, baseUrl?: string): string {
+  const linkRe = /<link\b([^>]*)\/?>/gi;
+  let fallback = '';
+  let m: RegExpExecArray | null;
+  while ((m = linkRe.exec(block)) !== null) {
+    const attrs = parseTagAttributes(m[1] || '');
+    const href = sanitizeRssAttrUrl(attrs.get('href') || '', false, baseUrl);
+    if (!href) continue;
+    const rel = (attrs.get('rel') || '').trim().toLowerCase();
+    if (!rel || rel === 'alternate') {
+      return href;
+    }
+    if (!fallback && rel !== 'self' && rel !== 'enclosure' && rel !== 'hub' && rel !== 'replies') {
+      fallback = href;
+    }
+  }
+  return fallback;
+}
+
+function extractImageEnclosureUrl(block: string, baseUrl?: string): string {
+  const encRe = /<(?:enclosure|media:content|media:thumbnail)\b([^>]*)\/?>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = encRe.exec(block)) !== null) {
+    const fullTag = m[0].toLowerCase();
+    const attrs = parseTagAttributes(m[1] || '');
+    const rawUrl = attrs.get('url') || '';
+    const safeUrl = sanitizeRssAttrUrl(rawUrl, false, baseUrl);
+    if (!safeUrl) continue;
+    const type = (attrs.get('type') || '').trim().toLowerCase();
+    const medium = (attrs.get('medium') || '').trim().toLowerCase();
+    const isThumbnail = fullTag.startsWith('<media:thumbnail');
+    const isImageMime = type.startsWith('image/');
+    const isNonImageMime = Boolean(type) && !isImageMime;
+    const isImageExt = /\.(?:png|jpe?g|webp|gif|avif)(?:[?#]|$)/i.test(safeUrl);
+    if (isThumbnail || isImageMime || medium === 'image' || (!isNonImageMime && isImageExt)) {
+      return safeUrl;
+    }
+  }
+  return '';
+}
+
 export function parseRssOrAtomXml(xml: string, id: string, feedUrl: string, fallbackSiteUrl = ''): ParsedRssFeedPayload {
   const isAtom = /<feed[\s>]/i.test(xml) && !/<rss[\s>]/i.test(xml);
   const channelHeader = isAtom
     ? xml.split(/<entry[\s>]/i)[0] || xml
     : xml.split(/<item[\s>]/i)[0] || xml;
 
+  const safeFallbackSite = sanitizeRssAttrUrl(fallbackSiteUrl || feedUrl, false);
   const title = extractXmlTag(channelHeader, 'title') || id;
-  let siteUrl = fallbackSiteUrl;
+  let rawSiteUrl = '';
   if (isAtom) {
-    const altLink = channelHeader.match(/<link\b[^>]*href\s*=\s*(?:"([^"]+)"|'([^']+)')[^>]*>/i);
-    siteUrl = (altLink?.[1] || altLink?.[2] || fallbackSiteUrl).trim();
+    rawSiteUrl = extractAtomPreferredLink(channelHeader, safeFallbackSite);
   } else {
-    siteUrl = extractXmlTag(channelHeader, 'link') || fallbackSiteUrl;
+    rawSiteUrl = sanitizeRssAttrUrl(extractXmlTag(channelHeader, 'link'), false, safeFallbackSite);
   }
+  const siteUrl = rawSiteUrl || safeFallbackSite;
   const description = stripHtmlTags(extractXmlTag(channelHeader, 'description') || extractXmlTag(channelHeader, 'subtitle'));
   const imageBlock = channelHeader.match(/<image\b[^>]*>([\s\S]*?)<\/image>/i)?.[1] || '';
-  const icon = toHttpsUrl(extractXmlTag(imageBlock, 'url') || extractXmlTag(channelHeader, 'icon') || extractXmlTag(channelHeader, 'logo'));
+  const icon = sanitizeRssAttrUrl(
+    extractXmlTag(imageBlock, 'url') || extractXmlTag(channelHeader, 'icon') || extractXmlTag(channelHeader, 'logo'),
+    false,
+    siteUrl
+  );
   const updatedAt = extractXmlTag(channelHeader, 'lastBuildDate') || extractXmlTag(channelHeader, 'updated') || extractXmlTag(channelHeader, 'pubDate');
 
   const itemRegex = isAtom ? /<entry\b[^>]*>([\s\S]*?)<\/entry>/gi : /<item\b[^>]*>([\s\S]*?)<\/item>/gi;
@@ -3242,26 +3731,27 @@ export function parseRssOrAtomXml(xml: string, id: string, feedUrl: string, fall
     const itemTitle = stripHtmlTags(extractXmlTag(block, 'title')) || '无标题';
     let link = '';
     if (isAtom) {
-      const mLink = block.match(/<link\b[^>]*href\s*=\s*(?:"([^"]+)"|'([^']+)')[^>]*>/i);
-      link = (mLink?.[1] || mLink?.[2] || '').trim();
+      link = extractAtomPreferredLink(block, siteUrl);
     } else {
-      link = extractXmlTag(block, 'link') || extractXmlTag(block, 'guid');
+      link =
+        sanitizeRssAttrUrl(extractXmlTag(block, 'link'), false, siteUrl) ||
+        sanitizeRssAttrUrl(extractXmlTag(block, 'guid'), false, siteUrl);
     }
+    const safeLink = link || siteUrl;
     const pubDate = extractXmlTag(block, 'pubDate') || extractXmlTag(block, 'published') || extractXmlTag(block, 'updated');
     const rawDesc = extractXmlTag(block, 'description') || extractXmlTag(block, 'summary');
     const rawEncoded = extractXmlTag(block, 'content:encoded') || extractXmlTag(block, 'content');
     const richRaw = rawEncoded || rawDesc;
-    const sanitized = sanitizeRssHtml(richRaw);
+    const sanitized = sanitizeRssHtml(richRaw, safeLink || feedUrl);
 
-    const enclosureImg = block.match(/<(?:enclosure|media:content)\b[^>]*url\s*=\s*(?:"([^"]+)"|'([^']+)')[^>]*>/i);
-    const cover = extractFirstImageSrc(sanitized) || toHttpsUrl(enclosureImg?.[1] || enclosureImg?.[2] || '');
+    const cover = extractFirstImageSrc(sanitized) || extractImageEnclosureUrl(block, safeLink || feedUrl);
 
     const plainSummary = stripHtmlTags(rawDesc || sanitized);
     const summary = plainSummary.length > 220 ? `${plainSummary.slice(0, 220).trim()}…` : plainSummary;
 
     items.push({
       title: itemTitle,
-      link: /^https?:\/\//i.test(link) ? link : siteUrl,
+      link: safeLink,
       pubDate,
       summary,
       cover,
@@ -3308,19 +3798,32 @@ async function handleRssFeedRoute(request: Request, env: Env, url: URL): Promise
   const edgeCache = getEdgeCache();
 
   if (!forceRefresh) {
-    if (kv) {
-      try {
-        const cached = await kv.get(kvKey);
-        if (cached) {
-          return jsonResponse(JSON.parse(cached), 200, 'public, max-age=180, s-maxage=900');
-        }
-      } catch {}
-    }
     if (edgeCache) {
       try {
         const hit = await edgeCache.match(cacheUrl);
         if (hit) {
           return jsonResponse(await hit.json(), 200, 'public, max-age=180, s-maxage=900');
+        }
+      } catch {}
+    }
+    if (kv) {
+      try {
+        const cached = await kv.get(kvKey);
+        if (cached) {
+          if (edgeCache) {
+            edgeCache
+              .put(
+                cacheUrl,
+                new Response(cached, {
+                  headers: {
+                    'Content-Type': 'application/json; charset=utf-8',
+                    'Cache-Control': `public, max-age=${RSS_FEED_CACHE_TTL_SEC}`,
+                  },
+                })
+              )
+              .catch(() => {});
+          }
+          return jsonResponse(JSON.parse(cached), 200, 'public, max-age=180, s-maxage=900');
         }
       } catch {}
     }
@@ -4051,6 +4554,7 @@ interface CoListenRoomState {
   hostPeerId?: string;
   members: Record<string, number>;
   memberProfiles?: Record<string, CoListenMemberProfile>;
+  peerSecrets?: Record<string, string>;
   reactions?: CoListenReaction[];
   queue?: CoListenQueueItem[];
 }
@@ -4059,6 +4563,57 @@ const ALLOWED_ROOM_REACTIONS = new Set(['🎵', '❤️', '✨', '🔥', '🌙']
 const COLISTEN_REACTION_TTL_MS = 25_000;
 const COLISTEN_MAX_REACTIONS = 16;
 const COLISTEN_MAX_QUEUE = 20;
+const FORBIDDEN_PROTO_KEYS = new Set([
+  '__proto__',
+  'constructor',
+  'prototype',
+  'tostring',
+  'valueof',
+  'hasownproperty',
+  'isprototypeof',
+  'propertyisenumerable',
+  'tolocalestring',
+  '__definegetter__',
+  '__definesetter__',
+  '__lookupgetter__',
+  '__lookupsetter__',
+]);
+
+function hasOwn(obj: unknown, key: string): boolean {
+  return Boolean(obj && typeof obj === 'object' && Object.prototype.hasOwnProperty.call(obj, key));
+}
+
+function sanitizePeerId(raw: unknown): string {
+  const cleaned = typeof raw === 'string' ? raw.trim() : '';
+  if (!/^[a-zA-Z0-9_-]{3,40}$/.test(cleaned)) return '';
+  if (FORBIDDEN_PROTO_KEYS.has(cleaned.toLowerCase())) return '';
+  return cleaned;
+}
+
+function generatePeerSecret(): string {
+  const bytes = new Uint8Array(18);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function hashPeerSecret(secret: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`sonetto-room-peer-v1:${secret}`));
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function verifyRoomPeerSecret(room: CoListenRoomState, peerId: string, provided: unknown): Promise<boolean> {
+  if (typeof provided !== 'string' || provided.length < 16 || provided.length > 128) return false;
+  if (!room.peerSecrets || !hasOwn(room.peerSecrets, peerId)) return false;
+  const expected = room.peerSecrets[peerId];
+  if (typeof expected !== 'string' || !/^[0-9a-f]{64}$/.test(expected)) return false;
+  const actual = await hashPeerSecret(provided);
+  return timingSafeEqualStr(actual, expected);
+}
+
+function toPublicRoomState(room: CoListenRoomState): Omit<CoListenRoomState, 'peerSecrets'> {
+  const { peerSecrets: _omit, ...publicRoom } = room;
+  return publicRoom;
+}
 
 function generateRoomCode(): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -4096,11 +4651,23 @@ function sanitizePeerStatus(raw: unknown): string {
     : '';
 }
 
-function sanitizeRoomMediaUrl(raw: string, maxLen: number): string {
+function sanitizeRoomMediaUrl(raw: string, maxLen: number, kind: 'cover' | 'audio' | 'lrc' = 'audio'): string {
   const cleaned = toHttpsUrl(raw).slice(0, maxLen);
   if (!cleaned) return '';
-  if (cleaned.startsWith('/') && !cleaned.startsWith('//')) return cleaned;
-  return isSafePublicHttpsUrl(cleaned) ? cleaned : '';
+  if (cleaned.startsWith('/') && !cleaned.startsWith('//') && !cleaned.includes('..')) {
+    if (kind === 'cover' && (cleaned.startsWith('/images/') || cleaned.startsWith('/api/music/cover?'))) {
+      return cleaned;
+    }
+    return '';
+  }
+  if (!isSafePublicHttpsUrl(cleaned)) return '';
+  try {
+    const host = new URL(cleaned).hostname.toLowerCase();
+    if (isAllowedMusicCdnHost(host) || isAllowedMetingHost(host)) {
+      return cleaned;
+    }
+  } catch {}
+  return '';
 }
 
 function pruneRoomReactions(raw: unknown, now: number): CoListenReaction[] {
@@ -4141,15 +4708,15 @@ function sanitizeRoomQueue(raw: unknown): CoListenQueueItem[] {
     const rec = item as Record<string, unknown>;
     const id = typeof rec.id === 'string' ? rec.id.trim().slice(0, 40) : '';
     const title = typeof rec.title === 'string' ? rec.title.replace(/[\r\n\t<>]/g, '').trim().slice(0, 140) : '';
-    const src = sanitizeRoomMediaUrl(typeof rec.src === 'string' ? rec.src.trim() : '', 600);
+    const src = sanitizeRoomMediaUrl(typeof rec.src === 'string' ? rec.src.trim() : '', 600, 'audio');
     if (!id || !title || !src) continue;
-    const requestedByPeerId =
-      typeof rec.requestedByPeerId === 'string' ? rec.requestedByPeerId.trim().slice(0, 40) : 'peer';
+    const requestedByPeerId = sanitizePeerId(rec.requestedByPeerId) || 'peer-guest';
     const rawVotes = Array.isArray(rec.votes) ? rec.votes : [];
     const voteSet = new Set<string>();
     for (const v of rawVotes) {
-      if (typeof v === 'string' && v.trim()) {
-        voteSet.add(v.trim().slice(0, 40));
+      const safeVoter = sanitizePeerId(v);
+      if (safeVoter) {
+        voteSet.add(safeVoter);
         if (voteSet.size >= 8) break;
       }
     }
@@ -4159,9 +4726,9 @@ function sanitizeRoomQueue(raw: unknown): CoListenQueueItem[] {
       title,
       artist: typeof rec.artist === 'string' ? rec.artist.replace(/[\r\n\t<>]/g, '').trim().slice(0, 120) : '',
       album: typeof rec.album === 'string' ? rec.album.replace(/[\r\n\t<>]/g, '').trim().slice(0, 120) : '',
-      cover: sanitizeRoomMediaUrl(typeof rec.cover === 'string' ? rec.cover.trim() : '', 400),
+      cover: sanitizeRoomMediaUrl(typeof rec.cover === 'string' ? rec.cover.trim() : '', 400, 'cover'),
       src,
-      lrc: sanitizeRoomMediaUrl(typeof rec.lrc === 'string' ? rec.lrc.trim() : '', 600),
+      lrc: sanitizeRoomMediaUrl(typeof rec.lrc === 'string' ? rec.lrc.trim() : '', 600, 'lrc'),
       songId: typeof rec.songId === 'string' ? rec.songId.trim().slice(0, 24) : '',
       requestedByPeerId,
       requestedByName: sanitizePeerName(rec.requestedByName, requestedByPeerId),
@@ -4186,15 +4753,22 @@ function syncRoomMembers(
     forceWrite?: boolean;
   }
 ): { changed: boolean; memberList: CoListenMemberProfile[] } {
-  const activeTimestamps: Record<string, number> = {};
+  const activeTimestamps: Record<string, number> = Object.create(null);
   const existingProfiles = room.memberProfiles || {};
-  const nextProfiles: Record<string, CoListenMemberProfile> = {};
+  const existingSecrets = room.peerSecrets || {};
+  const nextProfiles: Record<string, CoListenMemberProfile> = Object.create(null);
+  const nextSecrets: Record<string, string> = Object.create(null);
   let changed = false;
 
-  for (const [id, seenAt] of Object.entries(room.members || {})) {
-    if (now - seenAt < 45_000) {
+  for (const [rawId, seenAt] of Object.entries(room.members || {})) {
+    const id = sanitizePeerId(rawId);
+    if (!id) {
+      changed = true;
+      continue;
+    }
+    if (typeof seenAt === 'number' && Number.isFinite(seenAt) && now - seenAt < 45_000) {
       activeTimestamps[id] = seenAt;
-      const old = existingProfiles[id];
+      const old = hasOwn(existingProfiles, id) ? existingProfiles[id] : undefined;
       const oldStatus = sanitizePeerStatus(old?.status);
       nextProfiles[id] = {
         peerId: id,
@@ -4205,22 +4779,27 @@ function syncRoomMembers(
         joinedAt: typeof old?.joinedAt === 'number' && old.joinedAt > 0 ? old.joinedAt : seenAt,
         lastSeen: seenAt,
       };
+      if (hasOwn(existingSecrets, id) && typeof existingSecrets[id] === 'string') {
+        nextSecrets[id] = existingSecrets[id];
+      }
     } else {
       changed = true;
     }
   }
 
-  let hostId = room.hostPeerId && activeTimestamps[room.hostPeerId] ? room.hostPeerId : '';
-  if (!hostId && peer?.isHost && peer.peerId) {
-    hostId = peer.peerId;
+  const candidateHost = sanitizePeerId(room.hostPeerId);
+  let hostId = candidateHost && hasOwn(activeTimestamps, candidateHost) ? candidateHost : '';
+  const safePeerId = peer?.peerId ? sanitizePeerId(peer.peerId) : '';
+  if (!hostId && peer?.isHost && safePeerId) {
+    hostId = safePeerId;
   }
 
-  if (peer?.peerId) {
-    const id = peer.peerId;
-    const prevSeen = activeTimestamps[id];
+  if (peer && safePeerId) {
+    const id = safePeerId;
+    const prevSeen = hasOwn(activeTimestamps, id) ? activeTimestamps[id] : undefined;
     const isExisting = typeof prevSeen === 'number';
     if (isExisting || Object.keys(activeTimestamps).length < 8) {
-      const prevProfile = nextProfiles[id];
+      const prevProfile = hasOwn(nextProfiles, id) ? nextProfiles[id] : undefined;
       const incomingName = typeof peer.name === 'string' ? peer.name.replace(/[\r\n\t<>]/g, '').trim().slice(0, 24) : '';
       const incomingDevice = typeof peer.device === 'string' ? peer.device.replace(/[\r\n\t<>]/g, '').trim().slice(0, 32) : '';
       const nextName = incomingName || prevProfile?.name || sanitizePeerName('', id);
@@ -4251,6 +4830,9 @@ function syncRoomMembers(
         joinedAt,
         lastSeen: effectiveSeen,
       };
+      if (hasOwn(existingSecrets, id) && typeof existingSecrets[id] === 'string') {
+        nextSecrets[id] = existingSecrets[id];
+      }
     }
   }
 
@@ -4270,6 +4852,7 @@ function syncRoomMembers(
   room.hostPeerId = hostId;
   room.members = activeTimestamps;
   room.memberProfiles = nextProfiles;
+  room.peerSecrets = nextSecrets;
 
   const memberList = Object.values(nextProfiles).sort((a, b) => {
     if (a.role !== b.role) return a.role === 'host' ? -1 : 1;
@@ -4279,10 +4862,868 @@ function syncRoomMembers(
   return { changed, memberList };
 }
 
-async function handleMusicRoomRoute(request: Request, env: Env, url: URL): Promise<Response> {
+async function handlePostUnlockRoute(request: Request, env: Env, url: URL): Promise<Response> {
+  if (request.method !== 'POST') {
+    return jsonResponse({ ok: false, error: 'Method Not Allowed' }, 405, 'no-store');
+  }
+  if (!isSameOriginBrowserRequest(request, url, true)) {
+    return jsonResponse({ ok: false, error: 'Cross-origin request rejected' }, 403, 'no-store');
+  }
+  if (isTurnstileEnabled(env) && !(await hasValidHumanPass(request, env))) {
+    return jsonResponse({ ok: false, error: '请先完成人机验证后再解锁文章' }, 403, 'no-store');
+  }
   const kv = getSiteKv(env);
   if (!kv) {
-    return jsonResponse({ ok: false, persisted: false, error: 'SITE_KV 未配置，请使用本地模式' }, 503, 'no-store');
+    return jsonResponse({ ok: false, error: '站点尚未配置私有 KV 存储' }, 503, 'no-store');
+  }
+  let body: { slug?: string; password?: string };
+  try {
+    body = (await request.json()) as { slug?: string; password?: string };
+  } catch {
+    return jsonResponse({ ok: false, error: '请求格式错误' }, 400, 'no-store');
+  }
+  const slug = typeof body.slug === 'string' ? body.slug.trim() : '';
+  const password = typeof body.password === 'string' ? body.password.trim() : '';
+  if (!slug || !/^[a-zA-Z0-9._-]{1,80}$/.test(slug) || slug.includes('..')) {
+    return jsonResponse({ ok: false, error: '文章标识无效' }, 400, 'no-store');
+  }
+  if (!password || password.length > 128) {
+    return jsonResponse({ ok: false, error: '请输入访问密码' }, 400, 'no-store');
+  }
+
+  const clientIp = (request.headers.get('CF-Connecting-IP') || 'unknown').trim();
+  if (!(await checkIpRateLimit(`post-unlock:${slug}`, clientIp, 8, 300))) {
+    return jsonResponse({ ok: false, error: '密码尝试次数过多，请 5 分钟后再试' }, 429, 'no-store');
+  }
+
+  let record: PrivateKvPostRecord | null = null;
+  try {
+    const raw = await kv.get(`${PRIVATE_POST_KV_PREFIX}${slug}`);
+    if (raw) record = JSON.parse(raw) as PrivateKvPostRecord;
+  } catch {
+    return jsonResponse({ ok: false, error: '读取私密文章失败，请稍后重试' }, 500, 'no-store');
+  }
+  if (!record || !record.passwordSalt || !record.passwordHash) {
+    return jsonResponse({ ok: false, error: '私密文章不存在或尚未同步' }, 404, 'no-store');
+  }
+
+  const ok = await verifyPrivatePostPassword(password, record.passwordSalt, record.passwordHash);
+  if (!ok) {
+    return jsonResponse({ ok: false, error: '密码不正确，请重试' }, 403, 'no-store');
+  }
+
+  return jsonResponse({ ok: true, html: record.bodyHtml || '' }, 200, 'no-store');
+}
+
+interface CoListenActionResult {
+  status: number;
+  payload: Record<string, unknown>;
+  nextRoom?: CoListenRoomState;
+  mutated: boolean;
+  shouldBroadcast?: boolean;
+  reaction?: CoListenReaction;
+}
+
+function buildCoListenExtractState(
+  src: Record<string, unknown>,
+  peerId: string,
+  now: number,
+  prev?: CoListenRoomState,
+  forcedCode?: string
+): CoListenRoomState {
+  const str = (k: string, fb = '') => (typeof src[k] === 'string' ? (src[k] as string).trim() : fb);
+  const pos = Number(src.positionSec);
+  const hasPeerStatus = typeof src.peerStatus === 'string';
+  const base: CoListenRoomState = {
+    code: prev?.code || (forcedCode && isValidRoomCode(forcedCode) ? forcedCode : generateRoomCode()),
+    playlistId: str('playlistId', prev?.playlistId || 'sonetto-default').slice(0, 64),
+    server: str('server', prev?.server || 'netease').slice(0, 24),
+    metingId: str('metingId', prev?.metingId || '8049684015').slice(0, 40),
+    trackId: str('trackId', prev?.trackId || '').slice(0, 80),
+    trackTitle: str('trackTitle', prev?.trackTitle || '').slice(0, 140),
+    trackArtist: str('trackArtist', prev?.trackArtist || '').slice(0, 120),
+    trackCover: sanitizeRoomMediaUrl(str('trackCover', prev?.trackCover || ''), 400, 'cover'),
+    trackSrc: sanitizeRoomMediaUrl(str('trackSrc', prev?.trackSrc || ''), 600, 'audio'),
+    trackLrc: sanitizeRoomMediaUrl(str('trackLrc', prev?.trackLrc || ''), 600, 'lrc'),
+    trackSongId: str('trackSongId', prev?.trackSongId || '').slice(0, 24),
+    isPlaying: typeof src.isPlaying === 'boolean' ? src.isPlaying : Boolean(prev?.isPlaying),
+    positionSec: Number.isFinite(pos) && pos >= 0 ? Math.round(pos * 100) / 100 : prev?.positionSec || 0,
+    updatedAt: now,
+    updatedBy: peerId,
+    seq: (prev?.seq || 0) + 1,
+    hostPeerId: prev?.hostPeerId || peerId,
+    members: { ...(prev?.members || {}) },
+    memberProfiles: { ...(prev?.memberProfiles || {}) },
+    peerSecrets: { ...(prev?.peerSecrets || {}) },
+    reactions: pruneRoomReactions(prev?.reactions, now),
+    queue: sanitizeRoomQueue(prev?.queue),
+  };
+  syncRoomMembers(base, now, {
+    peerId,
+    name: src.peerName,
+    device: src.peerDevice,
+    status: src.peerStatus,
+    hasStatus: hasPeerStatus,
+    isHost: !prev,
+    forceWrite: true,
+  });
+  return base;
+}
+
+const ALLOWED_COLISTEN_MUTATION_ACTIONS = new Set([
+  'leave',
+  'rename',
+  'heartbeat',
+  'react',
+  'queue-add',
+  'queue-vote',
+  'queue-remove',
+  'queue-play',
+  'queue-pop',
+  'sync',
+]);
+
+async function processCoListenRoomMutation(
+  existingInput: CoListenRoomState | null,
+  action: string,
+  body: Record<string, unknown>,
+  peerId: string,
+  now: number,
+  options?: { forcedCode?: string; skipSecretCheck?: boolean }
+): Promise<CoListenActionResult> {
+  const providedSecret = body.peerSecret;
+  const peerName = body.peerName;
+  const peerDevice = body.peerDevice;
+  const hasPeerStatus = typeof body.peerStatus === 'string';
+  const peerStatus = body.peerStatus;
+
+  if (action === 'create') {
+    const room = buildCoListenExtractState(body, peerId, now, undefined, options?.forcedCode);
+    const peerSecret = generatePeerSecret();
+    const secretHash = await hashPeerSecret(peerSecret);
+    room.peerSecrets = Object.assign(Object.create(null), room.peerSecrets || {}, { [peerId]: secretHash });
+    const { memberList } = syncRoomMembers(room, now);
+    return {
+      status: 200,
+      mutated: true,
+      shouldBroadcast: true,
+      nextRoom: room,
+      payload: {
+        ok: true,
+        persisted: true,
+        peerSecret,
+        serverNow: now,
+        listenerCount: Math.max(1, memberList.length),
+        members: memberList,
+        room: toPublicRoomState(room),
+      },
+    };
+  }
+
+  if (!existingInput) {
+    return { status: 404, mutated: false, payload: { ok: false, error: '房间不存在或已过期' } };
+  }
+
+  const existing: CoListenRoomState & { reactions: CoListenReaction[]; queue: CoListenQueueItem[] } = {
+    ...existingInput,
+    members: { ...(existingInput.members || {}) },
+    memberProfiles: { ...(existingInput.memberProfiles || {}) },
+    peerSecrets: { ...(existingInput.peerSecrets || {}) },
+    reactions: pruneRoomReactions(existingInput.reactions, now),
+    queue: sanitizeRoomQueue(existingInput.queue),
+  };
+  syncRoomMembers(existing, now, undefined);
+
+  if (action === 'join') {
+    const alreadyActive = hasOwn(existing.members, peerId);
+    const hasExistingSecret = Boolean(existing.peerSecrets && hasOwn(existing.peerSecrets, peerId));
+    let issuedSecret: string | undefined;
+
+    if (alreadyActive && hasExistingSecret) {
+      if (!options?.skipSecretCheck) {
+        const valid = await verifyRoomPeerSecret(existing, peerId, providedSecret);
+        if (!valid) {
+          return { status: 403, mutated: false, payload: { ok: false, error: '成员身份校验失败，请刷新重连' } };
+        }
+      }
+    } else {
+      if (!alreadyActive && Object.keys(existing.members || {}).length >= 8) {
+        return { status: 409, mutated: false, payload: { ok: false, error: '房间已满（最多 8 人）' } };
+      }
+      issuedSecret = generatePeerSecret();
+      const secretHash = await hashPeerSecret(issuedSecret);
+      existing.peerSecrets = Object.assign(Object.create(null), existing.peerSecrets || {}, {
+        [peerId]: secretHash,
+      });
+    }
+
+    const { memberList } = syncRoomMembers(existing, now, {
+      peerId,
+      name: peerName,
+      device: peerDevice,
+      status: peerStatus,
+      hasStatus: hasPeerStatus,
+      forceWrite: true,
+    });
+    return {
+      status: 200,
+      mutated: true,
+      shouldBroadcast: true,
+      nextRoom: existing,
+      payload: {
+        ok: true,
+        persisted: true,
+        ...(issuedSecret ? { peerSecret: issuedSecret } : {}),
+        serverNow: now,
+        listenerCount: Math.max(1, memberList.length),
+        members: memberList,
+        room: toPublicRoomState(existing),
+      },
+    };
+  }
+
+  if (!ALLOWED_COLISTEN_MUTATION_ACTIONS.has(action)) {
+    return { status: 400, mutated: false, payload: { ok: false, error: '不支持的房间操作' } };
+  }
+
+  if (!options?.skipSecretCheck) {
+    const authedPeer = await verifyRoomPeerSecret(existing, peerId, providedSecret);
+    if (!authedPeer) {
+      return { status: 403, mutated: false, payload: { ok: false, error: '房间身份校验失败，请重新加入房间' } };
+    }
+  }
+
+  if (action === 'leave') {
+    if (existing.members) delete existing.members[peerId];
+    if (existing.memberProfiles) delete existing.memberProfiles[peerId];
+    if (existing.peerSecrets) delete existing.peerSecrets[peerId];
+    const { memberList } = syncRoomMembers(existing, now);
+    return {
+      status: 200,
+      mutated: true,
+      shouldBroadcast: true,
+      nextRoom: existing,
+      payload: { ok: true, persisted: true, listenerCount: memberList.length, members: memberList },
+    };
+  }
+
+  if (action === 'rename' || action === 'heartbeat') {
+    const prevMembersSig = Object.keys(existing.members || {}).sort().join(',');
+    const { memberList } = syncRoomMembers(existing, now, {
+      peerId,
+      name: peerName,
+      device: peerDevice,
+      status: peerStatus,
+      hasStatus: hasPeerStatus,
+      forceWrite: true,
+    });
+    const nextMembersSig = Object.keys(existing.members || {}).sort().join(',');
+    return {
+      status: 200,
+      mutated: true,
+      shouldBroadcast: action === 'rename' || prevMembersSig !== nextMembersSig,
+      nextRoom: existing,
+      payload: {
+        ok: true,
+        persisted: true,
+        serverNow: now,
+        listenerCount: Math.max(1, memberList.length),
+        members: memberList,
+        room: toPublicRoomState(existing),
+      },
+    };
+  }
+
+  if (action === 'react') {
+    const emoji = typeof body.emoji === 'string' ? body.emoji.trim() : '';
+    if (!ALLOWED_ROOM_REACTIONS.has(emoji)) {
+      return { status: 400, mutated: false, payload: { ok: false, error: '不支持的表情符号' } };
+    }
+    const lastByPeer = [...existing.reactions].reverse().find((r) => r.peerId === peerId);
+    if (lastByPeer && now - lastByPeer.at < 900) {
+      return { status: 429, mutated: false, payload: { ok: false, error: '互动太频繁，请稍候再试' } };
+    }
+    const { memberList } = syncRoomMembers(existing, now, {
+      peerId,
+      name: peerName,
+      device: peerDevice,
+      status: peerStatus,
+      hasStatus: hasPeerStatus,
+    });
+    const senderName =
+      (existing.memberProfiles && hasOwn(existing.memberProfiles, peerId) && existing.memberProfiles[peerId]?.name) ||
+      sanitizePeerName(peerName, peerId);
+    const reaction: CoListenReaction = {
+      id: generateRoomItemId(`rx-${now}`),
+      peerId,
+      peerName: senderName,
+      emoji,
+      at: now,
+    };
+    existing.reactions = [...existing.reactions, reaction].slice(-COLISTEN_MAX_REACTIONS);
+    return {
+      status: 200,
+      mutated: true,
+      shouldBroadcast: true,
+      nextRoom: existing,
+      reaction,
+      payload: {
+        ok: true,
+        persisted: true,
+        serverNow: now,
+        listenerCount: Math.max(1, memberList.length),
+        members: memberList,
+        reaction,
+        room: toPublicRoomState(existing),
+      },
+    };
+  }
+
+  if (action === 'queue-add') {
+    const trackObj =
+      body.track && typeof body.track === 'object' ? (body.track as Record<string, unknown>) : body;
+    const trackId = typeof trackObj.trackId === 'string' ? trackObj.trackId.trim().slice(0, 80) : '';
+    const title =
+      typeof trackObj.title === 'string' ? trackObj.title.replace(/[\r\n\t<>]/g, '').trim().slice(0, 140) : '';
+    const artist =
+      typeof trackObj.artist === 'string' ? trackObj.artist.replace(/[\r\n\t<>]/g, '').trim().slice(0, 120) : '';
+    const album =
+      typeof trackObj.album === 'string' ? trackObj.album.replace(/[\r\n\t<>]/g, '').trim().slice(0, 120) : '';
+    const cover = sanitizeRoomMediaUrl(typeof trackObj.cover === 'string' ? trackObj.cover.trim() : '', 400, 'cover');
+    const src = sanitizeRoomMediaUrl(typeof trackObj.src === 'string' ? trackObj.src.trim() : '', 600, 'audio');
+    const lrc = sanitizeRoomMediaUrl(typeof trackObj.lrc === 'string' ? trackObj.lrc.trim() : '', 600, 'lrc');
+    const songId = typeof trackObj.songId === 'string' ? trackObj.songId.trim().slice(0, 24) : '';
+    if (!title || !src) {
+      return { status: 400, mutated: false, payload: { ok: false, error: '无效的曲目信息或不受信任的音频源' } };
+    }
+
+    const { memberList } = syncRoomMembers(existing, now, {
+      peerId,
+      name: peerName,
+      device: peerDevice,
+      status: peerStatus,
+      hasStatus: hasPeerStatus,
+    });
+    const requesterName =
+      (existing.memberProfiles && hasOwn(existing.memberProfiles, peerId) && existing.memberProfiles[peerId]?.name) ||
+      sanitizePeerName(peerName, peerId);
+
+    const dup = existing.queue.find(
+      (q) => (songId && q.songId === songId) || (trackId && q.trackId === trackId) || q.src === src
+    );
+    let deduplicated = false;
+    let targetItem: CoListenQueueItem;
+    if (dup) {
+      deduplicated = true;
+      if (!dup.votes.includes(peerId) && dup.votes.length < 8) {
+        dup.votes.push(peerId);
+      }
+      targetItem = dup;
+    } else {
+      if (existing.queue.length >= COLISTEN_MAX_QUEUE) {
+        return { status: 400, mutated: false, payload: { ok: false, error: '点歌队列已满（最多 20 首）' } };
+      }
+      const prevMaxRequestedAt = existing.queue.reduce((mx, q) => Math.max(mx, q.requestedAt), 0);
+      targetItem = {
+        id: generateRoomItemId('q'),
+        trackId,
+        title,
+        artist,
+        album,
+        cover,
+        src,
+        lrc,
+        songId,
+        requestedByPeerId: peerId,
+        requestedByName: requesterName,
+        requestedAt: Math.max(now, prevMaxRequestedAt + 1),
+        votes: [peerId],
+      };
+      existing.queue.push(targetItem);
+    }
+
+    existing.queue = sortRoomQueue(existing.queue);
+    return {
+      status: 200,
+      mutated: true,
+      shouldBroadcast: true,
+      nextRoom: existing,
+      payload: {
+        ok: true,
+        persisted: true,
+        deduplicated,
+        item: targetItem,
+        serverNow: now,
+        listenerCount: Math.max(1, memberList.length),
+        members: memberList,
+        room: toPublicRoomState(existing),
+      },
+    };
+  }
+
+  if (action === 'queue-vote') {
+    const queueId = typeof body.queueId === 'string' ? body.queueId.trim().slice(0, 40) : '';
+    const item = existing.queue.find((q) => q.id === queueId);
+    if (!item) {
+      return { status: 404, mutated: false, payload: { ok: false, error: '队列中未找到该曲目' } };
+    }
+    const idx = item.votes.indexOf(peerId);
+    if (idx >= 0) {
+      item.votes.splice(idx, 1);
+    } else if (item.votes.length < 8) {
+      item.votes.push(peerId);
+    }
+    existing.queue = sortRoomQueue(existing.queue);
+    const { memberList } = syncRoomMembers(existing, now, {
+      peerId,
+      name: peerName,
+      device: peerDevice,
+    });
+    return {
+      status: 200,
+      mutated: true,
+      shouldBroadcast: true,
+      nextRoom: existing,
+      payload: {
+        ok: true,
+        persisted: true,
+        serverNow: now,
+        listenerCount: Math.max(1, memberList.length),
+        members: memberList,
+        room: toPublicRoomState(existing),
+      },
+    };
+  }
+
+  if (action === 'queue-remove') {
+    const queueId = typeof body.queueId === 'string' ? body.queueId.trim().slice(0, 40) : '';
+    const { memberList } = syncRoomMembers(existing, now, {
+      peerId,
+      name: peerName,
+      device: peerDevice,
+    });
+    const idx = existing.queue.findIndex((q) => q.id === queueId);
+    if (idx < 0) {
+      return { status: 404, mutated: false, payload: { ok: false, error: '队列中未找到该曲目' } };
+    }
+    const target = existing.queue[idx];
+    const isHost = existing.hostPeerId === peerId;
+    if (!isHost && target.requestedByPeerId !== peerId) {
+      return { status: 403, mutated: false, payload: { ok: false, error: '仅房主或点歌人可移除该曲目' } };
+    }
+    existing.queue.splice(idx, 1);
+    return {
+      status: 200,
+      mutated: true,
+      shouldBroadcast: true,
+      nextRoom: existing,
+      payload: {
+        ok: true,
+        persisted: true,
+        serverNow: now,
+        listenerCount: Math.max(1, memberList.length),
+        members: memberList,
+        room: toPublicRoomState(existing),
+      },
+    };
+  }
+
+  if (action === 'queue-play' || action === 'queue-pop') {
+    const { memberList } = syncRoomMembers(existing, now, {
+      peerId,
+      name: peerName,
+      device: peerDevice,
+    });
+    const isHost = existing.hostPeerId === peerId || memberList.length <= 1;
+    if (!isHost) {
+      return { status: 403, mutated: false, payload: { ok: false, error: '仅房主可切换播放点歌队列' } };
+    }
+    const queueId = typeof body.queueId === 'string' ? body.queueId.trim().slice(0, 40) : '';
+    const idx =
+      action === 'queue-play' && queueId
+        ? existing.queue.findIndex((q) => q.id === queueId)
+        : existing.queue.length > 0
+          ? 0
+          : -1;
+    if (idx < 0) {
+      return { status: 404, mutated: false, payload: { ok: false, error: '点歌队列为空' } };
+    }
+    const [picked] = existing.queue.splice(idx, 1);
+    existing.trackId = picked.trackId;
+    existing.trackTitle = picked.title;
+    existing.trackArtist = picked.artist;
+    existing.trackCover = picked.cover;
+    existing.trackSrc = picked.src;
+    existing.trackLrc = picked.lrc;
+    existing.trackSongId = picked.songId;
+    existing.isPlaying = true;
+    existing.positionSec = 0;
+    existing.updatedAt = now;
+    existing.updatedBy = peerId;
+    existing.seq = (existing.seq || 0) + 1;
+    return {
+      status: 200,
+      mutated: true,
+      shouldBroadcast: true,
+      nextRoom: existing,
+      payload: {
+        ok: true,
+        persisted: true,
+        playedItem: picked,
+        serverNow: now,
+        listenerCount: Math.max(1, memberList.length),
+        members: memberList,
+        room: toPublicRoomState(existing),
+      },
+    };
+  }
+
+  // action === 'sync' — restricted to the active room host
+  const { memberList: preSyncMembers } = syncRoomMembers(existing, now, undefined);
+  const isSyncHost = existing.hostPeerId === peerId || preSyncMembers.length <= 1;
+  if (!isSyncHost) {
+    return { status: 403, mutated: false, payload: { ok: false, error: '仅房主可同步房间播放进度' } };
+  }
+
+  const updated = buildCoListenExtractState(body, peerId, now, existing);
+  const { memberList } = syncRoomMembers(updated, now);
+  return {
+    status: 200,
+    mutated: true,
+    shouldBroadcast: true,
+    nextRoom: updated,
+    payload: {
+      ok: true,
+      persisted: true,
+      serverNow: now,
+      listenerCount: Math.max(1, memberList.length),
+      members: memberList,
+      room: toPublicRoomState(updated),
+    },
+  };
+}
+
+/* ============================================================================
+   Cloudflare SQLite Durable Object + Hibernation WebSocket Room (MusicRoomDO)
+   Provides strongly-consistent single-threaded mutations & sub-50ms realtime push
+   ============================================================================ */
+export class MusicRoomDO extends DurableObject<Env> {
+  private roomCache: CoListenRoomState | null | undefined = undefined;
+  private mutationChain: Promise<unknown> = Promise.resolve();
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+  }
+
+  private runSerialized<T>(fn: () => Promise<T>): Promise<T> {
+    const task = this.mutationChain.then(fn, fn);
+    this.mutationChain = task.then(
+      () => undefined,
+      () => undefined
+    );
+    return task;
+  }
+
+  private async loadRoom(): Promise<CoListenRoomState | null> {
+    if (this.roomCache === undefined) {
+      const stored = await this.ctx.storage.get<CoListenRoomState>('room');
+      this.roomCache = stored ?? null;
+    }
+    if (this.roomCache) {
+      const expired = Date.now() - (this.roomCache.updatedAt || 0) > COLISTEN_ROOM_TTL_SEC * 1000;
+      if (expired && this.ctx.getWebSockets().length === 0) {
+        this.roomCache = null;
+        await this.ctx.storage.deleteAll();
+      }
+    }
+    return this.roomCache;
+  }
+
+  private async saveRoom(room: CoListenRoomState): Promise<void> {
+    this.roomCache = room;
+    await this.ctx.storage.put('room', room);
+    try {
+      await this.ctx.storage.setAlarm(Date.now() + COLISTEN_ROOM_TTL_SEC * 1000);
+    } catch {}
+  }
+
+  private buildRoomBroadcastPayload(room: CoListenRoomState, now: number, reaction?: CoListenReaction): string {
+    const { memberList } = syncRoomMembers(room, now, undefined);
+    room.reactions = pruneRoomReactions(room.reactions, now);
+    room.queue = sanitizeRoomQueue(room.queue);
+    return JSON.stringify({
+      type: 'room',
+      realtime: true,
+      backend: 'do',
+      serverNow: now,
+      listenerCount: Math.max(1, memberList.length),
+      members: memberList,
+      ...(reaction ? { reaction } : {}),
+      room: toPublicRoomState(room),
+    });
+  }
+
+  private broadcastRoom(room: CoListenRoomState, now: number, reaction?: CoListenReaction): void {
+    const sockets = this.ctx.getWebSockets();
+    if (sockets.length === 0) return;
+    const msg = this.buildRoomBroadcastPayload(room, now, reaction);
+    for (const ws of sockets) {
+      try {
+        ws.send(msg);
+      } catch {
+        try {
+          ws.close(1011, 'Send failed');
+        } catch {}
+      }
+    }
+  }
+
+  async fetch(request: Request): Promise<Response> {
+    const url = new URL(request.url);
+    const now = Date.now();
+
+    // 1. Hibernatable WebSocket upgrade (/api/music/room/ws?code=...&peerId=...&peerSecret=...)
+    if ((request.headers.get('Upgrade') || '').toLowerCase() === 'websocket') {
+      const peerId = sanitizePeerId(url.searchParams.get('peerId'));
+      const peerSecret = url.searchParams.get('peerSecret') || '';
+      if (!peerId || !peerSecret) {
+        return jsonResponse({ ok: false, error: '缺少 WebSocket 身份凭据' }, 400, 'no-store');
+      }
+      const room = await this.loadRoom();
+      if (!room) {
+        return jsonResponse({ ok: false, error: '房间不存在或已过期' }, 404, 'no-store');
+      }
+      const authed = await verifyRoomPeerSecret(room, peerId, peerSecret);
+      if (!authed) {
+        return jsonResponse({ ok: false, error: '房间身份校验失败' }, 403, 'no-store');
+      }
+
+      const pair = new WebSocketPair();
+      const client = pair[0];
+      const server = pair[1] as CfWebSocket;
+      server.serializeAttachment?.({ peerId });
+      this.ctx.acceptWebSocket(server, [peerId]);
+
+      syncRoomMembers(room, now, { peerId, forceWrite: true });
+      await this.saveRoom(room);
+
+      const snapshotMsg = this.buildRoomBroadcastPayload(room, now);
+      try {
+        server.send(snapshotMsg);
+      } catch {}
+      // Notify other peers immediately of updated presence
+      for (const ws of this.ctx.getWebSockets()) {
+        if (ws === server) continue;
+        try {
+          ws.send(snapshotMsg);
+        } catch {}
+      }
+
+      return new Response(null, { status: 101, webSocket: client } as ResponseInit);
+    }
+
+    // 2. Strictly read-only GET / HEAD snapshot
+    if (request.method === 'GET' || request.method === 'HEAD') {
+      const room = await this.loadRoom();
+      if (!room) {
+        return jsonResponse({ ok: false, error: '房间不存在或已过期' }, 404, 'no-store');
+      }
+      const clone: CoListenRoomState = {
+        ...room,
+        members: { ...(room.members || {}) },
+        memberProfiles: { ...(room.memberProfiles || {}) },
+        reactions: pruneRoomReactions(room.reactions, now),
+        queue: sanitizeRoomQueue(room.queue),
+      };
+      const { memberList } = syncRoomMembers(clone, now, undefined);
+      return jsonResponse(
+        {
+          ok: true,
+          persisted: true,
+          realtime: true,
+          backend: 'do',
+          serverNow: now,
+          listenerCount: Math.max(1, memberList.length),
+          members: memberList,
+          room: toPublicRoomState(clone),
+        },
+        200,
+        'no-store'
+      );
+    }
+
+    // 3. Strongly-consistent single-threaded POST mutation
+    if (request.method === 'POST') {
+      let body: Record<string, unknown>;
+      try {
+        body = (await request.json()) as Record<string, unknown>;
+      } catch {
+        return jsonResponse({ ok: false, error: 'Invalid JSON body' }, 400, 'no-store');
+      }
+      const action = typeof body.action === 'string' ? body.action.trim() : '';
+      const peerId = sanitizePeerId(body.peerId);
+      if (!peerId) {
+        return jsonResponse({ ok: false, error: '无效的客户端标识' }, 400, 'no-store');
+      }
+      const forcedCode = typeof body.code === 'string' ? body.code.trim().toUpperCase() : undefined;
+      return this.runSerialized(async () => {
+        const mutNow = Date.now();
+        const existing = action === 'create' ? null : await this.loadRoom();
+        const result = await processCoListenRoomMutation(existing, action, body, peerId, mutNow, {
+          forcedCode,
+        });
+
+        if (result.mutated && result.nextRoom) {
+          await this.saveRoom(result.nextRoom);
+          if (result.shouldBroadcast) {
+            this.broadcastRoom(result.nextRoom, mutNow, result.reaction);
+          }
+          if (action === 'leave') {
+            for (const ws of this.ctx.getWebSockets(peerId)) {
+              try {
+                ws.close(1000, 'Left room');
+              } catch {}
+            }
+          }
+        }
+
+        return jsonResponse(
+          {
+            ...result.payload,
+            realtime: true,
+            backend: 'do',
+          },
+          result.status,
+          'no-store'
+        );
+      });
+    }
+
+    return jsonResponse({ error: 'Method Not Allowed' }, 405, 'no-store');
+  }
+
+  async webSocketMessage(ws: CfWebSocket, message: string | ArrayBuffer): Promise<void> {
+    if (typeof message !== 'string' || message.length > 16384) return;
+    let parsed: Record<string, unknown>;
+    try {
+      parsed = JSON.parse(message) as Record<string, unknown>;
+    } catch {
+      return;
+    }
+
+    const now = Date.now();
+    const type = typeof parsed.type === 'string' ? parsed.type : '';
+    if (type === 'ping') {
+      try {
+        ws.send(JSON.stringify({ type: 'pong', serverNow: now }));
+      } catch {}
+      return;
+    }
+
+    const att = ws.deserializeAttachment?.() as { peerId?: string } | null | undefined;
+    const peerId = sanitizePeerId(att?.peerId);
+    if (!peerId) {
+      try {
+        ws.close(4403, 'Unauthorized');
+      } catch {}
+      return;
+    }
+
+    const action = type === 'heartbeat' ? 'heartbeat' : typeof parsed.action === 'string' ? parsed.action.trim() : '';
+    if (!action) return;
+
+    await this.runSerialized(async () => {
+      const mutNow = Date.now();
+      const room = await this.loadRoom();
+      if (!room) {
+        try {
+          ws.send(JSON.stringify({ type: 'closed', reason: 'expired' }));
+          ws.close(4404, 'Room expired');
+        } catch {}
+        return;
+      }
+
+      const result = await processCoListenRoomMutation(room, action, parsed, peerId, mutNow, {
+        forcedCode: room.code,
+        skipSecretCheck: true,
+      });
+      if (result.mutated && result.nextRoom) {
+        await this.saveRoom(result.nextRoom);
+        if (result.shouldBroadcast) {
+          this.broadcastRoom(result.nextRoom, mutNow, result.reaction);
+        }
+      }
+      if (action === 'heartbeat') {
+        try {
+          ws.send(JSON.stringify({ type: 'pong', serverNow: mutNow }));
+        } catch {}
+      } else if (result.status >= 400) {
+        try {
+          ws.send(JSON.stringify({ type: 'error', status: result.status, error: result.payload.error || '操作失败' }));
+        } catch {}
+      }
+    });
+  }
+
+  async webSocketClose(ws: CfWebSocket, code: number, reason: string): Promise<void> {
+    try {
+      ws.close(code || 1000, reason || 'Closed');
+    } catch {}
+  }
+
+  async webSocketError(ws: CfWebSocket): Promise<void> {
+    try {
+      ws.close(1011, 'WebSocket error');
+    } catch {}
+  }
+
+  async alarm(): Promise<void> {
+    const room = await this.loadRoom();
+    if (!room) return;
+    const now = Date.now();
+    const expired = now - (room.updatedAt || 0) >= COLISTEN_ROOM_TTL_SEC * 1000;
+    if (expired && this.ctx.getWebSockets().length === 0) {
+      this.roomCache = null;
+      await this.ctx.storage.deleteAll();
+      return;
+    }
+    try {
+      await this.ctx.storage.setAlarm(now + COLISTEN_ROOM_TTL_SEC * 1000);
+    } catch {}
+  }
+}
+
+async function handleMusicRoomWsRoute(request: Request, env: Env, url: URL): Promise<Response> {
+  if (!env.MUSIC_ROOM_DO) {
+    return jsonResponse({ ok: false, error: 'Durable Object WebSocket 未绑定' }, 501, 'no-store');
+  }
+  if ((request.headers.get('Upgrade') || '').toLowerCase() !== 'websocket') {
+    return jsonResponse({ ok: false, error: 'Expected WebSocket upgrade' }, 426, 'no-store');
+  }
+  const origin = (request.headers.get('Origin') || '').trim();
+  if (origin && origin !== url.origin) {
+    return jsonResponse({ ok: false, error: 'Cross-origin WebSocket rejected' }, 403, 'no-store');
+  }
+  if (isTurnstileEnabled(env) && !(await hasValidHumanPass(request, env))) {
+    return jsonResponse({ ok: false, error: 'Human verification required' }, 403, 'no-store');
+  }
+  const code = (url.searchParams.get('code') || '').trim().toUpperCase();
+  if (!isValidRoomCode(code)) {
+    return jsonResponse({ ok: false, error: '房间号格式无效' }, 400, 'no-store');
+  }
+  const peerId = sanitizePeerId(url.searchParams.get('peerId'));
+  if (!peerId) {
+    return jsonResponse({ ok: false, error: '无效的客户端标识' }, 400, 'no-store');
+  }
+  const stub = env.MUSIC_ROOM_DO.get(env.MUSIC_ROOM_DO.idFromName(code));
+  return stub.fetch(request);
+}
+
+async function handleMusicRoomRoute(request: Request, env: Env, url: URL): Promise<Response> {
+  const doNamespace = env.MUSIC_ROOM_DO;
+  const kv = getSiteKv(env);
+  if (!doNamespace && !kv) {
+    return jsonResponse({ ok: false, persisted: false, error: '房间存储未配置，请使用本地模式' }, 503, 'no-store');
   }
 
   if (request.method === 'GET' || request.method === 'HEAD') {
@@ -4290,7 +5731,11 @@ async function handleMusicRoomRoute(request: Request, env: Env, url: URL): Promi
     if (!isValidRoomCode(code)) {
       return jsonResponse({ ok: false, error: '房间号格式无效' }, 400, 'no-store');
     }
-    const raw = await kv.get(`${COLISTEN_KEY_PREFIX}${code}`);
+    if (doNamespace) {
+      const stub = doNamespace.get(doNamespace.idFromName(code));
+      return stub.fetch(new Request(`https://music-room.internal/api/music/room?code=${encodeURIComponent(code)}`, { method: request.method }));
+    }
+    const raw = await kv!.get(`${COLISTEN_KEY_PREFIX}${code}`);
     if (!raw) {
       return jsonResponse({ ok: false, error: '房间不存在或已过期' }, 404, 'no-store');
     }
@@ -4305,10 +5750,12 @@ async function handleMusicRoomRoute(request: Request, env: Env, url: URL): Promi
         {
           ok: true,
           persisted: true,
+          realtime: false,
+          backend: 'kv',
           serverNow: now,
           listenerCount: Math.max(1, memberList.length),
           members: memberList,
-          room,
+          room: toPublicRoomState(room),
         },
         200,
         'no-store'
@@ -4332,68 +5779,55 @@ async function handleMusicRoomRoute(request: Request, env: Env, url: URL): Promi
       return jsonResponse({ ok: false, error: 'Invalid JSON body' }, 400, 'no-store');
     }
 
-    const action = typeof body.action === 'string' ? body.action.trim() : 'sync';
-    const peerId = (typeof body.peerId === 'string' ? body.peerId.trim() : '').slice(0, 40) || 'peer';
-    const peerName = body.peerName;
-    const peerDevice = body.peerDevice;
-    const hasPeerStatus = typeof body.peerStatus === 'string';
-    const peerStatus = body.peerStatus;
-    const now = Date.now();
-
-    const extractState = (src: Record<string, unknown>, prev?: CoListenRoomState): CoListenRoomState => {
-      const str = (k: string, fb = '') => (typeof src[k] === 'string' ? (src[k] as string).trim() : fb);
-      const pos = Number(src.positionSec);
-      const base: CoListenRoomState = {
-        code: prev?.code || generateRoomCode(),
-        playlistId: str('playlistId', prev?.playlistId || 'sonetto-default').slice(0, 64),
-        server: str('server', prev?.server || 'netease').slice(0, 24),
-        metingId: str('metingId', prev?.metingId || '8049684015').slice(0, 40),
-        trackId: str('trackId', prev?.trackId || '').slice(0, 80),
-        trackTitle: str('trackTitle', prev?.trackTitle || '').slice(0, 140),
-        trackArtist: str('trackArtist', prev?.trackArtist || '').slice(0, 120),
-        trackCover: sanitizeRoomMediaUrl(str('trackCover', prev?.trackCover || ''), 400),
-        trackSrc: sanitizeRoomMediaUrl(str('trackSrc', prev?.trackSrc || ''), 600),
-        trackLrc: sanitizeRoomMediaUrl(str('trackLrc', prev?.trackLrc || ''), 600),
-        trackSongId: str('trackSongId', prev?.trackSongId || '').slice(0, 24),
-        isPlaying: typeof src.isPlaying === 'boolean' ? src.isPlaying : Boolean(prev?.isPlaying),
-        positionSec: Number.isFinite(pos) && pos >= 0 ? Math.round(pos * 100) / 100 : prev?.positionSec || 0,
-        updatedAt: now,
-        updatedBy: peerId,
-        seq: (prev?.seq || 0) + 1,
-        hostPeerId: prev?.hostPeerId || peerId,
-        members: { ...(prev?.members || {}) },
-        memberProfiles: { ...(prev?.memberProfiles || {}) },
-        reactions: pruneRoomReactions(prev?.reactions, now),
-        queue: sanitizeRoomQueue(prev?.queue),
-      };
-      syncRoomMembers(base, now, {
-        peerId,
-        name: peerName,
-        device: peerDevice,
-        status: peerStatus,
-        hasStatus: hasPeerStatus,
-        isHost: !prev,
-        forceWrite: true,
-      });
-      return base;
-    };
-
-    if (action === 'create') {
-      const room = extractState(body);
-      const { memberList } = syncRoomMembers(room, now);
-      await kv.put(`${COLISTEN_KEY_PREFIX}${room.code}`, JSON.stringify(room), { expirationTtl: COLISTEN_ROOM_TTL_SEC });
-      return jsonResponse(
-        { ok: true, persisted: true, serverNow: now, listenerCount: Math.max(1, memberList.length), members: memberList, room },
-        200,
-        'no-store'
-      );
+    const action = typeof body.action === 'string' ? body.action.trim() : '';
+    const peerId = sanitizePeerId(body.peerId);
+    if (!peerId) {
+      return jsonResponse({ ok: false, error: '无效的客户端标识' }, 400, 'no-store');
     }
 
-    const code = (typeof body.code === 'string' ? body.code.trim().toUpperCase() : '');
+    if (action === 'create') {
+      const clientIp = (request.headers.get('CF-Connecting-IP') || 'unknown').trim();
+      if (!(await checkIpRateLimit('room-create', clientIp, 12, 300))) {
+        return jsonResponse({ ok: false, error: '创建房间过于频繁，请稍后再试' }, 429, 'no-store');
+      }
+      if (doNamespace) {
+        const roomCode = generateRoomCode();
+        const stub = doNamespace.get(doNamespace.idFromName(roomCode));
+        return stub.fetch(
+          new Request('https://music-room.internal/api/music/room', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ...body, code: roomCode }),
+          })
+        );
+      }
+      const now = Date.now();
+      const result = await processCoListenRoomMutation(null, 'create', body, peerId, now);
+      if (result.mutated && result.nextRoom) {
+        await kv!.put(`${COLISTEN_KEY_PREFIX}${result.nextRoom.code}`, JSON.stringify(result.nextRoom), {
+          expirationTtl: COLISTEN_ROOM_TTL_SEC,
+        });
+      }
+      return jsonResponse({ ...result.payload, realtime: false, backend: 'kv' }, result.status, 'no-store');
+    }
+
+    const code = typeof body.code === 'string' ? body.code.trim().toUpperCase() : '';
     if (!isValidRoomCode(code)) {
       return jsonResponse({ ok: false, error: '无效的房间号' }, 400, 'no-store');
     }
-    const existingRaw = await kv.get(`${COLISTEN_KEY_PREFIX}${code}`);
+
+    if (doNamespace) {
+      const stub = doNamespace.get(doNamespace.idFromName(code));
+      return stub.fetch(
+        new Request('https://music-room.internal/api/music/room', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...body, code }),
+        })
+      );
+    }
+
+    const existingRaw = await kv!.get(`${COLISTEN_KEY_PREFIX}${code}`);
     if (!existingRaw) {
       return jsonResponse({ ok: false, error: '房间不存在或已过期' }, 404, 'no-store');
     }
@@ -4404,288 +5838,14 @@ async function handleMusicRoomRoute(request: Request, env: Env, url: URL): Promi
       return jsonResponse({ ok: false, error: '房间状态损坏，请重新创建房间' }, 500, 'no-store');
     }
 
-    existing.reactions = pruneRoomReactions(existing.reactions, now);
-    existing.queue = sanitizeRoomQueue(existing.queue);
-
-    if (action === 'leave') {
-      if (existing.members) delete existing.members[peerId];
-      if (existing.memberProfiles) delete existing.memberProfiles[peerId];
-      const { memberList } = syncRoomMembers(existing, now);
-      await kv.put(`${COLISTEN_KEY_PREFIX}${code}`, JSON.stringify(existing), { expirationTtl: COLISTEN_ROOM_TTL_SEC });
-      return jsonResponse({ ok: true, persisted: true, listenerCount: memberList.length, members: memberList }, 200, 'no-store');
-    }
-
-    if (action === 'join' || action === 'rename' || action === 'heartbeat') {
-      const { memberList } = syncRoomMembers(existing, now, {
-        peerId,
-        name: peerName,
-        device: peerDevice,
-        status: peerStatus,
-        hasStatus: hasPeerStatus,
-        forceWrite: true,
+    const now = Date.now();
+    const result = await processCoListenRoomMutation(existing, action, body, peerId, now, { forcedCode: code });
+    if (result.mutated && result.nextRoom) {
+      await kv!.put(`${COLISTEN_KEY_PREFIX}${code}`, JSON.stringify(result.nextRoom), {
+        expirationTtl: COLISTEN_ROOM_TTL_SEC,
       });
-      await kv.put(`${COLISTEN_KEY_PREFIX}${code}`, JSON.stringify(existing), { expirationTtl: COLISTEN_ROOM_TTL_SEC });
-      return jsonResponse(
-        {
-          ok: true,
-          persisted: true,
-          serverNow: now,
-          listenerCount: Math.max(1, memberList.length),
-          members: memberList,
-          room: existing,
-        },
-        200,
-        'no-store'
-      );
     }
-
-    if (action === 'react') {
-      const emoji = typeof body.emoji === 'string' ? body.emoji.trim() : '';
-      if (!ALLOWED_ROOM_REACTIONS.has(emoji)) {
-        return jsonResponse({ ok: false, error: '不支持的表情符号' }, 400, 'no-store');
-      }
-      const lastByPeer = [...existing.reactions].reverse().find((r) => r.peerId === peerId);
-      if (lastByPeer && now - lastByPeer.at < 900) {
-        return jsonResponse({ ok: false, error: '互动太频繁，请稍候再试' }, 429, 'no-store');
-      }
-      const { memberList } = syncRoomMembers(existing, now, {
-        peerId,
-        name: peerName,
-        device: peerDevice,
-        status: peerStatus,
-        hasStatus: hasPeerStatus,
-      });
-      const senderName = existing.memberProfiles?.[peerId]?.name || sanitizePeerName(peerName, peerId);
-      const reaction: CoListenReaction = {
-        id: generateRoomItemId(`rx-${now}`),
-        peerId,
-        peerName: senderName,
-        emoji,
-        at: now,
-      };
-      existing.reactions = [...existing.reactions, reaction].slice(-COLISTEN_MAX_REACTIONS);
-      await kv.put(`${COLISTEN_KEY_PREFIX}${code}`, JSON.stringify(existing), { expirationTtl: COLISTEN_ROOM_TTL_SEC });
-      return jsonResponse(
-        {
-          ok: true,
-          persisted: true,
-          serverNow: now,
-          listenerCount: Math.max(1, memberList.length),
-          members: memberList,
-          reaction,
-          room: existing,
-        },
-        200,
-        'no-store'
-      );
-    }
-
-    if (action === 'queue-add') {
-      const trackObj =
-        body.track && typeof body.track === 'object' ? (body.track as Record<string, unknown>) : body;
-      const trackId = typeof trackObj.trackId === 'string' ? trackObj.trackId.trim().slice(0, 80) : '';
-      const title =
-        typeof trackObj.title === 'string' ? trackObj.title.replace(/[\r\n\t<>]/g, '').trim().slice(0, 140) : '';
-      const artist =
-        typeof trackObj.artist === 'string' ? trackObj.artist.replace(/[\r\n\t<>]/g, '').trim().slice(0, 120) : '';
-      const album =
-        typeof trackObj.album === 'string' ? trackObj.album.replace(/[\r\n\t<>]/g, '').trim().slice(0, 120) : '';
-      const cover = sanitizeRoomMediaUrl(typeof trackObj.cover === 'string' ? trackObj.cover.trim() : '', 400);
-      const src = sanitizeRoomMediaUrl(typeof trackObj.src === 'string' ? trackObj.src.trim() : '', 600);
-      const lrc = sanitizeRoomMediaUrl(typeof trackObj.lrc === 'string' ? trackObj.lrc.trim() : '', 600);
-      const songId = typeof trackObj.songId === 'string' ? trackObj.songId.trim().slice(0, 24) : '';
-      if (!title || !src) {
-        return jsonResponse({ ok: false, error: '无效的曲目信息' }, 400, 'no-store');
-      }
-
-      const { memberList } = syncRoomMembers(existing, now, {
-        peerId,
-        name: peerName,
-        device: peerDevice,
-        status: peerStatus,
-        hasStatus: hasPeerStatus,
-      });
-      const requesterName = existing.memberProfiles?.[peerId]?.name || sanitizePeerName(peerName, peerId);
-
-      const dup = existing.queue.find((q) => (trackId && q.trackId === trackId) || q.src === src);
-      let deduplicated = false;
-      let targetItem: CoListenQueueItem;
-      if (dup) {
-        deduplicated = true;
-        if (!dup.votes.includes(peerId) && dup.votes.length < 8) {
-          dup.votes.push(peerId);
-        }
-        targetItem = dup;
-      } else {
-        if (existing.queue.length >= COLISTEN_MAX_QUEUE) {
-          return jsonResponse({ ok: false, error: '点歌队列已满（最多 20 首）' }, 400, 'no-store');
-        }
-        const prevMaxRequestedAt = existing.queue.reduce((mx, q) => Math.max(mx, q.requestedAt), 0);
-        targetItem = {
-          id: generateRoomItemId('q'),
-          trackId,
-          title,
-          artist,
-          album,
-          cover,
-          src,
-          lrc,
-          songId,
-          requestedByPeerId: peerId,
-          requestedByName: requesterName,
-          requestedAt: Math.max(now, prevMaxRequestedAt + 1),
-          votes: [peerId],
-        };
-        existing.queue.push(targetItem);
-      }
-
-      existing.queue = sortRoomQueue(existing.queue);
-      await kv.put(`${COLISTEN_KEY_PREFIX}${code}`, JSON.stringify(existing), { expirationTtl: COLISTEN_ROOM_TTL_SEC });
-      return jsonResponse(
-        {
-          ok: true,
-          persisted: true,
-          deduplicated,
-          item: targetItem,
-          serverNow: now,
-          listenerCount: Math.max(1, memberList.length),
-          members: memberList,
-          room: existing,
-        },
-        200,
-        'no-store'
-      );
-    }
-
-    if (action === 'queue-vote') {
-      const queueId = typeof body.queueId === 'string' ? body.queueId.trim().slice(0, 40) : '';
-      const item = existing.queue.find((q) => q.id === queueId);
-      if (!item) {
-        return jsonResponse({ ok: false, error: '队列中未找到该曲目' }, 404, 'no-store');
-      }
-      const idx = item.votes.indexOf(peerId);
-      if (idx >= 0) {
-        item.votes.splice(idx, 1);
-      } else if (item.votes.length < 8) {
-        item.votes.push(peerId);
-      }
-      existing.queue = sortRoomQueue(existing.queue);
-      const { memberList } = syncRoomMembers(existing, now, {
-        peerId,
-        name: peerName,
-        device: peerDevice,
-      });
-      await kv.put(`${COLISTEN_KEY_PREFIX}${code}`, JSON.stringify(existing), { expirationTtl: COLISTEN_ROOM_TTL_SEC });
-      return jsonResponse(
-        {
-          ok: true,
-          persisted: true,
-          serverNow: now,
-          listenerCount: Math.max(1, memberList.length),
-          members: memberList,
-          room: existing,
-        },
-        200,
-        'no-store'
-      );
-    }
-
-    if (action === 'queue-remove') {
-      const queueId = typeof body.queueId === 'string' ? body.queueId.trim().slice(0, 40) : '';
-      const { memberList } = syncRoomMembers(existing, now, {
-        peerId,
-        name: peerName,
-        device: peerDevice,
-      });
-      const idx = existing.queue.findIndex((q) => q.id === queueId);
-      if (idx < 0) {
-        return jsonResponse({ ok: false, error: '队列中未找到该曲目' }, 404, 'no-store');
-      }
-      const target = existing.queue[idx];
-      const isHost = existing.hostPeerId === peerId;
-      if (!isHost && target.requestedByPeerId !== peerId) {
-        return jsonResponse({ ok: false, error: '仅房主或点歌人可移除该曲目' }, 403, 'no-store');
-      }
-      existing.queue.splice(idx, 1);
-      await kv.put(`${COLISTEN_KEY_PREFIX}${code}`, JSON.stringify(existing), { expirationTtl: COLISTEN_ROOM_TTL_SEC });
-      return jsonResponse(
-        {
-          ok: true,
-          persisted: true,
-          serverNow: now,
-          listenerCount: Math.max(1, memberList.length),
-          members: memberList,
-          room: existing,
-        },
-        200,
-        'no-store'
-      );
-    }
-
-    if (action === 'queue-play' || action === 'queue-pop') {
-      const { memberList } = syncRoomMembers(existing, now, {
-        peerId,
-        name: peerName,
-        device: peerDevice,
-      });
-      const isHost = existing.hostPeerId === peerId || memberList.length <= 1;
-      if (!isHost) {
-        return jsonResponse({ ok: false, error: '仅房主可切换播放点歌队列' }, 403, 'no-store');
-      }
-      const queueId = typeof body.queueId === 'string' ? body.queueId.trim().slice(0, 40) : '';
-      const idx =
-        action === 'queue-play' && queueId
-          ? existing.queue.findIndex((q) => q.id === queueId)
-          : existing.queue.length > 0
-            ? 0
-            : -1;
-      if (idx < 0) {
-        return jsonResponse({ ok: false, error: '点歌队列为空' }, 404, 'no-store');
-      }
-      const [picked] = existing.queue.splice(idx, 1);
-      existing.trackId = picked.trackId;
-      existing.trackTitle = picked.title;
-      existing.trackArtist = picked.artist;
-      existing.trackCover = picked.cover;
-      existing.trackSrc = picked.src;
-      existing.trackLrc = picked.lrc;
-      existing.trackSongId = picked.songId;
-      existing.isPlaying = true;
-      existing.positionSec = 0;
-      existing.updatedAt = now;
-      existing.updatedBy = peerId;
-      existing.seq = (existing.seq || 0) + 1;
-      await kv.put(`${COLISTEN_KEY_PREFIX}${code}`, JSON.stringify(existing), { expirationTtl: COLISTEN_ROOM_TTL_SEC });
-      return jsonResponse(
-        {
-          ok: true,
-          persisted: true,
-          playedItem: picked,
-          serverNow: now,
-          listenerCount: Math.max(1, memberList.length),
-          members: memberList,
-          room: existing,
-        },
-        200,
-        'no-store'
-      );
-    }
-
-    const updated = extractState(body, existing);
-    const { memberList } = syncRoomMembers(updated, now);
-    await kv.put(`${COLISTEN_KEY_PREFIX}${code}`, JSON.stringify(updated), { expirationTtl: COLISTEN_ROOM_TTL_SEC });
-    return jsonResponse(
-      {
-        ok: true,
-        persisted: true,
-        serverNow: now,
-        listenerCount: Math.max(1, memberList.length),
-        members: memberList,
-        room: updated,
-      },
-      200,
-      'no-store'
-    );
+    return jsonResponse({ ...result.payload, realtime: false, backend: 'kv' }, result.status, 'no-store');
   }
 
   return jsonResponse({ error: 'Method Not Allowed' }, 405);
@@ -4922,12 +6082,13 @@ async function handleTurnstileVerifyRoute(request: Request, env: Env, url: URL):
    ============================================================================ */
 const HTML_CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com https://giscus.app",
+  "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://challenges.cloudflare.com https://giscus.app https://static.cloudflareinsights.com",
+  "worker-src 'self' blob:",
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://giscus.app",
   "font-src 'self' data: https://fonts.gstatic.com",
   "img-src 'self' data: blob: https:",
   "media-src 'self' blob: https:",
-  "connect-src 'self' https:",
+  "connect-src 'self' https: wss: ws: blob:",
   "frame-src 'self' https://challenges.cloudflare.com https://giscus.app",
   "object-src 'none'",
   "base-uri 'self'",
@@ -4936,6 +6097,10 @@ const HTML_CONTENT_SECURITY_POLICY = [
 ].join('; ');
 
 function withSecurityHeaders(response: Response, url: URL): Response {
+  // Never wrap 101 WebSocket Switching Protocols responses (would strip webSocket handle & throw in workerd)
+  if (response.status === 101 || (response as unknown as { webSocket?: unknown }).webSocket) {
+    return response;
+  }
   const headers = new Headers(response.headers);
   if (!headers.has('X-Content-Type-Options')) {
     headers.set('X-Content-Type-Options', 'nosniff');
@@ -5414,21 +6579,55 @@ async function handleModelAssetRoute(request: Request, env: Env, url: URL): Prom
     return jsonResponse({ ok: false, error: 'Invalid model asset path' }, 400, 'no-store');
   }
 
+  const isVersionedKey = /^mmd\/v-[^/]+\//i.test(key);
+  const cacheControl = isVersionedKey ? 'private, max-age=604800, immutable' : 'private, max-age=3600';
+  const ifNoneMatchRaw = (request.headers.get('If-None-Match') || '').trim();
+  const etagMatches = (quotedEtag: string | null): boolean => {
+    if (!ifNoneMatchRaw || !quotedEtag) return false;
+    if (ifNoneMatchRaw === '*') return true;
+    const norm = quotedEtag.replace(/^W\//i, '');
+    return ifNoneMatchRaw
+      .split(',')
+      .map((s) => s.trim().replace(/^W\//i, ''))
+      .some((cand) => cand === norm);
+  };
+
   try {
     if (request.method === 'HEAD') {
       const head = await bucket.head(key);
       if (!head) return new Response(null, { status: 404, headers: { 'Cache-Control': 'no-store' } });
+      const quotedHeadEtag = formatHttpEtag(head.etag);
       const headHeaders = new Headers({
         'Content-Type': head.httpMetadata?.contentType || guessModelAssetContentType(key),
         'Content-Length': String(head.size),
-        'Cache-Control': 'private, max-age=3600',
+        'Cache-Control': cacheControl,
         'Content-Disposition': 'inline',
         'X-Robots-Tag': 'noindex, nofollow',
         'Vary': 'Origin, Referer, Cookie',
       });
-      const quotedHeadEtag = formatHttpEtag(head.etag);
       if (quotedHeadEtag) headHeaders.set('ETag', quotedHeadEtag);
+      if (etagMatches(quotedHeadEtag)) {
+        headHeaders.delete('Content-Length');
+        return new Response(null, { status: 304, headers: headHeaders });
+      }
       return new Response(null, { status: 200, headers: headHeaders });
+    }
+
+    if (ifNoneMatchRaw) {
+      const head = await bucket.head(key);
+      if (!head) {
+        return jsonResponse({ ok: false, error: 'Asset not found' }, 404, 'no-store');
+      }
+      const quotedHeadEtag = formatHttpEtag(head.etag);
+      if (etagMatches(quotedHeadEtag)) {
+        const notModHeaders = new Headers({
+          'Cache-Control': cacheControl,
+          'X-Robots-Tag': 'noindex, nofollow',
+          'Vary': 'Origin, Referer, Cookie',
+        });
+        if (quotedHeadEtag) notModHeaders.set('ETag', quotedHeadEtag);
+        return new Response(null, { status: 304, headers: notModHeaders });
+      }
     }
 
     const obj = await bucket.get(key);
@@ -5439,7 +6638,7 @@ async function handleModelAssetRoute(request: Request, env: Env, url: URL): Prom
     const headers = new Headers({
       'Content-Type': obj.httpMetadata?.contentType || guessModelAssetContentType(key),
       'Content-Length': String(obj.size),
-      'Cache-Control': 'private, max-age=3600',
+      'Cache-Control': cacheControl,
       'Content-Disposition': 'inline',
       'X-Robots-Tag': 'noindex, nofollow',
       'Vary': 'Origin, Referer, Cookie',
@@ -5497,7 +6696,7 @@ async function routeWorkerRequest(request: Request, env: Env, ctx: ExecutionCont
 
     // 3b. CORS-Safe Image Proxy for Client-Side Smart Face/Portrait Focal Detection
     if (url.pathname === '/api/image-cors' || url.pathname === '/api/image-cors/') {
-      return handleImageCorsProxyRoute(request, url);
+      return handleImageCorsProxyRoute(request, env, url);
     }
 
     // 4. Reverse: 1999 Official Wallpaper Sync API (re.bluepoch.com)
@@ -5520,6 +6719,9 @@ async function routeWorkerRequest(request: Request, env: Env, ctx: ExecutionCont
     if (url.pathname === '/api/music/lyric' || url.pathname === '/api/music/lyric/') {
       return handleMusicLyricRoute(request, env, url);
     }
+    if (url.pathname === '/api/music/room/ws' || url.pathname === '/api/music/room/ws/') {
+      return handleMusicRoomWsRoute(request, env, url);
+    }
     if (url.pathname === '/api/music/room' || url.pathname === '/api/music/room/') {
       return handleMusicRoomRoute(request, env, url);
     }
@@ -5527,6 +6729,11 @@ async function routeWorkerRequest(request: Request, env: Env, ctx: ExecutionCont
     // 4d. Private Cloudflare R2 3D / MMD Model Proxy (same-origin + Turnstile protected)
     if (url.pathname === '/api/model-asset' || url.pathname.startsWith('/api/model-asset/')) {
       return handleModelAssetRoute(request, env, url);
+    }
+
+    // 4e. Private KV Encrypted Post Unlock Endpoint (PBKDF2-SHA256 + per-IP/slug rate limit)
+    if (url.pathname === '/api/posts/unlock' || url.pathname === '/api/posts/unlock/') {
+      return handlePostUnlockRoute(request, env, url);
     }
 
     // 5. Live Sponsors Endpoint

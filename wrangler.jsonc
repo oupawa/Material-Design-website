@@ -29,6 +29,20 @@
       "id": "74cea310b54b4576ae13ca3471e7f5fd"
     }
   ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "MUSIC_ROOM_DO",
+        "class_name": "MusicRoomDO"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["MusicRoomDO"]
+    }
+  ],
   "r2_buckets": [
     {
       "binding": "MODEL_R2",

@@ -45,18 +45,18 @@ import Icon from './Icon.astro';
     <!-- M3 Expressive Scope Filter Chips (scrollable on mobile, gliding active pill) -->
     <div class="no-scrollbar shrink-0 overflow-x-auto px-3 pb-2.5 sm:px-4">
       <div id="search-scope-chips" class="m3e-chip-group inline-flex flex-nowrap items-center gap-1.5 sm:flex sm:flex-wrap" role="tablist" aria-label="搜索范围筛选">
-        <button type="button" role="tab" data-scope="all" class="md3-chip active h-8 shrink-0 whitespace-nowrap px-3.5 text-xs" aria-selected="true">全部</button>
-        <button type="button" role="tab" data-scope="post" class="md3-chip h-8 shrink-0 whitespace-nowrap px-3.5 text-xs" aria-selected="false">文章</button>
-        <button type="button" role="tab" data-scope="moment" class="md3-chip h-8 shrink-0 whitespace-nowrap px-3.5 text-xs" aria-selected="false">动态</button>
-        <button type="button" role="tab" data-scope="rss" class="md3-chip h-8 shrink-0 whitespace-nowrap px-3.5 text-xs" aria-selected="false">RSS</button>
-        <button type="button" role="tab" data-scope="anime" class="md3-chip h-8 shrink-0 whitespace-nowrap px-3.5 text-xs" aria-selected="false">追番</button>
-        <button type="button" role="tab" data-scope="project" class="md3-chip h-8 shrink-0 whitespace-nowrap px-3.5 text-xs" aria-selected="false">项目</button>
-        <button type="button" role="tab" data-scope="gallery" class="md3-chip h-8 shrink-0 whitespace-nowrap px-3.5 text-xs" aria-selected="false">展览室</button>
+        <button id="search-scope-all" type="button" role="tab" aria-controls="lumina-search-results" data-scope="all" class="md3-chip active h-8 shrink-0 whitespace-nowrap px-3.5 text-xs" aria-selected="true">全部</button>
+        <button id="search-scope-post" type="button" role="tab" aria-controls="lumina-search-results" data-scope="post" class="md3-chip h-8 shrink-0 whitespace-nowrap px-3.5 text-xs" aria-selected="false">文章</button>
+        <button id="search-scope-moment" type="button" role="tab" aria-controls="lumina-search-results" data-scope="moment" class="md3-chip h-8 shrink-0 whitespace-nowrap px-3.5 text-xs" aria-selected="false">动态</button>
+        <button id="search-scope-rss" type="button" role="tab" aria-controls="lumina-search-results" data-scope="rss" class="md3-chip h-8 shrink-0 whitespace-nowrap px-3.5 text-xs" aria-selected="false">RSS</button>
+        <button id="search-scope-anime" type="button" role="tab" aria-controls="lumina-search-results" data-scope="anime" class="md3-chip h-8 shrink-0 whitespace-nowrap px-3.5 text-xs" aria-selected="false">追番</button>
+        <button id="search-scope-project" type="button" role="tab" aria-controls="lumina-search-results" data-scope="project" class="md3-chip h-8 shrink-0 whitespace-nowrap px-3.5 text-xs" aria-selected="false">项目</button>
+        <button id="search-scope-gallery" type="button" role="tab" aria-controls="lumina-search-results" data-scope="gallery" class="md3-chip h-8 shrink-0 whitespace-nowrap px-3.5 text-xs" aria-selected="false">展览室</button>
       </div>
     </div>
 
     <!-- Contained Segmented Results Area -->
-    <div id="lumina-search-results" class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-3 pt-1 sm:px-4">
+    <div id="lumina-search-results" role="tabpanel" aria-labelledby="search-scope-all" class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-3 pt-1 sm:px-4">
       <div class="flex flex-col items-center justify-center gap-3 rounded-[20px] bg-surface-container px-4 py-10 text-center text-sm text-on-surface-variant">
         <span class="m3e-loader m3e-loader-md m3e-loader-contained" role="status" aria-label="准备索引中"></span>
         <span>正在加载站点搜索索引...</span>
@@ -110,10 +110,20 @@ import Icon from './Icon.astro';
   let siteIndex: SiteIndexItem[] | null = null;
   let enginePromise: Promise<void> | null = null;
 
+  function syncSearchEngineStatus() {
+    const statusEl = document.getElementById('search-engine-status');
+    if (statusEl && siteIndex !== null) {
+      statusEl.textContent = `共收录 ${siteIndex.length} 条`;
+    }
+  }
+
   async function ensureSearchEngine() {
-    if (enginePromise) return enginePromise;
+    if (enginePromise) {
+      await enginePromise;
+      syncSearchEngineStatus();
+      return;
+    }
     enginePromise = (async () => {
-      const statusEl = document.getElementById('search-engine-status');
       const [pfResult, jsonResult] = await Promise.allSettled([
         (async () => {
           const pfPath = '/pagefind/pagefind.js';
@@ -121,7 +131,10 @@ import Icon from './Icon.astro';
           await mod.init();
           return mod;
         })(),
-        fetch('/search-index.json').then((r) => (r.ok ? (r.json() as Promise<SiteIndexItem[]>) : [])),
+        fetch('/search-index.json').then((r) => {
+          if (!r.ok) throw new Error(`HTTP ${r.status}`);
+          return r.json() as Promise<SiteIndexItem[]>;
+        }),
       ]);
 
       if (pfResult.status === 'fulfilled' && pfResult.value) {
@@ -131,11 +144,13 @@ import Icon from './Icon.astro';
         siteIndex = jsonResult.value;
       } else {
         siteIndex = [];
+        // Allow retry on next modal open if both search engines failed transiently
+        if (!pagefindMod) {
+          enginePromise = null;
+        }
       }
 
-      if (statusEl) {
-        statusEl.textContent = `共收录 ${siteIndex.length} 条`;
-      }
+      syncSearchEngineStatus();
     })();
     return enginePromise;
   }
@@ -146,6 +161,12 @@ import Icon from './Icon.astro';
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;');
+  }
+
+  function sanitizePagefindExcerpt(raw: string): string {
+    return escapeHtml(String(raw || ''))
+      .replace(/&lt;mark&gt;/gi, '<mark>')
+      .replace(/&lt;\/mark&gt;/gi, '</mark>');
   }
 
   const ICON_PATHS: Record<string, string> = {
@@ -373,10 +394,18 @@ import Icon from './Icon.astro';
       }
 
       renderLoading(`正在检索「${q}」...`);
-      const search = await pagefindMod.search(q);
-      if (seq !== searchSeq) return;
-      const items = await Promise.all(search.results.slice(0, 10).map((r: any) => r.data()));
-      if (seq !== searchSeq) return;
+      let items: any[] = [];
+      try {
+        const search = await pagefindMod.search(q);
+        if (seq !== searchSeq) return;
+        items = await Promise.all(search.results.slice(0, 10).map((r: any) => r.data()));
+        if (seq !== searchSeq) return;
+      } catch {
+        // Gracefully degrade to structured siteIndex + cached RSS if WASM/Pagefind fails
+        pagefindMod = null;
+        if (seq !== searchSeq) return;
+        items = [];
+      }
 
       if (items.length === 0) {
         // Fallback to structured siteIndex + cached RSS in case query matches JSON or RSS issues
@@ -411,7 +440,7 @@ import Icon from './Icon.astro';
               <span class="m3e-icon-badge tone-primary h-10 w-10">${svgIcon('article', 18)}</span>
               <div class="min-w-0 flex-1">
                 <div class="truncate text-sm font-bold text-on-surface">${escapeHtml(item.meta?.title || item.url)}</div>
-                <div class="mt-0.5 line-clamp-2 text-xs leading-relaxed text-on-surface-variant">${item.excerpt}</div>
+                <div class="mt-0.5 line-clamp-2 text-xs leading-relaxed text-on-surface-variant">${sanitizePagefindExcerpt(item.excerpt)}</div>
               </div>
               ${svgIcon('chevron_right', 18, 'text-on-surface-variant/75')}
             </a>`
@@ -423,6 +452,7 @@ import Icon from './Icon.astro';
     const focusTrap = createFocusTrapController(backdrop);
 
     const openModal = async () => {
+      window.dispatchEvent(new CustomEvent('lumina:close-overlays', { detail: { except: 'search-modal' } }));
       getApi()?.lockPageScroll?.('search-modal');
       backdrop.dataset.open = 'true';
       backdrop.setAttribute('aria-hidden', 'false');
@@ -431,20 +461,40 @@ import Icon from './Icon.astro';
       void runQuery();
     };
 
-    const closeModal = () => {
+    const closeModal = (restoreFocus = true) => {
       if (backdrop.dataset.open !== 'true') return;
       backdrop.dataset.open = 'false';
       backdrop.setAttribute('aria-hidden', 'true');
-      focusTrap.deactivate(true);
+      focusTrap.deactivate(restoreFocus);
       getApi()?.unlockPageScroll?.('search-modal', 220);
     };
 
-    scopeButtons.forEach((btn) => {
+    scopeButtons.forEach((btn, idx) => {
       btn.addEventListener(
         'click',
         () => {
           setScope(btn.dataset.scope || 'all');
+          if (resultsEl && btn.id) resultsEl.setAttribute('aria-labelledby', btn.id);
           void runQuery();
+        },
+        { signal }
+      );
+      btn.addEventListener(
+        'keydown',
+        (e) => {
+          let nextIdx = -1;
+          if (e.key === 'ArrowRight') nextIdx = (idx + 1) % scopeButtons.length;
+          else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + scopeButtons.length) % scopeButtons.length;
+          else if (e.key === 'Home') nextIdx = 0;
+          else if (e.key === 'End') nextIdx = scopeButtons.length - 1;
+          if (nextIdx >= 0) {
+            e.preventDefault();
+            const target = scopeButtons[nextIdx];
+            target.focus();
+            setScope(target.dataset.scope || 'all');
+            if (resultsEl && target.id) resultsEl.setAttribute('aria-labelledby', target.id);
+            void runQuery();
+          }
         },
         { signal }
       );
@@ -494,12 +544,20 @@ import Icon from './Icon.astro';
     );
 
     window.addEventListener('lumina:open-search', openModal, { signal });
-    window.addEventListener('lumina:close-overlays', closeModal, { signal });
-    closeBtn?.addEventListener('click', closeModal, { signal });
+    window.addEventListener(
+      'lumina:close-overlays',
+      (e) => {
+        const except = (e as CustomEvent<{ except?: string }>)?.detail?.except;
+        if (except === 'search-modal') return;
+        closeModal(!except);
+      },
+      { signal }
+    );
+    closeBtn?.addEventListener('click', () => closeModal(true), { signal });
     backdrop.addEventListener(
       'click',
       (e) => {
-        if (e.target === backdrop) closeModal();
+        if (e.target === backdrop) closeModal(true);
       },
       { signal }
     );

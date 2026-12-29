@@ -2,7 +2,7 @@
 import Icon from './Icon.astro';
 ---
 
-<div class="fixed bottom-[7.75rem] right-3 z-40 flex flex-col items-end gap-2 lg:bottom-20 lg:right-5 lg:gap-2.5">
+<div class="fixed bottom-[calc(7.75rem+env(safe-area-inset-bottom,0px))] right-3 z-40 flex flex-col items-end gap-2 lg:bottom-20 lg:right-5 lg:gap-2.5">
   <!-- Exit Immersive Mode FAB (shown ONLY in immersive mode) -->
   <button
     id="exit-immersive-fab"

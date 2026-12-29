@@ -111,7 +111,7 @@ const jsonLd = article
     <meta name="twitter:title" content={fullTitle} />
     <meta name="twitter:description" content={description} />
     <meta name="twitter:image" content={ogImage} />
-    {!noindex && <script is:inline type="application/ld+json" set:html={JSON.stringify(jsonLd)} />}
+    {!noindex && <script is:inline type="application/ld+json" set:html={JSON.stringify(jsonLd).replace(/</g, '\\u003c')} />}
 
     <!-- Pure Google Sans Typography: Preloaded compact Google Sans Flex (70 KB) + Cloudflare edge-proxied Google Sans Code & Noto Sans SC -->
     <link rel="preload" href={googleSansFlexLatinUrl} as="font" type="font/woff2" crossorigin />
@@ -208,6 +208,21 @@ const jsonLd = article
               }
             }
 
+            try {
+              var typoRaw = localStorage.getItem('sonetto_reader_typo_v1');
+              if (typoRaw) {
+                var typo = JSON.parse(typoRaw);
+                var szMap = { sm: '0.94rem', md: '1.02rem', lg: '1.12rem', xl: '1.22rem' };
+                var lhMap = { compact: '1.65', normal: '1.85', relaxed: '2.05' };
+                if (typo && typo.size && szMap[typo.size]) {
+                  root.style.setProperty('--md-reader-font-size', szMap[typo.size]);
+                }
+                if (typo && typo.lh && lhMap[typo.lh]) {
+                  root.style.setProperty('--md-reader-line-height', lhMap[typo.lh]);
+                }
+              }
+            } catch (e) {}
+
             var surfaceHex = isDark ? '#0d0e12' : '#faf8fe';
             if (raw) {
               var cached = JSON.parse(raw);
@@ -250,12 +265,12 @@ const jsonLd = article
                 'data-color-spec',
                 'data-music-open',
                 'data-music-fullscreen',
-                'data-immersive',
               ];
               for (var i = 0; i < copyAttrs.length; i++) {
                 var val = curRoot.getAttribute(copyAttrs[i]);
                 if (val !== null) nextRoot.setAttribute(copyAttrs[i], val);
               }
+              nextRoot.setAttribute('data-immersive', 'false');
 
               for (var j = 0; j < curRoot.style.length; j++) {
                 var prop = curRoot.style[j];
@@ -318,7 +333,7 @@ const jsonLd = article
     <div id="global-wallpaper-backdrop" aria-hidden="true">
       <img
         id="global-wallpaper-img"
-        src={wallpaperConfig.fullscreenImage}
+        data-fallback-src={wallpaperConfig.fullscreenImage}
         alt=""
         referrerpolicy="no-referrer"
         class="h-full w-full object-cover"
@@ -413,9 +428,12 @@ const jsonLd = article
           } else {
             resolved = img;
           }
+          var bgImg = document.getElementById('global-wallpaper-img');
+          if (!resolved || !/^(https?:\/\/|\/|data:image\/)/i.test(resolved)) {
+            resolved = (bgImg && bgImg.getAttribute('data-fallback-src')) || '';
+          }
           if (!resolved || !/^(https?:\/\/|\/|data:image\/)/i.test(resolved)) return;
           window.__SONETTO_ACTIVE_BG__ = resolved;
-          var bgImg = document.getElementById('global-wallpaper-img');
           if (bgImg) bgImg.setAttribute('src', resolved);
 
           // Apply cached or portrait-smart initial focal position synchronously before first paint

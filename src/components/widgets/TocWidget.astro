@@ -57,32 +57,61 @@ const filtered = headings.filter((h) => h.depth >= 2 && h.depth <= 3);
 
     if (headingEls.length === 0) return;
 
+    const ac = new AbortController();
+    const { signal } = ac;
+
+    let currentActiveId = '';
     const setActive = (id: string) => {
+      if (!id || id === currentActiveId) return;
+      currentActiveId = id;
       links.forEach((link) => {
         const active = link.dataset.tocSlug === id;
         link.classList.toggle('bg-secondary-container', active);
         link.classList.toggle('text-on-secondary-container', active);
         link.classList.toggle('font-bold', active);
+        if (active) link.setAttribute('aria-current', 'location');
+        else link.removeAttribute('aria-current');
+      });
+    };
+
+    const syncActiveFromScroll = () => {
+      let bestId = headingEls[0].id;
+      for (const el of headingEls) {
+        if (el.getBoundingClientRect().top <= 130) {
+          bestId = el.id;
+        } else {
+          break;
+        }
+      }
+      setActive(bestId);
+    };
+
+    let rafPending = false;
+    const onScroll = () => {
+      if (rafPending) return;
+      rafPending = true;
+      requestAnimationFrame(() => {
+        rafPending = false;
+        syncActiveFromScroll();
       });
     };
 
     const observer = new IntersectionObserver(
-      (entries) => {
-        const visible = entries.find((e) => e.isIntersecting);
-        if (visible?.target.id) {
-          setActive(visible.target.id);
-        }
+      () => {
+        syncActiveFromScroll();
       },
       { rootMargin: '-80px 0px -65% 0px', threshold: 0.1 }
     );
 
     headingEls.forEach((el) => observer.observe(el));
-    setActive(headingEls[0].id);
+    window.addEventListener('scroll', onScroll, { passive: true, signal });
+    syncActiveFromScroll();
 
     document.addEventListener(
       'astro:before-swap',
       () => {
         observer.disconnect();
+        ac.abort();
       },
       { once: true }
     );

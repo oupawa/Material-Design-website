@@ -528,11 +528,17 @@ const carouselHighlights = r1999.fallbackWallpapers
         },
       });
       if (feedbackBtn) {
-        const orig = feedbackBtn.textContent || '设为背景';
+        if (!feedbackBtn.dataset.origLabel) {
+          feedbackBtn.dataset.origLabel = feedbackBtn.textContent || '设为背景';
+        }
+        const prevTimer = Number(feedbackBtn.dataset.feedbackTimer || '0');
+        if (prevTimer) window.clearTimeout(prevTimer);
         feedbackBtn.textContent = '已设为背景 ✓';
-        window.setTimeout(() => {
-          feedbackBtn.textContent = orig;
+        const nextTimer = window.setTimeout(() => {
+          if (feedbackBtn.dataset.origLabel) feedbackBtn.textContent = feedbackBtn.dataset.origLabel;
+          delete feedbackBtn.dataset.feedbackTimer;
         }, 1800);
+        feedbackBtn.dataset.feedbackTimer = String(nextTimer);
       }
     };
 
@@ -563,6 +569,7 @@ const carouselHighlights = r1999.fallbackWallpapers
               orient === 'portrait'
                 ? '《重返未来：1999》官方高清竖屏手机壁纸'
                 : '《重返未来：1999》官方高清横屏桌面壁纸';
+            trigger.dataset.meta = `Reverse: 1999 · ${orientLabel} · ${resText}`;
           }
           if (currentOrient !== 'all') applyOrientFilter();
         };
@@ -638,13 +645,25 @@ const carouselHighlights = r1999.fallbackWallpapers
           r1999LoadMoreBtn.textContent = `加载更多官网壁纸（剩余 ${Math.max(0, r1999Total - r1999LoadedItems.length)} 张）`;
         }
       } catch {
-        // Keep SSR-seeded official wallpapers cleanly visible
-        if (r1999SyncBadge && !r1999SyncedOnce) {
-          const fallbackCount = r1999Grid?.querySelectorAll('.r1999-item').length || 0;
-          r1999SyncBadge.textContent = `官网精选缓存 · ${fallbackCount} 张`;
+        // Keep SSR-seeded or previously loaded official wallpapers cleanly visible
+        if (r1999SyncBadge) {
+          if (r1999SyncedOnce) {
+            r1999SyncBadge.textContent = `官网实时同步 · 已加载 ${r1999LoadedItems.length} / ${r1999Total} 张`;
+          } else {
+            const fallbackCount = r1999Grid?.querySelectorAll('.r1999-item').length || 0;
+            r1999SyncBadge.textContent = `官网精选缓存 · ${fallbackCount} 张`;
+          }
         }
-        if (r1999LoadMoreBtn && !r1999SyncedOnce) {
-          r1999LoadMoreBtn.classList.add('hidden');
+        if (r1999LoadMoreBtn) {
+          if (!r1999SyncedOnce) {
+            r1999LoadMoreBtn.classList.add('hidden');
+          } else {
+            const remain = Math.max(0, r1999Total - r1999LoadedItems.length);
+            r1999LoadMoreBtn.textContent = remain > 0 ? `加载失败，点击重试（剩余 ${remain} 张）` : '加载更多官网壁纸';
+          }
+        }
+        if (forceRefresh || append) {
+          (window as unknown as Record<string, any>).__LUMINA__?.showSnackbar?.('官网壁纸同步失败，请稍后重试');
         }
       } finally {
         r1999Loading = false;
@@ -720,6 +739,15 @@ const carouselHighlights = r1999.fallbackWallpapers
       if (lbTitle) lbTitle.textContent = entry.title;
       if (lbDesc) lbDesc.textContent = entry.desc;
       if (lbMeta) lbMeta.textContent = entry.meta;
+      const syncLbResolution = () => {
+        if (!lbImg || !lbMeta || lbImg.src !== entry.src || !lbImg.naturalWidth || !lbImg.naturalHeight) return;
+        const dimStr = `${lbImg.naturalWidth} × ${lbImg.naturalHeight}`;
+        if (!lbMeta.textContent?.includes(dimStr)) {
+          lbMeta.textContent = entry.meta ? `${entry.meta.replace(/\s*·\s*\d+\s*×\s*\d+/, '')} · ${dimStr}` : dimStr;
+        }
+      };
+      if (lbImg.complete && lbImg.naturalWidth > 0) syncLbResolution();
+      else lbImg.addEventListener('load', syncLbResolution, { once: true });
       if (lbOpenRaw) lbOpenRaw.href = entry.src;
       if (lbSetBgLabel) lbSetBgLabel.textContent = '设为本站背景';
       const multi = lbEntries.length > 1;
@@ -850,10 +878,18 @@ const carouselHighlights = r1999.fallbackWallpapers
     });
     window.addEventListener('lumina:close-overlays', closeLightbox, { signal });
 
-    // Support direct hash navigation: /gallery#reverse-1999
+    // Support direct and dynamic hash navigation: /gallery#reverse-1999
+    const syncSectionFromHash = () => {
+      if (window.location.hash.toLowerCase().includes('reverse')) {
+        switchSection('reverse1999');
+      } else if (window.location.hash === '' || window.location.hash === '#general') {
+        switchSection('general');
+      }
+    };
     if (window.location.hash.toLowerCase().includes('reverse')) {
       switchSection('reverse1999');
     }
+    window.addEventListener('hashchange', syncSectionFromHash, { signal });
 
     // M3 Expressive Multi-Browse Hero Carousel controller
     const carouselTrack = document.getElementById('r1999-hero-carousel');

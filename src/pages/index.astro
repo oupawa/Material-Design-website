@@ -24,6 +24,7 @@ const categories = getCategoriesMap(posts);
           referrerpolicy="no-referrer"
           class="h-full w-full object-cover"
           loading="eager"
+          fetchpriority="high"
         />
         <script is:inline>
           (function syncHeroBannerImmediate() {
@@ -346,10 +347,11 @@ const categories = getCategoriesMap(posts);
       );
     });
 
-    // Subtle Typewriter Cycle on Hero Subtitle (cleanly cleared on route swap)
+    // Subtle Typewriter Cycle on Hero Subtitle (respects prefers-reduced-motion & clears on swap)
     const twEl = document.getElementById('hero-typewriter');
     let twIntervalId: number | null = null;
-    if (twEl) {
+    const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (twEl && !prefersReducedMotion) {
       const lines: string[] = JSON.parse(twEl.dataset.lines || '[]');
       if (lines.length > 1) {
         let idx = 0;

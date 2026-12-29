@@ -65,7 +65,8 @@ const { title, description, category, date } = Astro.props;
       if (ctx.measureText(test).width > maxWidth && line.length > 0) {
         lines++;
         if (lines >= maxLines) {
-          ctx.fillText(line.slice(0, -1) + '…', x, curY);
+          const lineChars = Array.from(line);
+          ctx.fillText(`${lineChars.slice(0, Math.max(1, lineChars.length - 1)).join('')}…`, x, curY);
           return curY + lineHeight;
         }
         ctx.fillText(line, x, curY);
@@ -104,17 +105,17 @@ const { title, description, category, date } = Astro.props;
       if (!ctx) return;
 
       const styles = getComputedStyle(document.documentElement);
-      const isDark = document.documentElement.classList.contains('dark');
-      const cSurface = styles.getPropertyValue('--md-sys-color-surface').trim() || (isDark ? '#121318' : '#faf8ff');
-      const cContainer = styles.getPropertyValue('--md-sys-color-surface-container-low').trim() || (isDark ? '#1a1b21' : '#f4f3fa');
-      const cPrimary = styles.getPropertyValue('--md-sys-color-primary').trim() || (isDark ? '#bbc5ee' : '#4a5c92');
-      const cOnPrimary = styles.getPropertyValue('--md-sys-color-on-primary').trim() || (isDark ? '#1a2c5b' : '#ffffff');
-      const cPrimaryCont = styles.getPropertyValue('--md-sys-color-primary-container').trim() || (isDark ? '#324478' : '#dbe1ff');
-      const cOnPrimaryCont = styles.getPropertyValue('--md-sys-color-on-primary-container').trim() || (isDark ? '#dbe1ff' : '#01174b');
-      const cTertiaryCont = styles.getPropertyValue('--md-sys-color-tertiary-container').trim() || (isDark ? '#5a3b58' : '#fdd6f7');
-      const cOnSurface = styles.getPropertyValue('--md-sys-color-on-surface').trim() || (isDark ? '#e3e2e9' : '#1a1b21');
-      const cOnSurfaceVar = styles.getPropertyValue('--md-sys-color-on-surface-variant').trim() || (isDark ? '#c5c6d0' : '#45464f');
-      const cOutline = styles.getPropertyValue('--md-sys-color-outline-variant').trim() || (isDark ? '#45464f' : '#c5c6d0');
+      const pick = (name: string, sysFallback: string) => styles.getPropertyValue(name).trim() || sysFallback;
+      const cSurface = pick('--md-sys-color-surface', 'Canvas');
+      const cContainer = pick('--md-sys-color-surface-container-low', 'Canvas');
+      const cPrimary = pick('--md-sys-color-primary', 'LinkText');
+      const cOnPrimary = pick('--md-sys-color-on-primary', 'Canvas');
+      const cPrimaryCont = pick('--md-sys-color-primary-container', 'ButtonFace');
+      const cOnPrimaryCont = pick('--md-sys-color-on-primary-container', 'CanvasText');
+      const cTertiaryCont = pick('--md-sys-color-tertiary-container', 'ButtonFace');
+      const cOnSurface = pick('--md-sys-color-on-surface', 'CanvasText');
+      const cOnSurfaceVar = pick('--md-sys-color-on-surface-variant', 'GrayText');
+      const cOutline = pick('--md-sys-color-outline-variant', 'ButtonBorder');
 
       const w = canvas.width;
       const h = canvas.height;
@@ -131,14 +132,16 @@ const { title, description, category, date } = Astro.props;
       ctx.fillStyle = grad;
       ctx.fill();
 
-      // Decorative translucent circles
-      ctx.fillStyle = 'rgba(255,255,255,0.22)';
+      // Decorative translucent circles using semantic on-primary-container token
+      ctx.fillStyle = cOnPrimaryCont;
+      ctx.globalAlpha = 0.08;
       ctx.beginPath();
       ctx.arc(w - 150, 140, 110, 0, Math.PI * 2);
       ctx.fill();
       ctx.beginPath();
       ctx.arc(170, 310, 75, 0, Math.PI * 2);
       ctx.fill();
+      ctx.globalAlpha = 1;
 
       // Header Site Tag
       ctx.fillStyle = cOnPrimaryCont;
@@ -213,27 +216,36 @@ const { title, description, category, date } = Astro.props;
     const posterFocusTrap = createFocusTrapController(backdrop);
 
     const open = () => {
+      window.dispatchEvent(new CustomEvent('lumina:close-overlays', { detail: { except: 'poster-modal' } }));
       drawPoster();
       getApi()?.lockPageScroll?.('poster-modal');
       backdrop.dataset.open = 'true';
       backdrop.setAttribute('aria-hidden', 'false');
       posterFocusTrap.activate(closeBtn);
     };
-    const close = () => {
+    const close = (restoreFocus = true) => {
       if (backdrop.dataset.open !== 'true') return;
       backdrop.dataset.open = 'false';
       backdrop.setAttribute('aria-hidden', 'true');
-      posterFocusTrap.deactivate(true);
+      posterFocusTrap.deactivate(restoreFocus);
       getApi()?.unlockPageScroll?.('poster-modal', 220);
     };
 
     window.addEventListener('lumina:open-poster', open, { signal });
-    window.addEventListener('lumina:close-overlays', close, { signal });
-    closeBtn?.addEventListener('click', close, { signal });
+    window.addEventListener(
+      'lumina:close-overlays',
+      (e) => {
+        const except = (e as CustomEvent<{ except?: string }>)?.detail?.except;
+        if (except === 'poster-modal') return;
+        close(!except);
+      },
+      { signal }
+    );
+    closeBtn?.addEventListener('click', () => close(true), { signal });
     backdrop.addEventListener(
       'click',
       (e) => {
-        if (e.target === backdrop) close();
+        if (e.target === backdrop) close(true);
       },
       { signal }
     );

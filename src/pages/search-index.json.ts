@@ -14,7 +14,14 @@ export const GET: APIRoute = async () => {
       category: p.entry.data.category,
       tags: p.entry.data.tags,
       date: formatDate(p.entry.data.pubDate),
-      body: p.entry.data.encrypted ? '' : (p.entry.body || '').slice(0, 600),
+      body: p.entry.data.encrypted
+        ? ''
+        : (p.entry.body || '')
+            .replace(/```[\s\S]*?```/g, ' ')
+            .replace(/[#>*_`[\]()!|-]/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim()
+            .slice(0, 4000),
     })),
     ...moments.map((m) => ({
       type: 'moment',

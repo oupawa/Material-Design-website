@@ -58,6 +58,7 @@ export function mountWavyProgress(opts: WavyProgressOptions): WavyProgressContro
   let isActive = false;
   let dragging = false;
   let rafId = 0;
+  let activeRafId = 0;
   let lastTs = 0;
   let smoothRatio = 0;
   let pendingSeekRatio: number | null = null;
@@ -184,7 +185,7 @@ export function mountWavyProgress(opts: WavyProgressOptions): WavyProgressContro
       try {
         trackEl.setPointerCapture(e.pointerId);
       } catch {}
-      previewSeek(e.clientX, true);
+      previewSeek(e.clientX, false);
     },
     { signal }
   );
@@ -264,8 +265,15 @@ export function mountWavyProgress(opts: WavyProgressOptions): WavyProgressContro
     },
     setActive(visible: boolean) {
       isActive = visible;
+      if (activeRafId) {
+        cancelAnimationFrame(activeRafId);
+        activeRafId = 0;
+      }
       if (visible) {
-        requestAnimationFrame(() => ensureLoop());
+        activeRafId = requestAnimationFrame(() => {
+          activeRafId = 0;
+          ensureLoop();
+        });
       } else if (rafId) {
         cancelAnimationFrame(rafId);
         rafId = 0;
@@ -284,6 +292,10 @@ export function mountWavyProgress(opts: WavyProgressOptions): WavyProgressContro
     destroy() {
       destroyed = true;
       ac.abort();
+      if (activeRafId) {
+        cancelAnimationFrame(activeRafId);
+        activeRafId = 0;
+      }
       if (rafId) {
         cancelAnimationFrame(rafId);
         rafId = 0;
@@ -308,7 +320,6 @@ export function bindStraightVolumeDrag(
     const pct = Math.round(clamped * 100);
     if (rangeInput) {
       rangeInput.value = String(pct);
-      rangeInput.setAttribute('aria-valuenow', String(pct));
     }
     if (labelEl) {
       labelEl.textContent = `${pct}%`;

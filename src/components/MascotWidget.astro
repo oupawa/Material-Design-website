@@ -11,7 +11,6 @@ const serializedConfig = JSON.stringify({
   minScale: mascotConfig.minScale,
   maxScale: mascotConfig.maxScale,
   defaultScale: mascotConfig.defaultScale,
-  dialogues: mascotConfig.dialogues,
 });
 ---
 
@@ -30,6 +29,7 @@ const serializedConfig = JSON.stringify({
       id="mascot-stage-shell"
       data-open="false"
       aria-hidden="true"
+      inert
       class="mascot-stage-shell relative"
     >
       <!-- M3 Expressive Voice Subtitle Card (smartly flips above/below & clamps inside viewport) -->
@@ -56,11 +56,11 @@ const serializedConfig = JSON.stringify({
           <button
             id="mascot-sub-close"
             type="button"
-            class="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full text-on-surface-variant transition-colors hover:bg-on-surface/10 hover:text-on-surface"
+            class="-my-1 -mr-1 flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-on-surface-variant transition-colors hover:bg-on-surface/10 hover:text-on-surface"
             aria-label="关闭当前字幕"
             title="关闭字幕"
           >
-            <Icon name="close" size={14} />
+            <Icon name="close" size={15} />
           </button>
         </div>
 
@@ -93,7 +93,7 @@ const serializedConfig = JSON.stringify({
           id="mascot-canvas"
           tabindex="0"
           role="button"
-          class="relative z-10 block h-full w-full cursor-pointer touch-none overscroll-contain active:cursor-grabbing"
+          class="relative z-10 block h-full w-full cursor-pointer touch-none overscroll-contain rounded-[24px] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary active:cursor-grabbing sm:rounded-[28px]"
           aria-label="3D 模型交互舞台，点击或按回车切换表情与台词"
         />
 
@@ -147,19 +147,27 @@ const serializedConfig = JSON.stringify({
             <p id="mascot-setup-message" class="text-[11px] leading-relaxed text-on-surface-variant">
               拖入或选择本地 <code class="font-mono text-primary">.zip</code> 模型包即可预览
             </p>
-            <label class="md3-btn md3-btn-filled md3-ripple h-9 cursor-pointer px-4 text-xs">
+            <label class="md3-btn md3-btn-filled md3-ripple h-9 cursor-pointer px-4 text-xs focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary">
               <Icon name="upload" size={15} />
               <span>选择本地 .zip</span>
               <input
                 id="mascot-zip-input"
                 type="file"
                 accept=".zip,application/zip"
-                class="hidden"
+                class="sr-only"
               />
             </label>
           </div>
 
           <div class="flex items-center justify-end gap-2">
+            <button
+              id="mascot-retry-cloud-btn"
+              type="button"
+              class="md3-btn md3-btn-outlined hidden h-8 px-3 text-[11px]"
+            >
+              <Icon name="restart_alt" size={14} />
+              <span>重试云端</span>
+            </button>
             <button
               id="mascot-open-settings-btn"
               type="button"
@@ -200,6 +208,7 @@ const serializedConfig = JSON.stringify({
 )}
 
 <script>
+  import { mascotConfig } from '../config/mascotConfig';
   import type { MascotExpressionInfo, MascotFraming, MmdMascotEngine } from '../utils/mmdMascotEngine';
   import type { MascotDialogueLine, MascotSubtitleLang } from '../data/mascotDialogues';
 
@@ -277,9 +286,12 @@ const serializedConfig = JSON.stringify({
     const setupCloseBtn = document.getElementById('mascot-setup-close');
     const dropzone = document.getElementById('mascot-dropzone');
     const zipInput = document.getElementById('mascot-zip-input') as HTMLInputElement | null;
+    const retryCloudBtn = document.getElementById('mascot-retry-cloud-btn');
     const openSettingsBtn = document.getElementById('mascot-open-settings-btn');
 
-    const dialogues: MascotDialogueLine[] = Array.isArray(cfg.dialogues) ? cfg.dialogues : [];
+    const dialogues: MascotDialogueLine[] = Array.isArray(cfg.dialogues)
+      ? cfg.dialogues
+      : mascotConfig.dialogues;
     const minScale = typeof cfg.minScale === 'number' && Number.isFinite(cfg.minScale) ? cfg.minScale : 60;
     const maxScale = typeof cfg.maxScale === 'number' && Number.isFinite(cfg.maxScale) ? cfg.maxScale : 160;
     const clampScale = (val: number) => Math.max(minScale, Math.min(maxScale, val));
@@ -294,6 +306,10 @@ const serializedConfig = JSON.stringify({
     let cloudAvailable = false;
     let cloudReason = '';
     let engine: MmdMascotEngine | null = null;
+    let enginePromise: Promise<MmdMascotEngine> | null = null;
+    let needsModelReload = false;
+    let lastLocalZipFile: File | null = null;
+    let activeCustomLine: { title: string; zh: string; en: string } | null = null;
     let framing: MascotFraming = cfg.defaultFraming || 'upper';
     let subtitleLang: MascotSubtitleLang = cfg.defaultSubtitleLang || 'both';
     let expressions: MascotExpressionInfo[] = [];
@@ -377,7 +393,7 @@ const serializedConfig = JSON.stringify({
         subtitleCard.dataset.subV = placeBelow ? 'below' : 'above';
 
         const availH = placeBelow ? spaceBelow : spaceAbove;
-        const dynamicMaxH = Math.max(88, Math.min(196, Math.floor(availH - 54)));
+        const dynamicMaxH = Math.max(48, Math.min(196, Math.floor(availH - 64)));
         subtitleCard.style.setProperty('--sub-max-h', `${dynamicMaxH}px`);
 
         const centerOnRightHalf = curLeftPx + w * 0.5 > vw * 0.5;
@@ -472,6 +488,7 @@ const serializedConfig = JSON.stringify({
       if (stageShell) {
         stageShell.dataset.open = visible ? 'true' : 'false';
         stageShell.setAttribute('aria-hidden', visible ? 'false' : 'true');
+        (stageShell as HTMLElement).inert = !visible;
       }
       if (visible) {
         applyStagePosition();
@@ -534,6 +551,7 @@ const serializedConfig = JSON.stringify({
 
     const renderSubtitleLine = (index: number, forceShow = true) => {
       if (!subtitleCard || dialogues.length === 0 || moveMode) return;
+      activeCustomLine = null;
       const safeIdx = ((index % dialogues.length) + dialogues.length) % dialogues.length;
       const line = dialogues[safeIdx];
       currentDialogueIndex = safeIdx;
@@ -594,6 +612,7 @@ const serializedConfig = JSON.stringify({
 
     const renderCustomSubtitleLine = (title: string, zh: string, en: string) => {
       if (!subtitleCard || moveMode || !isOpen || !stageVisible || !hasLoadedModel) return;
+      activeCustomLine = { title, zh, en };
       subtitleCard.dataset.subLang = subtitleLang;
       if (subTitleEl) subTitleEl.textContent = title;
       if (subZhEl) subZhEl.textContent = zh;
@@ -606,23 +625,15 @@ const serializedConfig = JSON.stringify({
     };
 
     const triggerSaluteEasterEgg = () => {
-      if (!hasLoadedModel) return;
+      if (!hasLoadedModel || !isOpen || !stageVisible || moveMode) return;
       engine?.triggerSaluteReaction();
-      if (expressions.length > 0 && !activeExpressionId) {
-        const smileExp = expressions.find((e) => e.label === '微笑' || e.label === '闪亮');
-        if (smileExp) {
-          activeExpressionId = smileExp.id;
-          engine?.setExpression(activeExpressionId);
-          publishState();
-        }
-      }
       if (!showDialogueByTitles(['洞悉', '赞赏', '致未来'], true)) {
         showNextDialogue();
       }
     };
 
     const triggerPeaceSaluteEasterEgg = () => {
-      if (!hasLoadedModel) return;
+      if (!hasLoadedModel || !isOpen || !stageVisible || moveMode) return;
       engine?.triggerPeaceSaluteReaction();
       renderCustomSubtitleLine('和平致意', '愿和平与我们同在。', 'May the peace be with us.');
     };
@@ -670,9 +681,13 @@ const serializedConfig = JSON.stringify({
         ) {
           subtitleLang = nextSubLang;
           if (subtitleCard) subtitleCard.dataset.subLang = subtitleLang;
-          if (isOpen && stageVisible && hasLoadedModel && dialogues.length > 0 && !moveMode) {
-            const idx = currentDialogueIndex >= 0 ? currentDialogueIndex : pickInitialDialogueIndex();
-            renderSubtitleLine(idx, true);
+          if (isOpen && stageVisible && hasLoadedModel && !moveMode) {
+            if (activeCustomLine && subtitleCard?.dataset.visible === 'true') {
+              renderCustomSubtitleLine(activeCustomLine.title, activeCustomLine.zh, activeCustomLine.en);
+            } else if (dialogues.length > 0) {
+              const idx = currentDialogueIndex >= 0 ? currentDialogueIndex : pickInitialDialogueIndex();
+              renderSubtitleLine(idx, true);
+            }
           }
         }
 
@@ -683,67 +698,113 @@ const serializedConfig = JSON.stringify({
       } catch {}
     };
 
-    const syncPanels = (mode: 'idle' | 'setup' | 'ready', title?: string, msg?: string) => {
+    const isOverlayHidden = () =>
+      document.documentElement.dataset.musicFullscreen === 'true' ||
+      document.documentElement.dataset.immersive === 'true' ||
+      document.documentElement.dataset.readerBar === 'true';
+
+    const syncEnginePlayback = () => {
+      if (!engine) return;
+      const shouldRun = isOpen && stageVisible && hasLoadedModel && !document.hidden && !isOverlayHidden();
+      if (shouldRun) engine.resume();
+      else engine.pause();
+    };
+
+    const syncPanels = (mode: 'idle' | 'setup' | 'ready', title?: string, msg?: string, showRetry = false) => {
       if (viewport) viewport.dataset.mode = mode;
       setupPanel?.classList.toggle('hidden', mode !== 'setup');
       setupPanel?.classList.toggle('flex', mode === 'setup');
       halo?.classList.toggle('hidden', mode !== 'ready');
-      if (mode !== 'ready') hideSubtitle();
+      retryCloudBtn?.classList.toggle('hidden', !(mode === 'setup' && showRetry));
+      if (mode !== 'ready') {
+        activeCustomLine = null;
+        hideSubtitle();
+      }
       if (title && setupTitle) setupTitle.textContent = title;
       if (msg && setupMessage) setupMessage.textContent = msg;
     };
 
+    const reloadActiveModelAfterRestore = async () => {
+      if (!needsModelReload || isLoading || !isOpen) return;
+      const gen = ++loadGeneration;
+      isLoading = true;
+      publishState();
+      try {
+        const eng = await ensureEngine();
+        if (gen !== loadGeneration) return;
+        if (lastLocalZipFile) {
+          await eng.loadFromZipFile(lastLocalZipFile);
+          needsModelReload = false;
+        } else if (lastCloudUrl) {
+          await eng.loadFromUrl(lastCloudUrl, lastCloudName || modelName || '3D 模型');
+          needsModelReload = false;
+        }
+      } catch {
+        if (gen === loadGeneration && isOpen) {
+          hasLoadedModel = false;
+          engine?.pause();
+          syncPanels('setup', '图形上下文恢复失败', '请点击重试云端或重新选择本地 .zip', Boolean(lastCloudUrl));
+          applyStageVisibility(true);
+        }
+      } finally {
+        if (gen === loadGeneration) {
+          isLoading = false;
+          publishState();
+        }
+      }
+    };
+
     const ensureEngine = async (): Promise<MmdMascotEngine> => {
       if (engine) return engine;
-      if (!canvas) throw new Error('WebGL canvas unavailable');
-      const mod = await import('../utils/mmdMascotEngine');
-      engine = new mod.MmdMascotEngine(canvas, {
-        onModelReady: (info) => {
-          hasLoadedModel = true;
-          modelName = info.name;
-          expressions = info.expressions;
-          activeExpressionId = null;
-          syncPanels('ready');
-          if (isOpen) {
-            applyStageVisibility(true);
-            engine?.resume();
-            requestAnimationFrame(() => {
-              applyStagePosition();
-              engine?.resize();
-            });
-            if (dialogues.length > 0 && !moveMode) {
-              renderSubtitleLine(pickInitialDialogueIndex(), true);
-            }
-          } else {
-            applyStageVisibility(false);
-            engine?.pause();
-          }
-          publishState();
-        },
-        onContextLost: () => {
-          hideSubtitle();
-        },
-        onContextRestored: () => {
-          if (lastCloudUrl && isOpen && !isLoading) {
-            const gen = ++loadGeneration;
-            isLoading = true;
-            publishState();
-            void engine
-              ?.loadFromUrl(lastCloudUrl, lastCloudName || modelName || '3D 模型')
-              .catch(() => {})
-              .finally(() => {
-                if (gen === loadGeneration) {
-                  isLoading = false;
-                  publishState();
-                }
+      if (enginePromise) return enginePromise;
+      enginePromise = (async () => {
+        if (!canvas) throw new Error('WebGL canvas unavailable');
+        const mod = await import('../utils/mmdMascotEngine');
+        const created = new mod.MmdMascotEngine(canvas, {
+          onModelReady: (info) => {
+            hasLoadedModel = true;
+            needsModelReload = false;
+            modelName = info.name;
+            expressions = info.expressions;
+            activeExpressionId = null;
+            syncPanels('ready');
+            if (isOpen) {
+              applyStageVisibility(true);
+              syncEnginePlayback();
+              requestAnimationFrame(() => {
+                applyStagePosition();
+                engine?.resize();
               });
-          } else if (stageVisible) {
-            requestAnimationFrame(() => engine?.resize());
-          }
-        },
-      });
-      engine.setFraming(framing);
-      return engine;
+              if (dialogues.length > 0 && !moveMode) {
+                renderSubtitleLine(pickInitialDialogueIndex(), true);
+              }
+            } else {
+              applyStageVisibility(false);
+              syncEnginePlayback();
+            }
+            publishState();
+          },
+          onContextLost: () => {
+            needsModelReload = true;
+            hideSubtitle();
+          },
+          onContextRestored: () => {
+            if (isOpen && (lastCloudUrl || lastLocalZipFile)) {
+              void reloadActiveModelAfterRestore();
+            } else if (stageVisible) {
+              requestAnimationFrame(() => engine?.resize());
+            }
+          },
+        });
+        created.setFraming(framing);
+        engine = created;
+        return created;
+      })();
+      try {
+        return await enginePromise;
+      } finally {
+        enginePromise = null;
+      }
     };
 
     const fetchCloudModelStatus = async (): Promise<{ modelUrl: string; modelName: string }> => {
@@ -758,7 +819,9 @@ const serializedConfig = JSON.stringify({
           cache: 'no-store',
           headers: { Accept: 'application/json' },
         });
-        if (res.ok && (res.headers.get('content-type') || '').includes('application/json')) {
+        if (res.status === 403) {
+          cloudReason = 'turnstile_required';
+        } else if (res.ok && (res.headers.get('content-type') || '').includes('application/json')) {
           const data = (await res.json()) as {
             ok?: boolean;
             available?: boolean;
@@ -798,13 +861,21 @@ const serializedConfig = JSON.stringify({
           if (silentIfMissing || !isOpen) {
             return;
           }
-          syncPanels('setup', '3D 模型展示', '拖入或选择本地 .zip 模型包即可预览');
+          const retryable = cloudReason === 'network_error' || cloudReason === 'turnstile_required' || cloudReason === 'endpoint_unavailable';
+          const setupMsg =
+            cloudReason === 'turnstile_required'
+              ? '安全验证已过期，请刷新页面或点击重试云端'
+              : cloudReason === 'network_error'
+                ? '网络连接异常，可点击重试云端或选择本地 .zip'
+                : '拖入或选择本地 .zip 模型包即可预览';
+          syncPanels('setup', '3D 模型展示', setupMsg, retryable);
           applyStageVisibility(true);
           return;
         }
 
         const eng = await ensureEngine();
         if (gen !== loadGeneration) return;
+        lastLocalZipFile = null;
         lastCloudUrl = modelUrl;
         lastCloudName = resolvedName || '3D 模型';
         await eng.loadFromUrl(modelUrl, lastCloudName);
@@ -812,7 +883,7 @@ const serializedConfig = JSON.stringify({
         if (gen !== loadGeneration) return;
         if (silentIfMissing || !isOpen) return;
         const msg = err instanceof Error ? err.message : '模型加载失败';
-        syncPanels('setup', '模型加载异常', `${msg}，可选择本地 .zip`);
+        syncPanels('setup', '模型加载异常', `${msg}，可点击重试或选择本地 .zip`, Boolean(lastCloudUrl));
         applyStageVisibility(true);
       } finally {
         if (gen === loadGeneration) {
@@ -844,14 +915,16 @@ const serializedConfig = JSON.stringify({
         try {
           const eng = await ensureEngine();
           if (gen !== loadGeneration) return;
+          lastLocalZipFile = null;
           lastCloudUrl = modelUrl;
           lastCloudName = resolvedName || '3D 模型';
           await eng.loadFromUrl(modelUrl, lastCloudName);
         } catch {
           if (gen !== loadGeneration) return;
           if (isOpen) {
-            syncPanels('setup', '3D 模型展示', '拖入或选择本地 .zip 模型包即可预览');
-            applyStageVisibility(true);
+            getLumina()?.showSnackbar?.('3D 模型云端加载失败，可在外观定制中重试');
+            isOpen = false;
+            applyStageVisibility(false);
           }
         } finally {
           if (gen === loadGeneration) {
@@ -864,24 +937,41 @@ const serializedConfig = JSON.stringify({
 
     const loadLocalZip = async (file: File) => {
       if (!file) return;
-      // Supersede any in-flight background cloud probe so user ZIP import is never silently dropped
+      // Supersede any in-flight background cloud probe while preserving live model if new ZIP is invalid
       const gen = ++loadGeneration;
+      const hadExistingModel = hasLoadedModel;
+      const prevCloudUrl = lastCloudUrl;
+      const prevCloudName = lastCloudName;
+      const prevLocalFile = lastLocalZipFile;
       isOpen = true;
       isLoading = true;
-      lastCloudUrl = '';
-      lastCloudName = '';
-      applyStageVisibility(false);
-      syncPanels('idle');
+      if (!hadExistingModel) {
+        applyStageVisibility(false);
+        syncPanels('idle');
+      }
       publishState();
       try {
         const eng = await ensureEngine();
         if (gen !== loadGeneration) return;
         await eng.loadFromZipFile(file);
+        if (gen !== loadGeneration) return;
+        lastCloudUrl = '';
+        lastCloudName = '';
+        lastLocalZipFile = file;
+        needsModelReload = false;
       } catch (err) {
         if (gen !== loadGeneration) return;
         const msg = err instanceof Error ? err.message : '压缩包解析失败';
-        if (isOpen) {
-          syncPanels('setup', '本地预览失败', `${msg}，请确认包含 .pmx 与贴图`);
+        lastCloudUrl = prevCloudUrl;
+        lastCloudName = prevCloudName;
+        lastLocalZipFile = prevLocalFile;
+        if (hadExistingModel && hasLoadedModel) {
+          // Existing model is still intact: keep rendering cleanly and notify via snackbar
+          syncPanels('ready');
+          applyStageVisibility(true);
+          syncEnginePlayback();
+        } else if (isOpen) {
+          syncPanels('setup', '本地预览失败', `${msg}，请确认包含 .pmx 与贴图`, Boolean(prevCloudUrl));
           applyStageVisibility(true);
         }
         getLumina()?.showSnackbar?.(msg);
@@ -899,11 +989,13 @@ const serializedConfig = JSON.stringify({
         setMoveMode(false);
         hideSubtitle();
         applyStageVisibility(false);
-        engine?.pause();
+        syncEnginePlayback();
+      } else if (needsModelReload && (lastCloudUrl || lastLocalZipFile)) {
+        void reloadActiveModelAfterRestore();
       } else if (hasLoadedModel) {
         syncPanels('ready');
         applyStageVisibility(true);
-        engine?.resume();
+        syncEnginePlayback();
         requestAnimationFrame(() => {
           applyStagePosition();
           engine?.resize();
@@ -1072,15 +1164,23 @@ const serializedConfig = JSON.stringify({
     subtitleCard?.addEventListener('pointerleave', (e) => {
       if (e.pointerType !== 'mouse') return;
       subtitleHovering = false;
-      if (subtitleCard.dataset.visible === 'true' && currentDialogueIndex >= 0) {
+      if (subtitleCard.dataset.visible === 'true') {
         clearSubtitleTimer();
         subtitleTimer = window.setTimeout(() => {
           if (!subtitleHovering) hideSubtitle();
         }, 2800);
       }
     });
+    subtitleCard?.addEventListener('transitionend', (e) => {
+      if (e.propertyName === 'width' && subtitleCard.dataset.visible === 'true') {
+        positionOverlaysSmartly();
+      }
+    });
 
     // Controls bindings
+    retryCloudBtn?.addEventListener('click', () => {
+      void probeAndLoadCloudModel(false);
+    });
     setupCloseBtn?.addEventListener('click', () => {
       getLumina()?.updatePrefs?.({ mascotAutoShow: false });
       setOpen(false);
@@ -1251,11 +1351,17 @@ const serializedConfig = JSON.stringify({
       }, 650);
     });
 
+    let roResizeTimer = 0;
     if (viewport && typeof ResizeObserver !== 'undefined') {
       const ro = new ResizeObserver(() => {
-        applyStagePosition();
+        if (!draggingStage) {
+          applyStagePosition();
+        }
         if (stageVisible && engine) {
-          engine.resize();
+          window.clearTimeout(roResizeTimer);
+          roResizeTimer = window.setTimeout(() => {
+            if (stageVisible && engine) engine.resize();
+          }, 90);
         }
       });
       ro.observe(viewport);
@@ -1265,24 +1371,16 @@ const serializedConfig = JSON.stringify({
       if (!document.hidden && !hasLoadedModel && isOpen) {
         void autoProbeCloudSilently(true);
       }
-      if (!engine || !stageVisible) return;
-      if (document.hidden) engine.pause();
-      else engine.resume();
+      syncEnginePlayback();
     });
 
     window.addEventListener('resize', () => {
-      applyStagePosition();
+      if (!draggingStage) applyStagePosition();
       if (stageVisible && engine) engine.resize();
     });
 
     const mo = new MutationObserver(() => {
-      if (!engine || !stageVisible) return;
-      const fs =
-        document.documentElement.dataset.musicFullscreen === 'true' ||
-        document.documentElement.dataset.immersive === 'true' ||
-        document.documentElement.dataset.readerBar === 'true';
-      if (fs) engine.pause();
-      else engine.resume();
+      syncEnginePlayback();
     });
     mo.observe(document.documentElement, {
       attributes: true,

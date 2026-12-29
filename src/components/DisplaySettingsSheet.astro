@@ -47,15 +47,15 @@ const mascotEnabled = siteConfig.features.mascot && mascotConfig.enabled;
         role="tablist"
         aria-label="外观设置分组"
       >
-        <button type="button" role="tab" data-settings-tab="theme" aria-selected="true" class="active">
+        <button id="settings-tab-theme" type="button" role="tab" aria-controls="settings-panel-theme" data-settings-tab="theme" aria-selected="true" class="active">
           <Icon name="palette" size={15} />
           <span>主题</span>
         </button>
-        <button type="button" role="tab" data-settings-tab="wallpaper" aria-selected="false">
+        <button id="settings-tab-wallpaper" type="button" role="tab" aria-controls="settings-panel-wallpaper" data-settings-tab="wallpaper" aria-selected="false">
           <Icon name="photo_library" size={15} />
           <span>壁纸</span>
         </button>
-        <button type="button" role="tab" data-settings-tab="layout" aria-selected="false">
+        <button id="settings-tab-layout" type="button" role="tab" aria-controls="settings-panel-layout" data-settings-tab="layout" aria-selected="false">
           <Icon name="dashboard" size={15} />
           <span>布局</span>
         </button>
@@ -67,7 +67,7 @@ const mascotEnabled = siteConfig.features.mascot && mascotConfig.enabled;
       <!-- ===============================================================
            TAB 1: 主题（明暗 · 种子色 · 字体 · 进阶调节折叠）
            =============================================================== -->
-      <div data-settings-panel="theme" class="settings-tab-pane space-y-5">
+      <div id="settings-panel-theme" role="tabpanel" aria-labelledby="settings-tab-theme" data-settings-panel="theme" class="settings-tab-pane space-y-5">
         <!-- 1. Color Mode -->
         <section>
           <h3 class="mb-2 text-xs font-bold tracking-wide text-on-surface-variant" data-i18n="settings.colorMode">
@@ -223,7 +223,7 @@ const mascotEnabled = siteConfig.features.mascot && mascotConfig.enabled;
       <!-- ===============================================================
            TAB 2: 壁纸（模式 · 背景来源 · 自定义/API · 画面调整 · 个人栏）
            =============================================================== -->
-      <div data-settings-panel="wallpaper" class="settings-tab-pane hidden space-y-4">
+      <div id="settings-panel-wallpaper" role="tabpanel" aria-labelledby="settings-tab-wallpaper" data-settings-panel="wallpaper" class="settings-tab-pane hidden space-y-4">
         <!-- 1. Wallpaper Display Mode -->
         <section>
           <h3 class="mb-2 text-xs font-bold tracking-wide text-on-surface-variant" data-i18n="settings.wallpaper">
@@ -443,14 +443,14 @@ const mascotEnabled = siteConfig.features.mascot && mascotConfig.enabled;
                 </div>
 
                 <!-- Local Image Upload -->
-                <label class="md3-btn md3-btn-outlined md3-ripple flex w-full cursor-pointer justify-center py-2 text-xs">
+                <label class="md3-btn md3-btn-outlined md3-ripple flex w-full cursor-pointer justify-center py-2 text-xs focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary">
                   <Icon name="upload" size={14} />
                   <span>从本地上传背景图</span>
                   <input
                     id="custom-bg-file-input"
                     type="file"
                     accept="image/png,image/jpeg,image/webp,image/gif,image/avif"
-                    class="hidden"
+                    class="sr-only"
                   />
                 </label>
               </div>
@@ -674,17 +674,17 @@ const mascotEnabled = siteConfig.features.mascot && mascotConfig.enabled;
             <div class="flex items-center gap-2">
               <label
                 for="profile-bg-file-input"
-                class="md3-btn md3-btn-outlined h-9 flex-1 cursor-pointer rounded-xl px-3 text-xs font-bold"
+                class="md3-btn md3-btn-outlined relative h-9 flex-1 cursor-pointer rounded-xl px-3 text-xs font-bold focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary"
               >
                 <Icon name="photo_library" size={15} />
                 <span>上传本地图片</span>
+                <input
+                  id="profile-bg-file-input"
+                  type="file"
+                  accept="image/*"
+                  class="sr-only"
+                />
               </label>
-              <input
-                id="profile-bg-file-input"
-                type="file"
-                accept="image/*"
-                class="hidden"
-              />
               <button
                 id="reset-profile-bg-btn"
                 type="button"
@@ -713,7 +713,7 @@ const mascotEnabled = siteConfig.features.mascot && mascotConfig.enabled;
       <!-- ===============================================================
            TAB 3: 布局（文章排版 · 侧边栏 · 界面语言 — Segmented Settings Cards）
            =============================================================== -->
-      <div data-settings-panel="layout" class="settings-tab-pane hidden space-y-4">
+      <div id="settings-panel-layout" role="tabpanel" aria-labelledby="settings-tab-layout" data-settings-panel="layout" class="settings-tab-pane hidden space-y-4">
         <div class="m3e-seg-group surface-mid">
           <!-- Post Layout -->
           <section class="m3e-seg-item space-y-3 p-4">
@@ -897,14 +897,14 @@ const mascotEnabled = siteConfig.features.mascot && mascotConfig.enabled;
 
             <!-- Action: Local ZIP Import (cloud model is detected automatically) -->
             <div class="border-t border-outline-variant/40 pt-3">
-              <label class="md3-btn md3-btn-filled md3-ripple h-9 w-full cursor-pointer px-3 text-xs">
+              <label class="md3-btn md3-btn-filled md3-ripple h-9 w-full cursor-pointer px-3 text-xs focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary">
                 <Icon name="upload" size={14} />
                 <span>导入本地 .zip</span>
                 <input
                   id="settings-mascot-zip-input"
                   type="file"
                   accept=".zip,application/zip"
-                  class="hidden"
+                  class="sr-only"
                 />
               </label>
             </div>
@@ -1243,12 +1243,32 @@ const mascotEnabled = siteConfig.features.mascot && mascotConfig.enabled;
       }
     };
 
-    document.querySelectorAll<HTMLButtonElement>('#settings-sheet-tabs [data-settings-tab]').forEach((btn) => {
+    const settingsTabButtons = Array.from(
+      document.querySelectorAll<HTMLButtonElement>('#settings-sheet-tabs [data-settings-tab]')
+    );
+    settingsTabButtons.forEach((btn, idx) => {
       btn.addEventListener(
         'click',
         () => {
           const target = (btn.dataset.settingsTab || 'theme') as 'theme' | 'wallpaper' | 'layout';
           switchSettingsTab(target);
+        },
+        { signal }
+      );
+      btn.addEventListener(
+        'keydown',
+        (e) => {
+          let nextIdx = -1;
+          if (e.key === 'ArrowRight') nextIdx = (idx + 1) % settingsTabButtons.length;
+          else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + settingsTabButtons.length) % settingsTabButtons.length;
+          else if (e.key === 'Home') nextIdx = 0;
+          else if (e.key === 'End') nextIdx = settingsTabButtons.length - 1;
+          if (nextIdx >= 0) {
+            e.preventDefault();
+            const nextBtn = settingsTabButtons[nextIdx];
+            nextBtn.focus();
+            switchSettingsTab((nextBtn.dataset.settingsTab || 'theme') as 'theme' | 'wallpaper' | 'layout');
+          }
         },
         { signal }
       );
@@ -1853,6 +1873,7 @@ const mascotEnabled = siteConfig.features.mascot && mascotConfig.enabled;
     const sheetFocusTrap = createFocusTrapController(backdrop);
 
     const openSheet = (e?: Event) => {
+      window.dispatchEvent(new CustomEvent('lumina:close-overlays', { detail: { except: 'settings-sheet' } }));
       syncUI();
       getApi()?.lockPageScroll?.('settings-sheet');
       backdrop.dataset.open = 'true';
@@ -1882,11 +1903,11 @@ const mascotEnabled = siteConfig.features.mascot && mascotConfig.enabled;
         }
       }
     };
-    const closeSheet = () => {
+    const closeSheet = (restoreFocus = true) => {
       if (backdrop.dataset.open !== 'true') return;
       backdrop.dataset.open = 'false';
       backdrop.setAttribute('aria-hidden', 'true');
-      sheetFocusTrap.deactivate(true);
+      sheetFocusTrap.deactivate(restoreFocus);
       getApi()?.unlockPageScroll?.('settings-sheet', 260);
     };
 
@@ -1895,7 +1916,15 @@ const mascotEnabled = siteConfig.features.mascot && mascotConfig.enabled;
     };
 
     window.addEventListener('lumina:open-settings', openSheet, { signal });
-    window.addEventListener('lumina:close-overlays', closeSheet, { signal });
+    window.addEventListener(
+      'lumina:close-overlays',
+      (e) => {
+        const except = (e as CustomEvent<{ except?: string }>)?.detail?.except;
+        if (except === 'settings-sheet') return;
+        closeSheet(!except);
+      },
+      { signal }
+    );
     window.addEventListener('lumina:prefs-changed', syncUIIfOpen, { signal });
     window.addEventListener('lumina:wallpaper-resolved', syncUIIfOpen, { signal });
     window.addEventListener('lumina:r1999-pool-synced', syncUIIfOpen, { signal });
@@ -1914,11 +1943,11 @@ const mascotEnabled = siteConfig.features.mascot && mascotConfig.enabled;
       { once: true }
     );
 
-    closeBtn?.addEventListener('click', closeSheet, { signal });
+    closeBtn?.addEventListener('click', () => closeSheet(true), { signal });
     backdrop.addEventListener(
       'click',
       (e) => {
-        if (e.target === backdrop) closeSheet();
+        if (e.target === backdrop) closeSheet(true);
       },
       { signal }
     );
@@ -1956,11 +1985,15 @@ const mascotEnabled = siteConfig.features.mascot && mascotConfig.enabled;
     );
 
     document.querySelectorAll<HTMLElement>('.m3-swatch').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const hex = btn.dataset.seedHex;
-        const hue = Number(btn.dataset.seedHue ?? 256);
-        if (hex) getApi()?.updatePrefs({ seedHex: hex, hue, wallpaperAutoColor: false });
-      });
+      btn.addEventListener(
+        'click',
+        () => {
+          const hex = btn.dataset.seedHex;
+          const hue = Number(btn.dataset.seedHue ?? 256);
+          if (hex) getApi()?.updatePrefs({ seedHex: hex, hue, wallpaperAutoColor: false });
+        },
+        { signal }
+      );
     });
 
     bindSmoothM3Slider(
@@ -2025,14 +2058,18 @@ const mascotEnabled = siteConfig.features.mascot && mascotConfig.enabled;
       });
 
     document.querySelectorAll<HTMLElement>('.bg-preset-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const url = btn.dataset.bgUrl;
-        const api = getApi();
-        if (!url || !api) return;
-        const cur = api.loadPrefs();
-        const nextWp = cur.wallpaper === 'solid' ? 'translucent' : cur.wallpaper;
-        api.updatePrefs({ wallpaperImage: url, wallpaperLocked: false, wallpaper: nextWp });
-      });
+      btn.addEventListener(
+        'click',
+        () => {
+          const url = btn.dataset.bgUrl;
+          const api = getApi();
+          if (!url || !api) return;
+          const cur = api.loadPrefs();
+          const nextWp = cur.wallpaper === 'solid' ? 'translucent' : cur.wallpaper;
+          api.updatePrefs({ wallpaperImage: url, wallpaperLocked: false, wallpaper: nextWp });
+        },
+        { signal }
+      );
     });
 
     const applyCustomBgUrl = () => {
@@ -2052,108 +2089,148 @@ const mascotEnabled = siteConfig.features.mascot && mascotConfig.enabled;
       api.updatePrefs({ wallpaperImage: raw, wallpaperLocked: false, wallpaper: nextWp });
     };
 
-    applyBgUrlBtn?.addEventListener('click', applyCustomBgUrl);
-    bgUrlInput?.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        applyCustomBgUrl();
-      }
-    });
-
-    bgFileInput?.addEventListener('change', async () => {
-      const file = bgFileInput.files?.[0];
-      if (!file) return;
-      if (bgStatusHint) bgStatusHint.textContent = '正在压缩并应用本地图片...';
-      try {
-        const dataUrl = await compressImageToDataUrl(file);
-        getApi()?.setCustomWallpaperDataUrl(dataUrl);
-      } catch (err) {
-        if (bgStatusHint) {
-          bgStatusHint.textContent =
-            err instanceof Error ? err.message : '图片过大或格式不受支持，请换一张';
+    applyBgUrlBtn?.addEventListener('click', applyCustomBgUrl, { signal });
+    bgUrlInput?.addEventListener(
+      'keydown',
+      (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          applyCustomBgUrl();
         }
-      } finally {
-        bgFileInput.value = '';
-      }
-    });
+      },
+      { signal }
+    );
 
-    resetBgBtn?.addEventListener('click', () => {
-      getApi()?.clearCustomWallpaper();
-    });
+    bgFileInput?.addEventListener(
+      'change',
+      async () => {
+        const file = bgFileInput.files?.[0];
+        if (!file) return;
+        if (bgStatusHint) bgStatusHint.textContent = '正在压缩并应用本地图片...';
+        try {
+          const dataUrl = await compressImageToDataUrl(file);
+          getApi()?.setCustomWallpaperDataUrl(dataUrl);
+        } catch (err) {
+          if (bgStatusHint) {
+            bgStatusHint.textContent =
+              err instanceof Error ? err.message : '图片过大或格式不受支持，请换一张';
+          }
+        } finally {
+          bgFileInput.value = '';
+        }
+      },
+      { signal }
+    );
 
-    useR1999BgBtn?.addEventListener('click', () => {
-      getApi()?.enableReverse1999Wallpaper(false);
-    });
+    resetBgBtn?.addEventListener(
+      'click',
+      () => {
+        getApi()?.clearCustomWallpaper();
+      },
+      { signal }
+    );
 
-    rerollR1999BgBtn?.addEventListener('click', () => {
-      getApi()?.enableReverse1999Wallpaper(true);
-    });
+    useR1999BgBtn?.addEventListener(
+      'click',
+      () => {
+        getApi()?.enableReverse1999Wallpaper(false);
+      },
+      { signal }
+    );
 
-    useRandomBgBtn?.addEventListener('click', () => {
-      const api = getApi();
-      const cur = api?.loadPrefs();
-      // If already in external API mode, clicking rerolls; otherwise turns external API on
-      api?.enableRandomWallpaper(cur?.wallpaperImage === '__random__');
-    });
+    rerollR1999BgBtn?.addEventListener(
+      'click',
+      () => {
+        getApi()?.enableReverse1999Wallpaper(true);
+      },
+      { signal }
+    );
 
-    toggleApiMgrBtn?.addEventListener('click', () => {
-      if (!apiMgrPanel) return;
-      const willOpen = apiMgrPanel.dataset.open !== 'true';
-      apiMgrPanel.dataset.open = willOpen ? 'true' : 'false';
-      if (willOpen) {
-        apiMgrPanel.removeAttribute('inert');
-        renderApiManagerList();
-      } else {
-        apiMgrPanel.setAttribute('inert', '');
-      }
-      toggleApiMgrBtn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
-    });
+    useRandomBgBtn?.addEventListener(
+      'click',
+      () => {
+        const api = getApi();
+        const cur = api?.loadPrefs();
+        // If already in external API mode, clicking rerolls; otherwise turns external API on
+        api?.enableRandomWallpaper(cur?.wallpaperImage === '__random__');
+      },
+      { signal }
+    );
 
-    apiListEl?.addEventListener('click', (e) => {
-      const target = e.target as HTMLElement | null;
-      const removeBtn = target?.closest<HTMLButtonElement>('[data-remove-api-id]');
-      if (removeBtn) {
-        const id = removeBtn.dataset.removeApiId;
-        if (id) {
-          getApi()?.removeCustomWallpaperApi(id);
+    toggleApiMgrBtn?.addEventListener(
+      'click',
+      () => {
+        if (!apiMgrPanel) return;
+        const willOpen = apiMgrPanel.dataset.open !== 'true';
+        apiMgrPanel.dataset.open = willOpen ? 'true' : 'false';
+        if (willOpen) {
+          apiMgrPanel.removeAttribute('inert');
           renderApiManagerList();
+        } else {
+          apiMgrPanel.setAttribute('inert', '');
         }
-        return;
-      }
-      const selectBtn = target?.closest<HTMLButtonElement>('[data-select-api-id]');
-      if (selectBtn) {
-        const id = selectBtn.dataset.selectApiId;
-        if (id) {
-          getApi()?.selectRandomWallpaperApi(id);
-        }
-      }
-    });
+        toggleApiMgrBtn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+      },
+      { signal }
+    );
 
-    addCustomApiBtn?.addEventListener('click', () => {
-      const api = getApi();
-      if (!api) return;
-      newApiErrorEl?.classList.add('hidden');
-      try {
-        const created = api.addCustomWallpaperApi({
-          name: newApiNameInput?.value || '',
-          pc: newApiPcInput?.value || '',
-          mobile: newApiMobileInput?.value || '',
-        });
-        if (newApiNameInput) newApiNameInput.value = '';
-        if (newApiPcInput) newApiPcInput.value = '';
-        if (newApiMobileInput) newApiMobileInput.value = '';
-        api.selectRandomWallpaperApi(created.id);
-      } catch (err) {
-        if (newApiErrorEl) {
-          newApiErrorEl.textContent = err instanceof Error ? err.message : '添加失败，请检查地址格式';
-          newApiErrorEl.classList.remove('hidden');
+    apiListEl?.addEventListener(
+      'click',
+      (e) => {
+        const target = e.target as HTMLElement | null;
+        const removeBtn = target?.closest<HTMLButtonElement>('[data-remove-api-id]');
+        if (removeBtn) {
+          const id = removeBtn.dataset.removeApiId;
+          if (id) {
+            getApi()?.removeCustomWallpaperApi(id);
+            renderApiManagerList();
+          }
+          return;
         }
-      }
-    });
+        const selectBtn = target?.closest<HTMLButtonElement>('[data-select-api-id]');
+        if (selectBtn) {
+          const id = selectBtn.dataset.selectApiId;
+          if (id) {
+            getApi()?.selectRandomWallpaperApi(id);
+          }
+        }
+      },
+      { signal }
+    );
 
-    lockBgBtn?.addEventListener('click', () => {
-      getApi()?.toggleLockCurrentWallpaper();
-    });
+    addCustomApiBtn?.addEventListener(
+      'click',
+      () => {
+        const api = getApi();
+        if (!api) return;
+        newApiErrorEl?.classList.add('hidden');
+        try {
+          const created = api.addCustomWallpaperApi({
+            name: newApiNameInput?.value || '',
+            pc: newApiPcInput?.value || '',
+            mobile: newApiMobileInput?.value || '',
+          });
+          if (newApiNameInput) newApiNameInput.value = '';
+          if (newApiPcInput) newApiPcInput.value = '';
+          if (newApiMobileInput) newApiMobileInput.value = '';
+          api.selectRandomWallpaperApi(created.id);
+        } catch (err) {
+          if (newApiErrorEl) {
+            newApiErrorEl.textContent = err instanceof Error ? err.message : '添加失败，请检查地址格式';
+            newApiErrorEl.classList.remove('hidden');
+          }
+        }
+      },
+      { signal }
+    );
+
+    lockBgBtn?.addEventListener(
+      'click',
+      () => {
+        getApi()?.toggleLockCurrentWallpaper();
+      },
+      { signal }
+    );
 
     bindSmoothM3Slider(
       bgDimSlider,
@@ -2222,17 +2299,25 @@ const mascotEnabled = siteConfig.features.mascot && mascotConfig.enabled;
       }
     );
 
-    toggleAutoFocusBtn?.addEventListener('click', () => {
-      const api = getApi();
-      if (!api) return;
-      const cur = api.loadPrefs();
-      const nextAuto = cur.wallpaperAutoFocus === false;
-      api.updatePrefs({ wallpaperAutoFocus: nextAuto });
-    });
+    toggleAutoFocusBtn?.addEventListener(
+      'click',
+      () => {
+        const api = getApi();
+        if (!api) return;
+        const cur = api.loadPrefs();
+        const nextAuto = cur.wallpaperAutoFocus === false;
+        api.updatePrefs({ wallpaperAutoFocus: nextAuto });
+      },
+      { signal }
+    );
 
-    resetBgPosBtn?.addEventListener('click', () => {
-      getApi()?.updatePrefs({ wallpaperPosX: 50, wallpaperPosY: 50, wallpaperAutoFocus: true });
-    });
+    resetBgPosBtn?.addEventListener(
+      'click',
+      () => {
+        getApi()?.updatePrefs({ wallpaperPosX: 50, wallpaperPosY: 50, wallpaperAutoFocus: true });
+      },
+      { signal }
+    );
 
     // Interactive pointer drag on focal preview pad (lightweight 120Hz preview, commit on release)
     if (bgPosPad) {
@@ -2254,46 +2339,62 @@ const mascotEnabled = siteConfig.features.mascot && mascotConfig.enabled;
           syncM3Slider(bgPosYSlider);
         }
       };
-      bgPosPad.addEventListener('pointerdown', (e) => {
-        draggingPos = true;
-        try {
-          bgPosPad.setPointerCapture(e.pointerId);
-        } catch {}
-        updatePosFromPointer(e.clientX, e.clientY);
-      });
-      bgPosPad.addEventListener('pointermove', (e) => {
-        if (!draggingPos) return;
-        updatePosFromPointer(e.clientX, e.clientY);
-      });
+      bgPosPad.addEventListener(
+        'pointerdown',
+        (e) => {
+          draggingPos = true;
+          try {
+            bgPosPad.setPointerCapture(e.pointerId);
+          } catch {}
+          updatePosFromPointer(e.clientX, e.clientY);
+        },
+        { signal }
+      );
+      bgPosPad.addEventListener(
+        'pointermove',
+        (e) => {
+          if (!draggingPos) return;
+          updatePosFromPointer(e.clientX, e.clientY);
+        },
+        { signal }
+      );
       const stopDrag = () => {
         if (!draggingPos) return;
         draggingPos = false;
         document.documentElement.classList.remove('md3-focal-dragging');
         getApi()?.updatePrefs({ wallpaperPosX: latestPosX, wallpaperPosY: latestPosY, wallpaperAutoFocus: false });
       };
-      bgPosPad.addEventListener('pointerup', stopDrag);
-      bgPosPad.addEventListener('pointercancel', stopDrag);
+      bgPosPad.addEventListener('pointerup', stopDrag, { signal });
+      bgPosPad.addEventListener('pointercancel', stopDrag, { signal });
     }
 
     document.querySelectorAll<HTMLElement>('[data-setting-group]').forEach((groupEl) => {
       const key = groupEl.dataset.settingGroup;
       if (!key) return;
       groupEl.querySelectorAll<HTMLElement>('[data-value]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const val = btn.dataset.value;
-          if (val === undefined) return;
-          if (key === 'contrast') {
-            getApi()?.updatePrefs({ contrast: Number(val) });
-          } else {
-            getApi()?.updatePrefs({ [key]: val });
-          }
-        });
+        btn.addEventListener(
+          'click',
+          () => {
+            const val = btn.dataset.value;
+            if (val === undefined) return;
+            if (key === 'contrast') {
+              getApi()?.updatePrefs({ contrast: Number(val) });
+            } else {
+              getApi()?.updatePrefs({ [key]: val });
+            }
+          },
+          { signal }
+        );
       });
     });
 
-    resetBtn?.addEventListener('click', () => {
-      getApi()?.resetPrefs();
-    });
+    resetBtn?.addEventListener(
+      'click',
+      () => {
+        getApi()?.resetPrefs();
+      },
+      { signal }
+    );
 
     // 3D Model Showcase Settings Controls
     bindSmoothM3Slider(
@@ -2424,10 +2525,14 @@ const mascotEnabled = siteConfig.features.mascot && mascotConfig.enabled;
 
     // Profile Card Header Background Controls
     document.querySelectorAll<HTMLElement>('.profile-bg-preset-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const url = btn.dataset.profileBgUrl ?? '';
-        getApi()?.updatePrefs({ profileBgImage: url });
-      });
+      btn.addEventListener(
+        'click',
+        () => {
+          const url = btn.dataset.profileBgUrl ?? '';
+          getApi()?.updatePrefs({ profileBgImage: url });
+        },
+        { signal }
+      );
     });
 
     const applyProfileBgUrl = () => {
@@ -2445,34 +2550,46 @@ const mascotEnabled = siteConfig.features.mascot && mascotConfig.enabled;
       api.updatePrefs({ profileBgImage: raw });
     };
 
-    applyProfileBgUrlBtn?.addEventListener('click', applyProfileBgUrl);
-    profileBgUrlInput?.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        applyProfileBgUrl();
-      }
-    });
-
-    profileBgFileInput?.addEventListener('change', async () => {
-      const file = profileBgFileInput.files?.[0];
-      if (!file) return;
-      if (profileBgStatus) profileBgStatus.textContent = '正在压缩并应用本地图片...';
-      try {
-        const dataUrl = await compressImageToDataUrl(file, 960);
-        getApi()?.setCustomProfileBgDataUrl(dataUrl);
-      } catch (err) {
-        if (profileBgStatus) {
-          profileBgStatus.textContent =
-            err instanceof Error ? err.message : '图片过大或格式不受支持，请换一张';
+    applyProfileBgUrlBtn?.addEventListener('click', applyProfileBgUrl, { signal });
+    profileBgUrlInput?.addEventListener(
+      'keydown',
+      (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          applyProfileBgUrl();
         }
-      } finally {
-        profileBgFileInput.value = '';
-      }
-    });
+      },
+      { signal }
+    );
 
-    resetProfileBgBtn?.addEventListener('click', () => {
-      getApi()?.clearCustomProfileBg();
-    });
+    profileBgFileInput?.addEventListener(
+      'change',
+      async () => {
+        const file = profileBgFileInput.files?.[0];
+        if (!file) return;
+        if (profileBgStatus) profileBgStatus.textContent = '正在压缩并应用本地图片...';
+        try {
+          const dataUrl = await compressImageToDataUrl(file, 960);
+          getApi()?.setCustomProfileBgDataUrl(dataUrl);
+        } catch (err) {
+          if (profileBgStatus) {
+            profileBgStatus.textContent =
+              err instanceof Error ? err.message : '图片过大或格式不受支持，请换一张';
+          }
+        } finally {
+          profileBgFileInput.value = '';
+        }
+      },
+      { signal }
+    );
+
+    resetProfileBgBtn?.addEventListener(
+      'click',
+      () => {
+        getApi()?.clearCustomProfileBg();
+      },
+      { signal }
+    );
 
     bindSmoothM3Slider(
       profileBgPosYSlider,

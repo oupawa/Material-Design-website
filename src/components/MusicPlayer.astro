@@ -20,7 +20,7 @@ const initialLabel =
     id="lumina-music-root"
     transition:persist="lumina-music-player"
     data-music-config={serializedConfig}
-    class="fixed bottom-[4.5rem] right-3 z-[45] h-11 w-11 lg:bottom-5 lg:right-5 lg:h-12 lg:w-12"
+    class="fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] right-3 z-[45] h-11 w-11 lg:bottom-5 lg:right-5 lg:h-12 lg:w-12"
   >
     <!-- Expanded M3 Expressive Media Player Card (cover Monet + optional ambient glow) -->
     <div
@@ -942,7 +942,7 @@ const initialLabel =
       };
     };
 
-    const setLyricDisplay = (primary: string, secondary: string, isPlaying: boolean) => {
+    const setLyricDisplay = (primary: string, secondary: string, isPlaying: boolean, miniVisible: boolean) => {
       const key = `${primary}\u0000${secondary}`;
       if (key === lastLyricKey) return;
       const hadPrevious = lastLyricKey !== '';
@@ -952,16 +952,24 @@ const initialLabel =
       crossfadeLyricSlot(panelLyricSlot, lyricStageEl, lyricCurrentEl, lyricPrimaryEl, lyricSecondaryEl, primary, secondary, {
         animate: hadPrevious && isOpen,
       });
-      crossfadeLyricSlot(
-        miniLyricSlot,
-        miniLyricStage,
-        miniLyricCurrent,
-        miniLyricPrimary,
-        miniLyricSecondary,
-        primary,
-        secondary,
-        { animate: hadPrevious && !isOpen && isPlaying, isBlockSecondary: true, resizeStage: true }
-      );
+      if (miniVisible) {
+        crossfadeLyricSlot(
+          miniLyricSlot,
+          miniLyricStage,
+          miniLyricCurrent,
+          miniLyricPrimary,
+          miniLyricSecondary,
+          primary,
+          secondary,
+          { animate: hadPrevious && isPlaying, isBlockSecondary: true, resizeStage: true }
+        );
+      } else {
+        if (miniLyricPrimary) miniLyricPrimary.textContent = primary;
+        if (miniLyricSecondary) {
+          miniLyricSecondary.textContent = secondary;
+          miniLyricSecondary.classList.toggle('hidden', !secondary);
+        }
+      }
     };
 
     const syncCardOpenState = () => {
@@ -1075,7 +1083,7 @@ const initialLabel =
               ${
                 active
                   ? ''
-                  : `<button type="button" data-play-next-idx="${idx}" title="设为下一首播放" aria-label="下一首播放" class="hidden h-7 w-7 shrink-0 items-center justify-center rounded-full text-on-surface-variant transition-colors hover:bg-primary-container hover:text-on-primary-container group-hover:inline-flex cursor-pointer">
+                  : `<button type="button" data-play-next-idx="${idx}" title="设为下一首播放" aria-label="下一首播放" class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-on-surface-variant opacity-75 transition-all hover:bg-primary-container hover:text-on-primary-container focus-visible:opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 cursor-pointer">
                       <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 10h11v2H3v-2zm0-4h11v2H3V6zm0 8h7v2H3v-2zm13-1v8l6-4-6-4z"/></svg>
                     </button>`
               }
@@ -1298,18 +1306,19 @@ const initialLabel =
       }
       fsWavy?.setActive(snap.isFullscreenOpen);
 
-      // Active mini lyric display
+      // Active mini lyric display (skip reflow & WAAPI animations when hidden on /music or fullscreen)
+      const miniVisible = showMini && document.documentElement.dataset.routeMusic !== 'true';
       const activeLine = snap.lyrics[snap.activeLyricIdx];
       if (activeLine) {
         const secondary =
           (snap.prefs.showTranslation && activeLine.translation) ||
           (snap.prefs.showRomaji && activeLine.romaji) ||
           '';
-        setLyricDisplay(activeLine.primary, secondary, snap.isPlaying);
+        setLyricDisplay(activeLine.primary, secondary, snap.isPlaying, miniVisible);
       } else if (t) {
-        setLyricDisplay(`♪ ${t.title}`, t.artist, snap.isPlaying);
+        setLyricDisplay(`♪ ${t.title}`, t.artist, snap.isPlaying, miniVisible);
       } else {
-        setLyricDisplay(snap.isLoadingPlaylist ? '正在同步歌单...' : 'Tranquil Repose', '', false);
+        setLyricDisplay(snap.isLoadingPlaylist ? '正在同步歌单...' : 'Tranquil Repose', '', false, false);
       }
 
       // Playlist rows & tabs (only rebuild DOM when list/index/filter actually changes)
@@ -1628,6 +1637,12 @@ const initialLabel =
   }
   .music-mini-lyric[data-visible="false"] .music-eq-bar {
     animation-play-state: paused;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .music-eq-bar {
+      animation: none !important;
+      transform: scaleY(0.65);
+    }
   }
 
   .music-dock-fab {

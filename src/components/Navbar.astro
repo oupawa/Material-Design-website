@@ -149,6 +149,7 @@ function getBadgeTone(key?: string, fallbackIdx = 0): string {
         return (
           <a
             href={item.href}
+            aria-current={active ? 'page' : undefined}
             data-nav-active={active ? 'true' : 'false'}
             class:list={[
               'nav-pill md3-ripple relative flex h-10 items-center gap-1.5 overflow-hidden px-4 text-sm font-bold select-none',
@@ -723,27 +724,28 @@ function getBadgeTone(key?: string, fallbackIdx = 0): string {
 
     const openDrawer = () => {
       if (!overlay) return;
+      window.dispatchEvent(new CustomEvent('lumina:close-overlays', { detail: { except: 'mobile-drawer' } }));
       getLuminaApi()?.lockPageScroll?.('mobile-drawer');
       overlay.dataset.open = 'true';
       overlay.setAttribute('aria-hidden', 'false');
       setMoreExpanded(true);
       drawerFocusTrap?.activate(closeBtn);
     };
-    const closeDrawer = () => {
+    const closeDrawer = (restoreFocus = true) => {
       if (!overlay || overlay.dataset.open !== 'true') return;
       overlay.dataset.open = 'false';
       overlay.setAttribute('aria-hidden', 'true');
       setMoreExpanded(false);
-      drawerFocusTrap?.deactivate(true);
+      drawerFocusTrap?.deactivate(restoreFocus);
       getLuminaApi()?.unlockPageScroll?.('mobile-drawer', 260);
     };
 
     window.addEventListener('lumina:open-mobile-drawer', openDrawer, { signal });
-    closeBtn?.addEventListener('click', closeDrawer, { signal });
+    closeBtn?.addEventListener('click', () => closeDrawer(true), { signal });
     overlay?.addEventListener(
       'click',
       (e) => {
-        if (e.target === overlay) closeDrawer();
+        if (e.target === overlay) closeDrawer(true);
       },
       { signal }
     );
@@ -775,9 +777,12 @@ function getBadgeTone(key?: string, fallbackIdx = 0): string {
 
     window.addEventListener(
       'lumina:close-overlays',
-      () => {
+      (e) => {
+        const except = (e as CustomEvent<{ except?: string }>)?.detail?.except;
         closeAllDropdowns();
-        closeDrawer();
+        if (except !== 'mobile-drawer') {
+          closeDrawer(!except);
+        }
       },
       { signal }
     );

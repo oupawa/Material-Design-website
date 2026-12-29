@@ -44,7 +44,11 @@ import { announcementConfig } from '../../config';
     const card = document.getElementById('sidebar-announcement');
     const btn = document.getElementById('dismiss-announcement-btn');
     if (!card) return;
-    if (sessionStorage.getItem('lumina_announcement_dismissed') === '1') {
+    let dismissed = false;
+    try {
+      dismissed = sessionStorage.getItem('lumina_announcement_dismissed') === '1';
+    } catch {}
+    if (dismissed) {
       card.classList.add('hidden');
       return;
     }
@@ -52,7 +56,9 @@ import { announcementConfig } from '../../config';
       btn.dataset.bound = 'true';
       btn.addEventListener('click', () => {
         card.classList.add('hidden');
-        sessionStorage.setItem('lumina_announcement_dismissed', '1');
+        try {
+          sessionStorage.setItem('lumina_announcement_dismissed', '1');
+        } catch {}
       });
     }
   }

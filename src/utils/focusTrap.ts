@@ -9,7 +9,7 @@ const FOCUSABLE_SELECTOR = [
 
 function getFocusableElements(container: HTMLElement): HTMLElement[] {
   return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter((el) => {
-    if (el.closest('[inert]') || el.closest('[aria-hidden="true"]') === container) return false;
+    if (el.closest('[inert]') || el.closest('[aria-hidden="true"]')) return false;
     const style = window.getComputedStyle(el);
     if (style.display === 'none' || style.visibility === 'hidden') return false;
     return el.offsetParent !== null || style.position === 'fixed';
@@ -22,6 +22,7 @@ function getFocusableElements(container: HTMLElement): HTMLElement[] {
 export function createFocusTrapController(container: HTMLElement) {
   let previousFocus: HTMLElement | null = null;
   let active = false;
+  let focusTimer = 0;
 
   const onKeyDown = (e: KeyboardEvent) => {
     if (!active || e.key !== 'Tab') return;
@@ -49,16 +50,25 @@ export function createFocusTrapController(container: HTMLElement) {
     activate(initialFocus?: HTMLElement | null) {
       if (active) return;
       active = true;
+      if (focusTimer) {
+        window.clearTimeout(focusTimer);
+        focusTimer = 0;
+      }
       previousFocus =
         document.activeElement instanceof HTMLElement ? document.activeElement : null;
       document.addEventListener('keydown', onKeyDown, true);
-      window.setTimeout(() => {
+      focusTimer = window.setTimeout(() => {
+        focusTimer = 0;
         if (!active) return;
         const target = initialFocus || getFocusableElements(container)[0];
         target?.focus({ preventScroll: true });
       }, 40);
     },
     deactivate(restoreFocus = true) {
+      if (focusTimer) {
+        window.clearTimeout(focusTimer);
+        focusTimer = 0;
+      }
       if (!active) return;
       active = false;
       document.removeEventListener('keydown', onKeyDown, true);

@@ -68,7 +68,7 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
           <span class="m3e-icon-badge tone-tertiary h-14 w-14">
             <Icon name="warning" size={26} />
           </span>
-          <h1 class="text-lg font-extrabold text-on-surface">暂时无法加载该期订阅文章</h1>
+          <h2 class="text-lg font-extrabold text-on-surface">暂时无法加载该期订阅文章</h2>
           <p id="rss-read-error-msg" class="max-w-md text-xs leading-relaxed text-on-surface-variant"></p>
           <div class="mt-2 flex flex-wrap items-center justify-center gap-2.5">
             <button id="rss-read-retry-btn" type="button" class="md3-btn md3-btn-filled h-10 px-5 text-xs">
@@ -140,7 +140,7 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
                 </a>
               </div>
 
-              <div class="m3e-floating-toolbar no-scrollbar max-w-full overflow-x-auto shadow-sm">
+              <div class="m3e-floating-toolbar max-w-full flex-wrap justify-start rounded-[22px] shadow-sm sm:flex-nowrap sm:rounded-full">
                 <ReaderTypoPopover idPrefix="rss-typo" />
                 <button
                   id="toggle-rss-bookmark-btn"
@@ -243,7 +243,7 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
   <div
     id="reader-floating-toolbar"
     data-visible="false"
-    class="reader-floating-toolbar fixed bottom-3.5 left-1/2 z-30 lg:hidden"
+    class="reader-floating-toolbar fixed bottom-[calc(0.875rem+env(safe-area-inset-bottom,0px))] left-1/2 z-[48] lg:hidden"
     role="toolbar"
     aria-label="文章阅读快捷工具栏"
   >
@@ -357,6 +357,7 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
     isRssBookmarked,
     makeRssItemKey,
     markRssItemRead,
+    sanitizeClientRssUrl,
     sanitizeRssClientHtml,
     toggleRssBookmark,
     type RssFeedItem,
@@ -387,6 +388,7 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
     const params = new URLSearchParams(window.location.search);
     const feedId = (params.get('feed') || feeds[0]?.id || 'juya-ai-daily').trim();
     const requestedIdx = Math.max(0, Math.floor(Number(params.get('issue') || '0') || 0));
+    const requestedKey = (params.get('key') || '').trim();
     const source = feeds.find((f) => f.id === feedId) || feeds[0];
 
     const loadingEl = document.getElementById('rss-read-loading');
@@ -515,7 +517,10 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
           }
         }
         desktopTocNav.querySelectorAll<HTMLAnchorElement>('a[data-toc-target]').forEach((a) => {
-          a.classList.toggle('is-active-heading', a.dataset.tocTarget === activeId);
+          const isCurrent = a.dataset.tocTarget === activeId;
+          a.classList.toggle('is-active-heading', isCurrent);
+          if (isCurrent) a.setAttribute('aria-current', 'location');
+          else a.removeAttribute('aria-current');
         });
       }
     };
@@ -525,13 +530,18 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
       if (items.length === 0) {
         throw new Error('该订阅源暂时没有可阅读的条目');
       }
-      const safeIdx = Math.max(0, Math.min(items.length - 1, idx));
+      const matchedByKey = requestedKey
+        ? items.findIndex((it) => makeRssItemKey(src.id, it) === requestedKey)
+        : -1;
+      const safeIdx = matchedByKey >= 0 ? matchedByKey : Math.max(0, Math.min(items.length - 1, idx));
       const item: RssFeedItem = items[safeIdx];
       const feedTitle = payload.title || src.name;
       const dateStr = formatRssDate(item.pubDate);
       const displayTitle = item.title.includes(feedTitle) ? item.title : `${feedTitle} · ${item.title}`;
 
-      currentOriginUrl = item.link || src.siteUrl;
+      const safeSiteFallback = sanitizeClientRssUrl(src.siteUrl, false) || sanitizeClientRssUrl(src.feedUrl, false);
+      currentOriginUrl = sanitizeClientRssUrl(item.link, false, safeSiteFallback) || safeSiteFallback;
+      const safeCoverUrl = sanitizeClientRssUrl(item.cover, false, currentOriginUrl || safeSiteFallback);
       const itemKey = makeRssItemKey(src.id, item);
       markRssItemRead(itemKey);
       currentBookmarkPayload = {
@@ -556,15 +566,15 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
         summaryEl.classList.toggle('hidden', !item.summary);
       }
       if (sourceNameEl) sourceNameEl.textContent = feedTitle;
-      if (originBtn) originBtn.href = currentOriginUrl;
-      if (floatOriginLink) floatOriginLink.href = currentOriginUrl;
+      if (originBtn) originBtn.href = currentOriginUrl || '#';
+      if (floatOriginLink) floatOriginLink.href = currentOriginUrl || '#';
       if (attrTitleEl) attrTitleEl.textContent = `📡 订阅来源：${feedTitle}`;
-      if (attrLinkEl) attrLinkEl.href = currentOriginUrl;
+      if (attrLinkEl) attrLinkEl.href = currentOriginUrl || '#';
 
       // Cover image
       if (coverWrap && coverImg) {
-        if (item.cover) {
-          coverImg.src = item.cover;
+        if (safeCoverUrl) {
+          coverImg.src = safeCoverUrl;
           coverImg.alt = displayTitle;
           coverWrap.classList.remove('hidden');
         } else {
@@ -574,14 +584,16 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
 
       // Inject strictly DOM-sanitized prose HTML and deduplicate leading cover & redundant H1
       if (proseEl) {
-        const safeContentHtml = item.contentHtml ? sanitizeRssClientHtml(item.contentHtml) : '';
+        const safeContentHtml = item.contentHtml
+          ? sanitizeRssClientHtml(item.contentHtml, currentOriginUrl || safeSiteFallback)
+          : '';
         proseEl.innerHTML =
           safeContentHtml ||
           `<p>${escapeRssHtml(item.summary || '该期暂未提供全文内容，请点击上方「查看原文」前往原站阅读。')}</p>`;
 
-        if (item.cover) {
+        if (safeCoverUrl) {
           const firstImg = proseEl.querySelector('img');
-          if (firstImg && firstImg.getAttribute('src')?.replace(/^http:\/\//i, 'https://') === item.cover) {
+          if (firstImg && firstImg.getAttribute('src')?.replace(/^http:\/\//i, 'https://') === safeCoverUrl) {
             const parentP = firstImg.closest('p');
             if (parentP && parentP.textContent?.trim() === '') {
               parentP.remove();
@@ -635,8 +647,9 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
       if (adjNavEl && adjListEl && (olderItem || newerItem)) {
         const adjRows: string[] = [];
         if (newerItem) {
+          const newerHref = buildRssReadUrl(src.id, newerItem.idx, makeRssItemKey(src.id, newerItem.item));
           adjRows.push(`
-            <a href="${buildRssReadUrl(src.id, newerItem.idx)}" class="m3e-seg-item md3-ripple group flex min-h-[68px] items-center gap-3.5 py-3 pl-4 pr-5 sm:pr-6">
+            <a href="${newerHref}" class="m3e-seg-item md3-ripple group flex min-h-[68px] items-center gap-3.5 py-3 pl-4 pr-5 sm:pr-6">
               <span class="m3e-icon-badge tone-primary h-10 w-10">${svgIcon('arrow_forward', 18)}</span>
               <span class="min-w-0 flex-1">
                 <span class="block text-[11px] font-bold text-on-surface-variant">更新一期</span>
@@ -646,8 +659,9 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
             </a>`);
         }
         if (olderItem) {
+          const olderHref = buildRssReadUrl(src.id, olderItem.idx, makeRssItemKey(src.id, olderItem.item));
           adjRows.push(`
-            <a href="${buildRssReadUrl(src.id, olderItem.idx)}" class="m3e-seg-item md3-ripple group flex min-h-[68px] items-center gap-3.5 py-3 pl-4 pr-5 sm:pr-6">
+            <a href="${olderHref}" class="m3e-seg-item md3-ripple group flex min-h-[68px] items-center gap-3.5 py-3 pl-4 pr-5 sm:pr-6">
               <span class="m3e-icon-badge tone-secondary h-10 w-10">${svgIcon('arrow_back', 18)}</span>
               <span class="min-w-0 flex-1">
                 <span class="block text-[11px] font-bold text-on-surface-variant">上一期</span>

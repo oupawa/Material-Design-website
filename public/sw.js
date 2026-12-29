@@ -1,5 +1,5 @@
-const CACHE_NAME = 'sonetto-pwa-v4';
-const PRECACHE_URLS = ['/', '/manifest.webmanifest', '/favicon.svg'];
+const CACHE_NAME = 'sonetto-pwa-v5';
+const PRECACHE_URLS = ['/manifest.webmanifest', '/favicon.svg'];
 
 const BYPASS_PREFIXES = [
   '/api/admin',
@@ -17,13 +17,24 @@ const BYPASS_PREFIXES = [
   '/verify',
 ];
 
-const IMMUTABLE_PREFIXES = ['/_astro/', '/api/fonts/file', '/images/'];
+const IMMUTABLE_PREFIXES = ['/_astro/', '/api/fonts/file'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(CACHE_NAME)
-      .then((cache) => cache.addAll(PRECACHE_URLS).catch(() => {}))
+      .then((cache) =>
+        Promise.all(
+          PRECACHE_URLS.map(async (url) => {
+            try {
+              const res = await fetch(url);
+              if (isCacheableResponse(res)) {
+                await cache.put(url, res);
+              }
+            } catch {}
+          })
+        )
+      )
       .then(() => self.skipWaiting())
   );
 });
@@ -64,12 +75,8 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 1. Cache-First for immutable hashed assets, font woff2 files & local images
-  if (
-    IMMUTABLE_PREFIXES.some((prefix) => url.pathname.startsWith(prefix)) ||
-    url.pathname === '/favicon.svg' ||
-    url.pathname === '/manifest.webmanifest'
-  ) {
+  // 1. Cache-First for truly immutable hashed assets & font woff2 files
+  if (IMMUTABLE_PREFIXES.some((prefix) => url.pathname.startsWith(prefix))) {
     event.respondWith(
       caches.open(CACHE_NAME).then(async (cache) => {
         const hit = await cache.match(req);
@@ -105,26 +112,33 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 3. Stale-While-Revalidate for font CSS, search index & Pagefind chunks
-  const isIndexAsset =
+  // 3. Stale-While-Revalidate for unhashed local images, manifest, font CSS, search index & Pagefind chunks
+  const isSwrAsset =
+    url.pathname.startsWith('/images/') ||
+    url.pathname === '/favicon.svg' ||
+    url.pathname === '/manifest.webmanifest' ||
     url.pathname.startsWith('/api/fonts/css') ||
     url.pathname.startsWith('/pagefind/') ||
     url.pathname === '/search-index.json';
 
-  if (isIndexAsset) {
+  if (isSwrAsset) {
     event.respondWith(
       caches.open(CACHE_NAME).then(async (cache) => {
         const cached = await cache.match(req);
         const networkPromise = fetch(req)
           .then((net) => {
             if (isCacheableResponse(net)) {
-              cache.put(req, net.clone()).catch(() => {});
+              return cache.put(req, net.clone()).then(() => net).catch(() => net);
             }
             return net;
           })
           .catch(() => cached || Response.error());
 
-        return cached || networkPromise;
+        if (cached) {
+          event.waitUntil(networkPromise);
+          return cached;
+        }
+        return networkPromise;
       })
     );
   }

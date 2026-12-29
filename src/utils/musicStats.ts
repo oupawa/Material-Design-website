@@ -52,23 +52,54 @@ function createEmptyStats(): PersistedMusicStats {
   };
 }
 
+const FORBIDDEN_STAT_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
 export function loadMusicStats(): PersistedMusicStats {
   try {
     const raw = localStorage.getItem(STATS_KEY);
     if (!raw) return createEmptyStats();
     const parsed = JSON.parse(raw) as Partial<PersistedMusicStats>;
     const empty = createEmptyStats();
+
+    const safeDaily: Record<string, number> = {};
+    if (parsed.daily && typeof parsed.daily === 'object' && !Array.isArray(parsed.daily)) {
+      for (const [k, v] of Object.entries(parsed.daily)) {
+        if (FORBIDDEN_STAT_KEYS.has(k) || !/^\d{4}-\d{2}-\d{2}$/.test(k)) continue;
+        const num = Number(v);
+        if (Number.isFinite(num) && num >= 0) safeDaily[k] = Math.floor(num);
+      }
+    }
+
+    const safeTracks: Record<string, TrackStatEntry> = {};
+    if (parsed.tracks && typeof parsed.tracks === 'object' && !Array.isArray(parsed.tracks)) {
+      for (const [k, v] of Object.entries(parsed.tracks)) {
+        if (FORBIDDEN_STAT_KEYS.has(k) || !v || typeof v !== 'object' || Array.isArray(v)) continue;
+        const rec = v as Partial<TrackStatEntry>;
+        const id = typeof rec.id === 'string' && rec.id.trim() ? rec.id.trim().slice(0, 120) : k.slice(0, 120);
+        if (!id || FORBIDDEN_STAT_KEYS.has(id)) continue;
+        safeTracks[id] = {
+          id,
+          title: typeof rec.title === 'string' ? rec.title.slice(0, 160) : 'Unknown',
+          artist: typeof rec.artist === 'string' ? rec.artist.slice(0, 120) : 'Unknown',
+          cover: typeof rec.cover === 'string' ? rec.cover.slice(0, 500) : '',
+          plays: Number.isFinite(Number(rec.plays)) ? Math.max(0, Math.floor(Number(rec.plays))) : 0,
+          seconds: Number.isFinite(Number(rec.seconds)) ? Math.max(0, Math.floor(Number(rec.seconds))) : 0,
+          lastPlayed: Number.isFinite(Number(rec.lastPlayed)) ? Math.max(0, Math.floor(Number(rec.lastPlayed))) : 0,
+        };
+      }
+    }
+
     return {
       version: 1,
       totalSeconds: Number.isFinite(parsed.totalSeconds) ? Math.max(0, Number(parsed.totalSeconds)) : 0,
       totalPlays: Number.isFinite(parsed.totalPlays) ? Math.max(0, Math.floor(Number(parsed.totalPlays))) : 0,
-      daily: parsed.daily && typeof parsed.daily === 'object' ? parsed.daily : {},
-      hours: Array.isArray(parsed.hours) && parsed.hours.length === 24 ? parsed.hours.map((v) => Number(v) || 0) : empty.hours,
+      daily: safeDaily,
+      hours: Array.isArray(parsed.hours) && parsed.hours.length === 24 ? parsed.hours.map((v) => Math.max(0, Number(v) || 0)) : empty.hours,
       weekdays:
         Array.isArray(parsed.weekdays) && parsed.weekdays.length === 7
-          ? parsed.weekdays.map((v) => Number(v) || 0)
+          ? parsed.weekdays.map((v) => Math.max(0, Number(v) || 0))
           : empty.weekdays,
-      tracks: parsed.tracks && typeof parsed.tracks === 'object' ? parsed.tracks : {},
+      tracks: safeTracks,
     };
   } catch {
     return createEmptyStats();

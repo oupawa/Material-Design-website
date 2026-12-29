@@ -2,7 +2,14 @@
 import BaseLayout from '../layouts/BaseLayout.astro';
 import Icon from '../components/Icon.astro';
 import ExpressiveShape from '../components/ExpressiveShape.astro';
-import { formatDate, getCategoriesMap, getPublishedPosts, getTagsMap, type PostMeta } from '../utils/posts';
+import {
+  formatDate,
+  getCategoriesMap,
+  getPostYearUtc8,
+  getPublishedPosts,
+  getTagsMap,
+  type PostMeta,
+} from '../utils/posts';
 
 const posts = await getPublishedPosts();
 const categories = getCategoriesMap(posts);
@@ -10,7 +17,7 @@ const tags = getTagsMap(posts);
 
 const groupedByYear = new Map<number, PostMeta[]>();
 for (const post of posts) {
-  const y = post.entry.data.pubDate.getFullYear();
+  const y = getPostYearUtc8(post.entry.data.pubDate);
   if (!groupedByYear.has(y)) groupedByYear.set(y, []);
   groupedByYear.get(y)!.push(post);
 }

@@ -8,7 +8,11 @@ import SharePosterModal from '../../components/SharePosterModal.astro';
 import ReaderTypoPopover from '../../components/ReaderTypoPopover.astro';
 import Icon from '../../components/Icon.astro';
 import { formatDate, getPublishedPosts, getRelatedPosts, type PostMeta } from '../../utils/posts';
-import { encryptPostHtml, type EncryptedPayload } from '../../utils/crypto';
+import {
+  encryptPostHtml,
+  renderEncryptedMarkdownToHtml,
+  type EncryptedPayload,
+} from '../../utils/crypto';
 import { footerConfig, siteConfig } from '../../config';
 
 export async function getStaticPaths() {
@@ -35,53 +39,21 @@ const { post, allPosts, prevPost, nextPost } = Astro.props;
 const { data } = post.entry;
 const related = getRelatedPosts(post, allPosts, 3);
 
-function simpleMarkdownToHtml(md: string): string {
-  const escaped = md.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  const codeBlocks: string[] = [];
-  let html = escaped.replace(/```(\w*)\n([\s\S]*?)```/g, (_, lang, code) => {
-    const idx = codeBlocks.length;
-    codeBlocks.push(
-      `<div class="md3-code-wrapper"><div class="md3-code-header"><span>${lang || 'text'}</span></div><pre class="astro-code"><code>${code}</code></pre></div>`
-    );
-    return `@@CODEBLOCK_${idx}@@`;
-  });
-
-  html = html
-    .replace(/^### (.+)$/gm, '<h3>$1</h3>')
-    .replace(/^## (.+)$/gm, '<h2>$1</h2>')
-    .replace(/^# (.+)$/gm, '<h1>$1</h1>')
-    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
-    .replace(/`([^`]+)`/g, '<code>$1</code>')
-    .replace(/^\d+\. (.+)$/gm, '<li>$1</li>')
-    .replace(/^- (.+)$/gm, '<li>$1</li>');
-
-  html = html
-    .split(/\n{2,}/)
-    .map((block) => {
-      const trimmed = block.trim();
-      if (!trimmed) return '';
-      if (/^<(h[1-3]|div|ul|ol|li)/.test(trimmed) || trimmed.startsWith('@@CODEBLOCK_')) {
-        if (trimmed.startsWith('<li>')) return `<ul>${trimmed}</ul>`;
-        return trimmed;
-      }
-      return `<p>${trimmed.replace(/\n/g, '<br/>')}</p>`;
-    })
-    .join('\n');
-
-  codeBlocks.forEach((blk, idx) => {
-    html = html.replace(`@@CODEBLOCK_${idx}@@`, blk);
-  });
-  return html;
-}
-
-const isEncrypted = Boolean(data.encrypted && data.password);
+const isKvEncrypted = Boolean(data.encrypted && data.encryptedStorage === 'kv');
+const isEncrypted = isKvEncrypted || Boolean(data.encrypted && (data.encryptedPayload || data.password));
 let encryptedPayload: EncryptedPayload | null = null;
 let ContentComponent: any = null;
 let headings: Array<{ depth: number; slug: string; text: string }> = [];
 
-if (isEncrypted && data.password) {
-  const safeHtml = simpleMarkdownToHtml(post.entry.body || '');
-  encryptedPayload = await encryptPostHtml(safeHtml, data.password);
+if (isEncrypted) {
+  if (!isKvEncrypted) {
+    if (data.encryptedPayload) {
+      encryptedPayload = data.encryptedPayload;
+    } else if (data.password) {
+      const safeHtml = renderEncryptedMarkdownToHtml(post.entry.body || '');
+      encryptedPayload = await encryptPostHtml(safeHtml, data.password);
+    }
+  }
 } else {
   const rendered = await render(post.entry);
   ContentComponent = rendered.Content;
@@ -165,13 +137,13 @@ const hasToc = tocHeadings.length > 0;
                 ))}
               </div>
 
-              <div class="m3e-floating-toolbar no-scrollbar max-w-full overflow-x-auto shadow-sm">
+              <div class="m3e-floating-toolbar max-w-full flex-wrap justify-start rounded-[22px] shadow-sm sm:flex-nowrap sm:rounded-full">
                 <ReaderTypoPopover idPrefix="post-typo" />
                 {siteConfig.features.immersiveReading && (
                   <button
                     id="toggle-immersive-btn"
                     type="button"
-                    class="md3-btn md3-btn-text h-9 shrink-0 whitespace-nowrap px-2.5 text-xs text-on-surface sm:px-3"
+                    class="md3-btn md3-btn-text h-9 shrink-0 whitespace-nowrap px-2 text-xs text-on-surface sm:px-3"
                     title="沉浸阅读模式"
                   >
                     <Icon name="fullscreen" size={16} />
@@ -192,7 +164,7 @@ const hasToc = tocHeadings.length > 0;
                 <button
                   id="copy-post-url-btn"
                   type="button"
-                  class="md3-btn md3-btn-text h-9 shrink-0 whitespace-nowrap px-2.5 text-xs text-on-surface sm:px-3"
+                  class="md3-btn md3-btn-text h-9 shrink-0 whitespace-nowrap px-2 text-xs text-on-surface sm:px-3"
                 >
                   <Icon name="content_copy" size={15} />
                   <span data-i18n="action.copyLink">复制链接</span>
@@ -200,13 +172,14 @@ const hasToc = tocHeadings.length > 0;
               </div>
             </div>
 
-            <!-- Article Body OR AES-GCM Encrypted Gate -->
-            {isEncrypted && encryptedPayload ? (
+            <!-- Article Body OR Private KV / AES-GCM Encrypted Gate -->
+            {isEncrypted && (isKvEncrypted || encryptedPayload) ? (
               <>
                 <div
                   id="encrypted-gate"
                   class="my-8 rounded-[28px] border border-outline-variant bg-surface-container p-6 text-center sm:p-10"
-                  data-payload={JSON.stringify(encryptedPayload)}
+                  data-mode={isKvEncrypted ? 'kv' : 'inline'}
+                  data-payload={encryptedPayload ? JSON.stringify(encryptedPayload) : ''}
                   data-slug={post.slug}
                 >
                   <div class="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-tertiary-container text-on-tertiary-container">
@@ -379,7 +352,7 @@ const hasToc = tocHeadings.length > 0;
   <div
     id="reader-floating-toolbar"
     data-visible="false"
-    class="reader-floating-toolbar fixed bottom-3.5 left-1/2 z-30 lg:hidden"
+    class="reader-floating-toolbar fixed bottom-[calc(0.875rem+env(safe-area-inset-bottom,0px))] left-1/2 z-[48] lg:hidden"
     role="toolbar"
     aria-label="文章阅读快捷工具栏"
   >
@@ -504,19 +477,10 @@ const hasToc = tocHeadings.length > 0;
 </BaseLayout>
 
 <script>
-  async function decryptHtml(payload: { salt: string; iv: string; ciphertext: string }, password: string): Promise<string> {
-    const fromB64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
-    const enc = new TextEncoder();
-    const keyMat = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveKey']);
-    const key = await crypto.subtle.deriveKey(
-      { name: 'PBKDF2', salt: fromB64(payload.salt), iterations: 100_000, hash: 'SHA-256' },
-      keyMat,
-      { name: 'AES-GCM', length: 256 },
-      false,
-      ['decrypt']
-    );
-    const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromB64(payload.iv) }, key, fromB64(payload.ciphertext));
-    return new TextDecoder().decode(plain);
+  import { decryptPostHtmlPayload, type EncryptedPayload } from '../../utils/encryptedPost';
+
+  async function decryptHtml(payload: EncryptedPayload, password: string): Promise<string> {
+    return decryptPostHtmlPayload(payload, password);
   }
 
   async function enhanceArticleDom(container: HTMLElement) {
@@ -587,11 +551,19 @@ const hasToc = tocHeadings.length > 0;
       copyBtn.type = 'button';
       copyBtn.className = 'rounded-full bg-surface-container-highest px-2.5 py-0.5 text-[11px] font-semibold text-on-surface transition-colors hover:bg-primary hover:text-on-primary cursor-pointer';
       copyBtn.textContent = '复制';
+      let copyResetTimer = 0;
       copyBtn.addEventListener('click', async () => {
-        await navigator.clipboard.writeText(pre.textContent || '');
-        copyBtn.textContent = '已复制 ✓';
-        (window as unknown as Record<string, any>).__LUMINA__?.showSnackbar?.('已复制代码到剪贴板');
-        setTimeout(() => (copyBtn.textContent = '复制'), 1800);
+        try {
+          await navigator.clipboard.writeText(pre.textContent || '');
+          copyBtn.textContent = '已复制 ✓';
+          (window as unknown as Record<string, any>).__LUMINA__?.showSnackbar?.('已复制代码到剪贴板');
+          window.clearTimeout(copyResetTimer);
+          copyResetTimer = window.setTimeout(() => {
+            copyBtn.textContent = '复制';
+          }, 1800);
+        } catch {
+          (window as unknown as Record<string, any>).__LUMINA__?.showSnackbar?.('复制失败，请手动选中代码复制');
+        }
       });
 
       header.appendChild(copyBtn);
@@ -627,16 +599,22 @@ const hasToc = tocHeadings.length > 0;
       getApi()?.showSnackbar?.(next === 'true' ? '已进入沉浸阅读模式' : '已退出沉浸阅读模式');
     };
 
+    let copyLinkTimer = 0;
     const copyPostLink = async (btn?: HTMLElement | null) => {
-      await navigator.clipboard.writeText(window.location.href);
-      getApi()?.showSnackbar?.('已复制文章链接');
-      const span = btn?.querySelector('span');
-      if (span) {
-        const old = span.textContent;
-        span.textContent = '已复制 ✓';
-        window.setTimeout(() => {
-          span.textContent = old;
-        }, 1800);
+      try {
+        await navigator.clipboard.writeText(window.location.href);
+        getApi()?.showSnackbar?.('已复制文章链接');
+        const span = btn?.querySelector('span');
+        if (span) {
+          if (!span.dataset.origLabel) span.dataset.origLabel = span.textContent || '复制链接';
+          span.textContent = '已复制 ✓';
+          window.clearTimeout(copyLinkTimer);
+          copyLinkTimer = window.setTimeout(() => {
+            if (span.dataset.origLabel) span.textContent = span.dataset.origLabel;
+          }, 1800);
+        }
+      } catch {
+        getApi()?.showSnackbar?.('复制失败，请手动复制地址栏链接');
       }
     };
 
@@ -759,49 +737,97 @@ const hasToc = tocHeadings.length > 0;
       },
       { signal }
     );
+    window.addEventListener('lumina:close-overlays', closeTocPopover, { signal });
 
     document.addEventListener(
       'astro:before-swap',
       () => {
+        window.clearTimeout(copyLinkTimer);
         delete document.documentElement.dataset.readerBar;
+        if (document.documentElement.dataset.immersive === 'true') {
+          document.documentElement.dataset.immersive = 'false';
+        }
         ac.abort();
       },
       { once: true }
     );
 
-    // Encrypted Post Gate
+    // Encrypted Post Gate (never persists plaintext password in sessionStorage)
     const decryptForm = document.getElementById('decrypt-post-form');
     const passInput = document.getElementById('decrypt-password-input') as HTMLInputElement | null;
     const errEl = document.getElementById('decrypt-error');
     const decryptedBody = document.getElementById('decrypted-post-body');
 
     if (gate && decryptForm && passInput && decryptedBody) {
-      const payload = JSON.parse(gate.dataset.payload || '{}');
-      const cacheKey = `lumina_unlocked_${gate.dataset.slug}`;
+      const mode = gate.dataset.mode === 'kv' ? 'kv' : 'inline';
+      const payload = mode === 'inline' ? (JSON.parse(gate.dataset.payload || '{}') as EncryptedPayload) : null;
+      const slugKey = gate.dataset.slug || '';
+      const submitBtn = decryptForm.querySelector<HTMLButtonElement>('button[type="submit"]');
+      const legacyKey = `lumina_unlocked_${slugKey}`;
+      try {
+        sessionStorage.removeItem(legacyKey);
+      } catch {}
+
+      const win = window as unknown as { __LUMINA_UNLOCKED_POSTS__?: Map<string, string> };
+      if (!win.__LUMINA_UNLOCKED_POSTS__) win.__LUMINA_UNLOCKED_POSTS__ = new Map();
+
+      const revealHtml = (html: string) => {
+        decryptedBody.innerHTML = html;
+        decryptedBody.classList.remove('hidden');
+        gate.classList.add('hidden');
+        enhanceArticleDom(decryptedBody);
+      };
+
+      const memCached = slugKey ? win.__LUMINA_UNLOCKED_POSTS__.get(slugKey) : undefined;
+      if (memCached) {
+        revealHtml(memCached);
+      }
 
       const tryUnlock = async (pw: string, silent = false) => {
+        if (!pw) return;
+        if (submitBtn) submitBtn.disabled = true;
         try {
-          const html = await decryptHtml(payload, pw);
-          decryptedBody.innerHTML = html;
-          decryptedBody.classList.remove('hidden');
-          gate.classList.add('hidden');
-          sessionStorage.setItem(cacheKey, pw);
-          enhanceArticleDom(decryptedBody);
-        } catch {
+          let html = '';
+          if (mode === 'kv') {
+            const res = await fetch('/api/posts/unlock', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ slug: slugKey, password: pw }),
+            });
+            const ct = (res.headers.get('content-type') || '').toLowerCase();
+            const data = ct.includes('application/json')
+              ? ((await res.json()) as { ok?: boolean; html?: string; error?: string })
+              : {};
+            if (!res.ok || !data.ok || typeof data.html !== 'string') {
+              throw new Error(data.error || (res.status === 429 ? '尝试次数过多，请稍后再试' : '密码不正确，请重试'));
+            }
+            html = data.html;
+          } else if (payload) {
+            html = await decryptHtml(payload, pw);
+          } else {
+            throw new Error('缺少加密数据');
+          }
+          if (slugKey) win.__LUMINA_UNLOCKED_POSTS__?.set(slugKey, html);
+          revealHtml(html);
+        } catch (err) {
           if (!silent && errEl) {
+            errEl.textContent = err instanceof Error && err.message && mode === 'kv' ? err.message : '密码不正确，请重试';
             errEl.classList.remove('hidden');
           }
+        } finally {
+          if (submitBtn) submitBtn.disabled = false;
         }
       };
 
-      const cachedPw = sessionStorage.getItem(cacheKey);
-      if (cachedPw) tryUnlock(cachedPw, true);
-
-      decryptForm.addEventListener('submit', (e) => {
-        e.preventDefault();
-        errEl?.classList.add('hidden');
-        tryUnlock(passInput.value.trim(), false);
-      });
+      decryptForm.addEventListener(
+        'submit',
+        (e) => {
+          e.preventDefault();
+          errEl?.classList.add('hidden');
+          void tryUnlock(passInput.value.trim(), false);
+        },
+        { signal }
+      );
     }
   }
 

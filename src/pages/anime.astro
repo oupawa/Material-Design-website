@@ -16,6 +16,7 @@ const counts = {
   watching: animeConfig.items.filter((i) => i.status === 'watching').length,
   completed: animeConfig.items.filter((i) => i.status === 'completed').length,
   planned: animeConfig.items.filter((i) => i.status === 'planned').length,
+  onhold: animeConfig.items.filter((i) => i.status === 'onhold').length,
 };
 ---
 
@@ -43,6 +44,9 @@ const counts = {
             <button type="button" data-status="watching" class="whitespace-nowrap" aria-pressed="false">在看 ({counts.watching})</button>
             <button type="button" data-status="completed" class="whitespace-nowrap" aria-pressed="false">看过 ({counts.completed})</button>
             <button type="button" data-status="planned" class="whitespace-nowrap" aria-pressed="false">想看 ({counts.planned})</button>
+            {counts.onhold > 0 && (
+              <button type="button" data-status="onhold" class="whitespace-nowrap" aria-pressed="false">搁置 ({counts.onhold})</button>
+            )}
           </div>
         </div>
       </div>
@@ -94,7 +98,13 @@ const counts = {
               <div class="mt-3.5">
                 <div class="mb-2 flex items-center justify-between text-[11px] font-semibold text-on-surface-variant">
                   <span>观看进度</span>
-                  <span class="m3e-tabular font-mono text-primary">{item.watchedEpisodes} / {item.totalEpisodes} 集 ({pct}%)</span>
+                  <span class="m3e-tabular font-mono text-primary">
+                    {item.totalEpisodes > 0
+                      ? `${item.watchedEpisodes} / ${item.totalEpisodes} 集 (${pct}%)`
+                      : item.watchedEpisodes > 0
+                        ? `已看 ${item.watchedEpisodes} 集 · 连载中`
+                        : '总集数待定'}
+                  </span>
                 </div>
                 <div
                   class="m3e-linear-progress"
@@ -191,6 +201,7 @@ const counts = {
       watching: '在看',
       completed: '看过',
       planned: '想看',
+      onhold: '搁置',
     };
 
     const applyFilter = (status: string) => {

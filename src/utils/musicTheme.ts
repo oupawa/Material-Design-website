@@ -118,27 +118,35 @@ export async function extractCoverPalette(coverUrl: string, fallbackKey: string)
   const task = (async (): Promise<CoverPalette> => {
     const sampleUrl = extractCoverUrlForCorsSample(key);
     const candidates: string[] = [];
-    if (sampleUrl.startsWith('/') || sampleUrl.startsWith('data:image/')) {
+    if (
+      (sampleUrl.startsWith('/') && !sampleUrl.startsWith('//')) ||
+      /^data:image\/(?:png|jpe?g|webp|gif|avif);base64,/i.test(sampleUrl)
+    ) {
       candidates.push(sampleUrl);
     } else if (/^https?:\/\//i.test(sampleUrl)) {
       const httpsUrl = sampleUrl.replace(/^http:\/\//i, 'https://');
-      // Probe Worker /api/image-cors once so local static preview avoids noisy cross-origin console errors
+      // Probe Worker /api/image-cors once; only latch 'unavailable' on 404/405 (static preview without Worker),
+      // never on transient upstream 5xx or timeout so subsequent covers still extract Monet colors cleanly.
       if (corsProxyStatus === 'unknown') {
         const ac = typeof AbortController !== 'undefined' ? new AbortController() : null;
-        const timer = ac ? window.setTimeout(() => ac.abort(), 2500) : 0;
+        const timer = ac ? window.setTimeout(() => ac.abort(), 3000) : 0;
         try {
           const probe = await fetch(`/api/image-cors?url=${encodeURIComponent(httpsUrl)}`, {
             method: 'HEAD',
             signal: ac?.signal,
           });
-          corsProxyStatus = probe.ok ? 'available' : 'unavailable';
+          if (probe.ok) {
+            corsProxyStatus = 'available';
+          } else if (probe.status === 404 || probe.status === 405) {
+            corsProxyStatus = 'unavailable';
+          }
         } catch {
-          corsProxyStatus = 'unavailable';
+          // Transient timeout or network blip: keep 'unknown' so later tracks can retry
         } finally {
           if (timer) window.clearTimeout(timer);
         }
       }
-      if (corsProxyStatus === 'available') {
+      if (corsProxyStatus !== 'unavailable') {
         candidates.push(`/api/image-cors?url=${encodeURIComponent(httpsUrl)}`);
       }
     }
@@ -148,14 +156,16 @@ export async function extractCoverPalette(coverUrl: string, fallbackKey: string)
       if (!img) continue;
       const palette = samplePixelsToPalette(img);
       if (palette) {
+        if (rawPaletteCache.size >= 64) {
+          const oldest = rawPaletteCache.keys().next().value;
+          if (oldest) rawPaletteCache.delete(oldest);
+        }
         rawPaletteCache.set(key, palette);
         return palette;
       }
     }
 
-    const fallback = buildFallbackCoverPalette(fallbackKey || key);
-    rawPaletteCache.set(key, fallback);
-    return fallback;
+    return buildFallbackCoverPalette(fallbackKey || key);
   })();
 
   inflightExtractions.set(key, task);

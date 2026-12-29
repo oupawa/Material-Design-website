@@ -125,7 +125,7 @@ function parseYrc(raw: string): RichLyricLine[] {
   if (!raw || !raw.trim()) return [];
   const lines: RichLyricLine[] = [];
   const lineRe = /^\[(\d+),(\d+)\](.*)$/;
-  const wordRe = /\((\d+),(\d+),\d+\)([^(]*)/g;
+  const tokenRe = /\((\d+),(\d+),\d+\)/g;
 
   for (const row of raw.split(/\r?\n/)) {
     const trimmed = row.trim();
@@ -138,14 +138,27 @@ function parseYrc(raw: string): RichLyricLine[] {
     const body = m[3] || '';
     const words: LyricWord[] = [];
 
-    wordRe.lastIndex = 0;
-    let wm: RegExpExecArray | null;
-    while ((wm = wordRe.exec(body)) !== null) {
-      const text = wm[3] || '';
+    // Locate all `(start,dur,0)` tokens first so parenthesized lyric text like `(Yeah!)` is preserved intact
+    const tokens: Array<{ start: number; duration: number; index: number; end: number }> = [];
+    tokenRe.lastIndex = 0;
+    let tm: RegExpExecArray | null;
+    while ((tm = tokenRe.exec(body)) !== null) {
+      tokens.push({
+        start: Number(tm[1]) / 1000,
+        duration: Math.max(0.05, Number(tm[2]) / 1000),
+        index: tm.index,
+        end: tm.index + tm[0].length,
+      });
+    }
+
+    for (let i = 0; i < tokens.length; i++) {
+      const tok = tokens[i];
+      const nextIndex = i + 1 < tokens.length ? tokens[i + 1].index : body.length;
+      const text = body.slice(tok.end, nextIndex);
       if (!text) continue;
       words.push({
-        start: Number(wm[1]) / 1000,
-        duration: Math.max(0.05, Number(wm[2]) / 1000),
+        start: tok.start,
+        duration: tok.duration,
         text,
       });
     }

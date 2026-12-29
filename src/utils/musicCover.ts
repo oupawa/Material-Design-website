@@ -6,7 +6,18 @@
 
 export function toHttpsCover(url?: string): string {
   if (!url) return '';
-  return url.trim().replace(/^http:\/\//i, 'https://');
+  const cleaned = url.replace(/[\u0000-\u001f\u007f]+/g, '').trim();
+  if (!cleaned || cleaned.startsWith('//')) return '';
+  if (/^https?:\/\//i.test(cleaned)) {
+    return cleaned.replace(/^http:\/\//i, 'https://');
+  }
+  if (cleaned.startsWith('/')) {
+    return cleaned;
+  }
+  if (/^data:image\/(?:png|jpe?g|webp|gif|avif);base64,/i.test(cleaned)) {
+    return cleaned;
+  }
+  return '';
 }
 
 export function getSizedCoverUrl(rawUrl: string, size = 800): string {
@@ -14,8 +25,11 @@ export function getSizedCoverUrl(rawUrl: string, size = 800): string {
   const cleaned = toHttpsCover(rawUrl);
   if (!cleaned) return '/images/cover-m3.jpg';
 
-  // Local static assets or data URLs
-  if (cleaned.startsWith('data:') || (cleaned.startsWith('/') && !cleaned.startsWith('/api/music/cover'))) {
+  // Local static assets or safe raster data URLs
+  if (
+    cleaned.startsWith('data:image/') ||
+    (cleaned.startsWith('/') && !cleaned.startsWith('//') && !cleaned.startsWith('/api/music/cover'))
+  ) {
     return cleaned;
   }
 

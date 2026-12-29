@@ -1,11 +1,16 @@
-import { unzipSync } from 'fflate';
+import { unzip } from 'fflate';
 
 export const ALLOWED_MMD_ASSET_EXT_RE = /\.(pmx|pmd|vmd|vpd|png|jpe?g|webp|bmp|tga|sph|spa)$/i;
 export const MAX_MMD_FILE_BYTES = 48 * 1024 * 1024;
 export const MAX_MMD_BUNDLE_FILES = 500;
 export const MAX_MMD_R2_KEY_LENGTH = 240;
+export const MAX_MMD_ZIP_BYTES = 256 * 1024 * 1024;
+export const MAX_MMD_TOTAL_UNCOMPRESSED_BYTES = 256 * 1024 * 1024;
+
+const CONTROL_CHAR_RE = /[\x00-\x1f\x7f]/;
 
 export function hasUnsafePathSegment(relPath: string): boolean {
+  if (!relPath || CONTROL_CHAR_RE.test(relPath) || /^[a-zA-Z]:/.test(relPath)) return true;
   return relPath.split('/').some((seg) => seg === '' || seg === '.' || seg === '..');
 }
 
@@ -30,7 +35,11 @@ export function guessMmdMime(name: string): string {
 }
 
 export function normalizeRelativePath(rawPath: string): string {
-  return rawPath.replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\/+/, '');
+  let clean = rawPath.replace(/\\/g, '/').trim();
+  while (clean.startsWith('./') || clean.startsWith('/')) {
+    clean = clean.startsWith('./') ? clean.slice(2) : clean.slice(1);
+  }
+  return clean;
 }
 
 /**
@@ -110,19 +119,87 @@ export interface ParsedMmdZipArchive {
 }
 
 export async function parseMmdZipFile(zipFile: File): Promise<ParsedMmdZipArchive> {
+  if (typeof zipFile.size === 'number' && zipFile.size > MAX_MMD_ZIP_BYTES) {
+    throw new Error(`压缩包体积超出上限（最大 ${Math.round(MAX_MMD_ZIP_BYTES / 1024 / 1024)} MB）`);
+  }
   const buffer = new Uint8Array(await zipFile.arrayBuffer());
-  const unzipped = unzipSync(buffer);
+  if (buffer.byteLength === 0) {
+    throw new Error('压缩包为空或格式不受支持');
+  }
+  if (buffer.byteLength > MAX_MMD_ZIP_BYTES) {
+    throw new Error(`压缩包体积超出上限（最大 ${Math.round(MAX_MMD_ZIP_BYTES / 1024 / 1024)} MB）`);
+  }
+
+  let keptFiles = 0;
+  let totalUncompressed = 0;
+  let limitError: string | null = null;
+
+  const unzipped = await new Promise<Record<string, Uint8Array>>((resolve, reject) => {
+    unzip(
+      buffer,
+      {
+        filter(file) {
+          if (limitError) return false;
+          if (!file.name || file.name.endsWith('/')) return false;
+          const candidates = decodeZipRawNameCandidates(file.name);
+          const primaryPath = normalizeRelativePath(candidates[0] || file.name);
+          if (!primaryPath || primaryPath.startsWith('__MACOSX/') || primaryPath.includes('/__MACOSX/')) {
+            return false;
+          }
+          if (hasUnsafePathSegment(primaryPath)) return false;
+          if (!ALLOWED_MMD_ASSET_EXT_RE.test(primaryPath)) return false;
+
+          const origSize = Number(file.originalSize) || 0;
+          if (origSize > MAX_MMD_FILE_BYTES) {
+            limitError = `压缩包内单文件体积超出上限（最大 ${Math.round(MAX_MMD_FILE_BYTES / 1024 / 1024)} MB）：${primaryPath}`;
+            return false;
+          }
+          keptFiles += 1;
+          if (keptFiles > MAX_MMD_BUNDLE_FILES) {
+            limitError = `压缩包内模型资源文件数量超出上限（最多 ${MAX_MMD_BUNDLE_FILES} 个）`;
+            return false;
+          }
+          totalUncompressed += origSize;
+          if (totalUncompressed > MAX_MMD_TOTAL_UNCOMPRESSED_BYTES) {
+            limitError = `压缩包解压总大小超出安全上限（最大 ${Math.round(MAX_MMD_TOTAL_UNCOMPRESSED_BYTES / 1024 / 1024)} MB）`;
+            return false;
+          }
+          return true;
+        },
+      },
+      (err, data) => {
+        if (err) reject(err);
+        else resolve(data);
+      }
+    );
+  });
+
+  if (limitError) {
+    throw new Error(limitError);
+  }
+
   const rawEntries = Object.entries(unzipped);
   if (rawEntries.length === 0) {
-    throw new Error('压缩包为空或格式不受支持');
+    throw new Error('压缩包内未找到有效的 .pmx / .pmd 或贴图文件');
   }
 
   const allEntries: ParsedMmdZipEntry[] = [];
+  let verifiedBytes = 0;
   for (const [rawName, bytes] of rawEntries) {
     if (!bytes || bytes.byteLength === 0 || rawName.endsWith('/')) continue;
-    const candidates = decodeZipRawNameCandidates(rawName);
-    const primaryPath = candidates[0] || rawName.replace(/\\/g, '/').replace(/^\/+/, '');
-    if (primaryPath.startsWith('__MACOSX/') || primaryPath.includes('/__MACOSX/')) continue;
+    if (bytes.byteLength > MAX_MMD_FILE_BYTES) {
+      throw new Error(`单文件体积超出上限（最大 ${Math.round(MAX_MMD_FILE_BYTES / 1024 / 1024)} MB）`);
+    }
+    verifiedBytes += bytes.byteLength;
+    if (verifiedBytes > MAX_MMD_TOTAL_UNCOMPRESSED_BYTES) {
+      throw new Error(`压缩包解压总大小超出安全上限（最大 ${Math.round(MAX_MMD_TOTAL_UNCOMPRESSED_BYTES / 1024 / 1024)} MB）`);
+    }
+    const candidates = decodeZipRawNameCandidates(rawName)
+      .map(normalizeRelativePath)
+      .filter((p) => Boolean(p) && !hasUnsafePathSegment(p));
+    const primaryPath = candidates[0];
+    if (!primaryPath || primaryPath.startsWith('__MACOSX/') || primaryPath.includes('/__MACOSX/')) continue;
+    if (!ALLOWED_MMD_ASSET_EXT_RE.test(primaryPath)) continue;
     allEntries.push({ path: primaryPath, aliases: candidates, bytes });
   }
 
@@ -167,6 +244,7 @@ export function buildUploadBundleForModel(
   const allowedAssets = archive.allEntries.filter(
     (entry) =>
       entry !== modelEntry &&
+      !hasUnsafePathSegment(entry.path) &&
       !/\.(pmx|pmd)$/i.test(entry.path) &&
       ALLOWED_MMD_ASSET_EXT_RE.test(entry.path)
   );

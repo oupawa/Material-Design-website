@@ -328,6 +328,7 @@ const ROOM_STATUS_PRESETS = ['Coding', 'Chilling', 'Night Owl', 'Focus', 'Vibing
           <input
             id="mh-custom-pl-name"
             type="text"
+            aria-label="自定义歌单名称"
             placeholder="歌单名称（可选）"
             class="h-10 w-full rounded-2xl border border-outline-variant/80 bg-surface-container px-3.5 text-xs text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
           />
@@ -335,6 +336,7 @@ const ROOM_STATUS_PRESETS = ['Coding', 'Chilling', 'Night Owl', 'Focus', 'Vibing
             id="mh-custom-pl-id"
             type="text"
             required
+            aria-label="网易云歌单 ID 或链接"
             placeholder="网易云歌单 ID 或链接"
             class="h-10 w-full rounded-2xl border border-outline-variant/80 bg-surface-container px-3.5 font-mono text-xs text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
           />
@@ -360,6 +362,7 @@ const ROOM_STATUS_PRESETS = ['Coding', 'Chilling', 'Night Owl', 'Focus', 'Vibing
           <input
             id="mh-queue-filter"
             type="search"
+            aria-label="搜索播放队列中的曲目或歌手"
             placeholder="搜索曲目或歌手..."
             class="min-w-0 flex-1 bg-transparent text-xs text-on-surface placeholder:text-on-surface-variant focus:outline-none"
           />
@@ -474,6 +477,7 @@ const ROOM_STATUS_PRESETS = ['Coding', 'Chilling', 'Night Owl', 'Focus', 'Vibing
               id="mh-room-nickname"
               type="text"
               maxlength="24"
+              aria-label="一起听我的昵称"
               placeholder="输入昵称（可选）"
               class="h-9 min-w-[120px] flex-1 rounded-full border border-outline-variant/80 bg-surface-container-lowest px-3.5 text-xs text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
             />
@@ -488,6 +492,7 @@ const ROOM_STATUS_PRESETS = ['Coding', 'Chilling', 'Night Owl', 'Focus', 'Vibing
               id="mh-room-status"
               type="text"
               maxlength="24"
+              aria-label="一起听状态标签"
               placeholder="Status (e.g. Coding)"
               class="h-9 min-w-[130px] flex-1 rounded-full border border-outline-variant/80 bg-surface-container-lowest px-3.5 text-xs text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
             />
@@ -640,6 +645,7 @@ const ROOM_STATUS_PRESETS = ['Coding', 'Chilling', 'Night Owl', 'Focus', 'Vibing
               id="mh-room-join-input"
               type="text"
               required
+              aria-label="一起听房间号或邀请链接"
               placeholder="输入房间号或邀请链接"
               class="h-10 w-full rounded-2xl border border-outline-variant/80 bg-surface-container px-3.5 font-mono text-xs uppercase text-on-surface placeholder:normal-case placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
             />
@@ -1264,7 +1270,7 @@ const ROOM_STATUS_PRESETS = ['Coding', 'Chilling', 'Night Owl', 'Focus', 'Vibing
       queueListEl.innerHTML = filtered
         .map(({ t, idx }) => {
           const isCur = idx === snap.currentIdx;
-          const isQueued = snap.room.active && (queuedKeySet.has(t.id) || queuedKeySet.has(t.src));
+          const isQueued = snap.room.active && (queuedKeySet.has(t.id) || Boolean(t.src && queuedKeySet.has(t.src)));
           return `
             <div class="m3e-seg-item flex min-h-[60px] items-center gap-2 py-2 pl-3.5 pr-3 sm:pr-4 ${isCur ? 'is-selected' : ''}">
               <button type="button" data-mh-play-idx="${idx}" class="flex min-w-0 flex-1 items-center gap-3 text-left cursor-pointer">
@@ -1378,7 +1384,7 @@ const ROOM_STATUS_PRESETS = ['Coding', 'Chilling', 'Night Owl', 'Focus', 'Vibing
                   <span class="block truncate text-[11px] text-on-surface-variant">${escapeHtml(t.artist)}</span>
                 </span>
                 <span class="m3e-tabular shrink-0 text-right font-mono text-[11px] text-on-surface-variant">
-                  ${t.plays} 次 · ${formatDurationZh(t.seconds)}
+                  ${Math.max(0, Math.floor(Number(t.plays) || 0))} 次 · ${formatDurationZh(t.seconds)}
                 </span>
               </div>`
               )
@@ -1396,7 +1402,7 @@ const ROOM_STATUS_PRESETS = ['Coding', 'Chilling', 'Night Owl', 'Focus', 'Vibing
               <div class="m3e-seg-item flex min-h-[60px] items-center gap-3 py-2.5 pl-4 pr-5">
                 <span class="m3e-icon-badge ${tones[i % tones.length]} h-9 w-9 text-xs font-extrabold">${i + 1}</span>
                 <span class="min-w-0 flex-1 truncate text-xs font-bold text-on-surface">${escapeHtml(a.artist)}</span>
-                <span class="m3e-tabular shrink-0 font-mono text-[11px] text-on-surface-variant">${a.plays} 次 · ${formatDurationZh(a.seconds)}</span>
+                <span class="m3e-tabular shrink-0 font-mono text-[11px] text-on-surface-variant">${Math.max(0, Math.floor(Number(a.plays) || 0))} 次 · ${formatDurationZh(a.seconds)}</span>
               </div>`
               )
               .join('')
@@ -1476,6 +1482,7 @@ const ROOM_STATUS_PRESETS = ['Coding', 'Chilling', 'Night Owl', 'Focus', 'Vibing
         lastDurSec = durSec;
         durEl.textContent = snap.duration > 0 ? formatSec(snap.duration) : '--:--';
       }
+      wavyCtrl?.setActive(!snap.isFullscreenOpen);
       wavyCtrl?.setPlaying(snap.isPlaying);
       wavyCtrl?.syncProgress(ratio, snap.duration, snap.isPlaying);
 
@@ -1535,7 +1542,9 @@ const ROOM_STATUS_PRESETS = ['Coding', 'Chilling', 'Night Owl', 'Focus', 'Vibing
           if (roomTransportBadge) {
             roomTransportBadge.textContent =
               snap.room.transport === 'cloud'
-                ? `云端 · ${snap.room.listenerCount} 人`
+                ? snap.room.realtimeConnected
+                  ? `实时 · ${snap.room.listenerCount} 人`
+                  : `云端 · ${snap.room.listenerCount} 人`
                 : `本地 · ${snap.room.listenerCount} 人`;
           }
           renderRoomQueue(snap);
@@ -1661,9 +1670,25 @@ const ROOM_STATUS_PRESETS = ['Coding', 'Chilling', 'Night Owl', 'Focus', 'Vibing
     );
 
     statsStartPlay?.addEventListener('click', () => void engine!.playCurrentTrack(), { signal });
+    let clearStatsArmed = false;
+    let clearStatsResetTimer = 0;
     clearStatsBtn?.addEventListener(
       'click',
       () => {
+        if (!clearStatsArmed) {
+          clearStatsArmed = true;
+          clearStatsBtn.dataset.origLabel = clearStatsBtn.textContent || '清空记录';
+          clearStatsBtn.textContent = '确认清空？';
+          window.clearTimeout(clearStatsResetTimer);
+          clearStatsResetTimer = window.setTimeout(() => {
+            clearStatsArmed = false;
+            if (clearStatsBtn.dataset.origLabel) clearStatsBtn.textContent = clearStatsBtn.dataset.origLabel;
+          }, 3500);
+          return;
+        }
+        clearStatsArmed = false;
+        window.clearTimeout(clearStatsResetTimer);
+        if (clearStatsBtn.dataset.origLabel) clearStatsBtn.textContent = clearStatsBtn.dataset.origLabel;
         engine!.resetStats();
         renderStats(true);
       },
@@ -1685,8 +1710,10 @@ const ROOM_STATUS_PRESETS = ['Coding', 'Chilling', 'Night Owl', 'Focus', 'Vibing
     // Co-listening bindings
     roomPill?.addEventListener('click', () => switchTab('colisten'), { signal });
     const commitProfile = () => {
-      if (roomNickInput) engine!.setRoomNickname(roomNickInput.value);
-      if (roomStatusInput) engine!.setRoomStatus(roomStatusInput.value);
+      engine!.updateRoomProfile(
+        roomNickInput ? roomNickInput.value : undefined,
+        roomStatusInput ? roomStatusInput.value : undefined
+      );
       const r = engine!.getSnapshot().room;
       const summary = r.selfStatus ? `${r.selfName} · ${r.selfStatus}` : r.selfName;
       (window as unknown as Record<string, any>).__LUMINA__?.showSnackbar?.(`已更新：${summary}`);
@@ -1791,26 +1818,38 @@ const ROOM_STATUS_PRESETS = ['Coding', 'Chilling', 'Night Owl', 'Focus', 'Vibing
     );
     roomCreateBtn?.addEventListener(
       'click',
-      () => {
-        if (roomStatusInput && roomStatusInput.value.trim() !== engine!.getSnapshot().room.selfStatus) {
-          engine!.setRoomStatus(roomStatusInput.value);
+      async () => {
+        if (roomCreateBtn instanceof HTMLButtonElement && roomCreateBtn.disabled) return;
+        if (roomCreateBtn instanceof HTMLButtonElement) roomCreateBtn.disabled = true;
+        try {
+          if (roomStatusInput && roomStatusInput.value.trim() !== engine!.getSnapshot().room.selfStatus) {
+            engine!.setRoomStatus(roomStatusInput.value);
+          }
+          await engine!.createRoom(roomNickInput?.value);
+        } finally {
+          if (roomCreateBtn instanceof HTMLButtonElement) roomCreateBtn.disabled = false;
         }
-        void engine!.createRoom(roomNickInput?.value);
       },
       { signal }
     );
     roomJoinForm?.addEventListener(
       'submit',
-      (e) => {
+      async (e) => {
         e.preventDefault();
         const val = roomJoinInput?.value || '';
         if (!val.trim()) return;
-        if (roomStatusInput && roomStatusInput.value.trim() !== engine!.getSnapshot().room.selfStatus) {
-          engine!.setRoomStatus(roomStatusInput.value);
-        }
-        void engine!.joinRoom(val, roomNickInput?.value).then((ok) => {
+        const submitBtn = roomJoinForm.querySelector<HTMLButtonElement>('button[type="submit"]');
+        if (submitBtn?.disabled) return;
+        if (submitBtn) submitBtn.disabled = true;
+        try {
+          if (roomStatusInput && roomStatusInput.value.trim() !== engine!.getSnapshot().room.selfStatus) {
+            engine!.setRoomStatus(roomStatusInput.value);
+          }
+          const ok = await engine!.joinRoom(val, roomNickInput?.value);
           if (ok && roomJoinInput) roomJoinInput.value = '';
-        });
+        } finally {
+          if (submitBtn) submitBtn.disabled = false;
+        }
       },
       { signal }
     );
@@ -1875,6 +1914,7 @@ const ROOM_STATUS_PRESETS = ['Coding', 'Chilling', 'Night Owl', 'Focus', 'Vibing
           window.clearTimeout(resonanceTimerId);
           resonanceTimerId = null;
         }
+        window.clearTimeout(clearStatsResetTimer);
         unsub();
         unsubTime();
         lyricStage?.destroy();

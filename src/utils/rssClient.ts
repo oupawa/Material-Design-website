@@ -38,9 +38,10 @@ export function formatRssDate(raw: string): string {
   if (!raw) return '';
   const dt = new Date(raw);
   if (Number.isNaN(dt.getTime())) return raw.slice(0, 16);
-  const y = dt.getFullYear();
-  const m = String(dt.getMonth() + 1).padStart(2, '0');
-  const d = String(dt.getDate()).padStart(2, '0');
+  const shifted = new Date(dt.getTime() + 8 * 60 * 60 * 1000);
+  const y = shifted.getUTCFullYear();
+  const m = String(shifted.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(shifted.getUTCDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
 }
 
@@ -68,24 +69,32 @@ const CLIENT_RSS_DROP_SUBTREE = new Set([
   'META', 'LINK', 'BASE',
 ]);
 
-function sanitizeClientRssUrl(raw: string, allowMailto: boolean): string {
-  const cleaned = raw.replace(/[\u0000-\u001f\u007f]+/g, '').trim();
+export function sanitizeClientRssUrl(raw: string, allowMailto = false, baseUrl?: string): string {
+  const cleaned = (raw || '').replace(/[\u0000-\u001f\u007f]+/g, '').trim();
   if (!cleaned) return '';
+  if (allowMailto && /^mailto:[^\s]+$/i.test(cleaned)) {
+    return cleaned;
+  }
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(cleaned) && !/^https?:/i.test(cleaned)) {
+    return '';
+  }
   try {
-    const u = new URL(cleaned);
+    const u = /^https?:\/\//i.test(cleaned)
+      ? new URL(cleaned)
+      : baseUrl && /^https?:\/\//i.test(baseUrl)
+        ? new URL(cleaned, baseUrl)
+        : null;
+    if (!u) return '';
     if (u.protocol === 'https:' || u.protocol === 'http:') {
       return u.protocol === 'http:' ? u.toString().replace(/^http:\/\//i, 'https://') : u.toString();
     }
-    if (allowMailto && u.protocol === 'mailto:') {
-      return u.toString();
-    }
   } catch {
-    // Reject relative/malformed/javascript URLs
+    // Reject malformed/disallowed URLs
   }
   return '';
 }
 
-export function sanitizeRssClientHtml(rawHtml: string): string {
+export function sanitizeRssClientHtml(rawHtml: string, baseUrl?: string): string {
   if (!rawHtml) return '';
   const parser = new DOMParser();
   const doc = parser.parseFromString(rawHtml, 'text/html');
@@ -111,14 +120,14 @@ export function sanitizeRssClientHtml(rawHtml: string): string {
 
     const safeEl = outDoc.createElement(tag.toLowerCase());
     if (tag === 'A') {
-      const safeHref = sanitizeClientRssUrl(el.getAttribute('href') || '', true);
+      const safeHref = sanitizeClientRssUrl(el.getAttribute('href') || '', true, baseUrl);
       if (safeHref) safeEl.setAttribute('href', safeHref);
       const title = (el.getAttribute('title') || '').trim();
       if (title) safeEl.setAttribute('title', title.slice(0, 200));
       safeEl.setAttribute('target', '_blank');
       safeEl.setAttribute('rel', 'noopener noreferrer');
     } else if (tag === 'IMG') {
-      const safeSrc = sanitizeClientRssUrl(el.getAttribute('src') || '', false);
+      const safeSrc = sanitizeClientRssUrl(el.getAttribute('src') || '', false, baseUrl);
       if (!safeSrc) return null;
       safeEl.setAttribute('src', safeSrc);
       const alt = (el.getAttribute('alt') || '').trim();
@@ -163,28 +172,38 @@ export function sanitizeRssClientHtml(rawHtml: string): string {
 export function parseRssXmlClientSide(xmlText: string, source: RssSubscriptionSource): RssFeedPayload {
   const parser = new DOMParser();
   const xml = parser.parseFromString(xmlText, 'application/xml');
+  if (xml.querySelector('parsererror')) {
+    throw new Error('订阅源 XML 格式解析失败');
+  }
   const channel = xml.querySelector('channel') || xml.querySelector('feed');
   const title = channel?.querySelector(':scope > title')?.textContent?.trim() || source.name;
   const description =
     channel?.querySelector(':scope > description, :scope > subtitle')?.textContent?.trim() || source.description;
   const updatedAt = channel?.querySelector(':scope > lastBuildDate, :scope > updated')?.textContent?.trim() || '';
+  const safeSiteUrl = sanitizeClientRssUrl(source.siteUrl, false) || sanitizeClientRssUrl(source.feedUrl, false);
 
   const nodes = Array.from(xml.querySelectorAll('item, entry')).slice(0, 20);
   const items: RssFeedItem[] = nodes.map((node) => {
     const itemTitle = node.querySelector('title')?.textContent?.trim() || '无标题';
-    const linkNode = node.querySelector('link');
-    const link = (linkNode?.getAttribute('href') || linkNode?.textContent || source.siteUrl).trim();
+    const linkNodes = Array.from(node.querySelectorAll('link'));
+    const preferredLink =
+      linkNodes.find((n) => {
+        const rel = (n.getAttribute('rel') || '').trim().toLowerCase();
+        return !rel || rel === 'alternate';
+      }) || linkNodes[0];
+    const rawLink = (preferredLink?.getAttribute('href') || preferredLink?.textContent || '').trim();
+    const link = sanitizeClientRssUrl(rawLink, false, safeSiteUrl) || safeSiteUrl;
     const pubDate = node.querySelector('pubDate, published, updated')?.textContent?.trim() || '';
     const rawDesc = node.querySelector('description, summary')?.textContent?.trim() || '';
     const encoded =
       node.getElementsByTagNameNS('http://purl.org/rss/1.0/modules/content/', 'encoded')[0]?.textContent?.trim() ||
       node.querySelector('content')?.textContent?.trim() ||
       '';
-    const contentHtml = sanitizeRssClientHtml(encoded || rawDesc);
+    const contentHtml = sanitizeRssClientHtml(encoded || rawDesc, link || safeSiteUrl);
 
     const tmpDoc = new DOMParser().parseFromString(contentHtml || rawDesc, 'text/html');
     const firstImg = tmpDoc.querySelector('img')?.getAttribute('src') || '';
-    const cover = /^https?:\/\//i.test(firstImg) ? firstImg.replace(/^http:\/\//i, 'https://') : '';
+    const cover = sanitizeClientRssUrl(firstImg, false, link || safeSiteUrl);
     const plainSummary = (tmpDoc.body.textContent || rawDesc).replace(/\s+/g, ' ').trim();
     const summary =
       rawDesc && rawDesc.length <= 260 && !/<[a-z][\s\S]*>/i.test(rawDesc)
@@ -195,7 +214,7 @@ export function parseRssXmlClientSide(xmlText: string, source: RssSubscriptionSo
 
     return {
       title: itemTitle,
-      link: /^https?:\/\//i.test(link) ? link : source.siteUrl,
+      link,
       pubDate,
       summary,
       cover,
@@ -208,9 +227,9 @@ export function parseRssXmlClientSide(xmlText: string, source: RssSubscriptionSo
     id: source.id,
     feedUrl: source.feedUrl,
     title,
-    siteUrl: source.siteUrl,
+    siteUrl: safeSiteUrl,
     description,
-    icon: source.iconUrl || '',
+    icon: sanitizeClientRssUrl(source.iconUrl || '', false, safeSiteUrl),
     updatedAt,
     syncedAt: new Date().toISOString(),
     items,
@@ -286,8 +305,9 @@ export async function fetchRssFeedPayload(
   return payload;
 }
 
-export function buildRssReadUrl(feedId: string, issueIndex: number): string {
-  return `/rss/read?feed=${encodeURIComponent(feedId)}&issue=${issueIndex}`;
+export function buildRssReadUrl(feedId: string, issueIndex: number, itemKey?: string): string {
+  const base = `/rss/read?feed=${encodeURIComponent(feedId)}&issue=${issueIndex}`;
+  return itemKey ? `${base}&key=${encodeURIComponent(itemKey)}` : base;
 }
 
 /* ============================================================================
@@ -417,7 +437,7 @@ export function readAllCachedRssSearchItems(): Array<{
         out.push({
           type: 'rss',
           title: `${payload.title} · ${item.title}`,
-          url: buildRssReadUrl(payload.id, idx),
+          url: buildRssReadUrl(payload.id, idx, makeRssItemKey(payload.id, item)),
           excerpt: item.summary || '',
           category: 'RSS 订阅',
           tags: [payload.title],

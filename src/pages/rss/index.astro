@@ -248,6 +248,7 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
     getRssBookmarks,
     makeRssItemKey,
     markManyRssItemsRead,
+    sanitizeClientRssUrl,
     toggleRssBookmark,
     type RssFeedPayload,
   } from '../../utils/rssClient';
@@ -360,6 +361,9 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
       if (!stageEl) return;
       const bms = getRssBookmarks();
       syncFilterBadges();
+      if (titleEl) titleEl.textContent = '稍后阅读';
+      if (countEl) countEl.textContent = String(bms.length);
+      if (statusEl) statusEl.textContent = bms.length > 0 ? `已收藏 ${bms.length} 篇` : '暂无收藏文章';
       if (bms.length === 0) {
         stageEl.innerHTML = `
           <div class="flex flex-col items-center justify-center gap-3 rounded-[20px] bg-surface-container px-6 py-12 text-center">
@@ -380,7 +384,7 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
               const d = formatRssDate(bm.pubDate);
               return `
                 <div class="m3e-seg-item flex min-h-[76px] items-center gap-3 py-3 pl-4 pr-4">
-                  <a href="${buildRssReadUrl(bm.feedId, bm.issueIdx)}" class="group flex min-w-0 flex-1 items-center gap-3.5 text-left">
+                  <a href="${buildRssReadUrl(bm.feedId, bm.issueIdx, bm.key)}" class="group flex min-w-0 flex-1 items-center gap-3.5 text-left">
                     <span class="m3e-icon-badge tone-primary h-10 w-10">${svgIcon('bookmark', 18)}</span>
                     <span class="min-w-0 flex-1">
                       <span class="flex flex-wrap items-center gap-2">
@@ -460,13 +464,15 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
       const [firstEntry, ...restEntries] = filtered;
       const latest = firstEntry.item;
       const latestDate = formatRssDate(latest.pubDate);
-      const latestReadHref = buildRssReadUrl(source.id, firstEntry.idx);
+      const latestReadHref = buildRssReadUrl(source.id, firstEntry.idx, firstEntry.key);
+      const safeLatestLink = sanitizeClientRssUrl(latest.link, false, source.siteUrl) || sanitizeClientRssUrl(source.siteUrl, false);
+      const safeLatestCover = sanitizeClientRssUrl(latest.cover, false, safeLatestLink || source.siteUrl);
       const featuredHtml = `
         <article class="md3-card-elevated interactive mb-6 overflow-hidden ${firstEntry.isRead ? 'opacity-85' : ''}">
           ${
-            latest.cover
+            safeLatestCover
               ? `<a href="${latestReadHref}" class="group relative block max-h-[290px] w-full overflow-hidden bg-surface-container-highest">
-                  <img src="${escapeRssHtml(latest.cover)}" alt="${escapeRssHtml(latest.title)}" loading="eager" referrerpolicy="no-referrer" class="h-full max-h-[290px] w-full object-cover transition-transform duration-500 group-hover:scale-[1.02]" />
+                  <img src="${escapeRssHtml(safeLatestCover)}" alt="${escapeRssHtml(latest.title)}" loading="eager" referrerpolicy="no-referrer" class="h-full max-h-[290px] w-full object-cover transition-transform duration-500 group-hover:scale-[1.02]" />
                 </a>`
               : ''
           }
@@ -505,10 +511,14 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
                 ${svgIcon(firstEntry.isBookmarked ? 'bookmark' : 'bookmark_border', 16)}
                 <span>${firstEntry.isBookmarked ? '已收藏' : '稍后阅读'}</span>
               </button>
-              <a href="${escapeRssHtml(latest.link)}" target="_blank" rel="noopener noreferrer" class="md3-btn md3-btn-outlined h-10 px-4 text-xs">
-                <span>访问原文</span>
-                ${svgIcon('open_in_new', 15)}
-              </a>
+              ${
+                safeLatestLink
+                  ? `<a href="${escapeRssHtml(safeLatestLink)}" target="_blank" rel="noopener noreferrer" class="md3-btn md3-btn-outlined h-10 px-4 text-xs">
+                      <span>访问原文</span>
+                      ${svgIcon('open_in_new', 15)}
+                    </a>`
+                  : ''
+              }
             </div>
           </div>
         </article>`;
@@ -530,7 +540,7 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
                 return `
                   <div class="m3e-seg-item flex min-h-[76px] items-center gap-2 py-3 pl-4 pr-3 sm:pr-4 ${isRead ? 'opacity-78' : ''}">
                     <a
-                      href="${buildRssReadUrl(source.id, idx)}"
+                      href="${buildRssReadUrl(source.id, idx, entry.key)}"
                       class="group flex min-w-0 flex-1 items-center gap-3.5 text-left"
                     >
                       <span class="m3e-icon-badge ${tone} relative h-10 w-10">
@@ -679,7 +689,10 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
         if (refreshBtn) {
           const id = refreshBtn.dataset.refreshFeed;
           const found = feeds.find((f) => f.id === id) || activeSource;
-          if (found) void loadFeed(found, true);
+          if (found) {
+            if (activeFilter === 'bookmarks') activeFilter = 'all';
+            void loadFeed(found, true);
+          }
           return;
         }
 
@@ -687,7 +700,10 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
         if (selectBtn) {
           const id = selectBtn.dataset.selectFeed;
           const found = feeds.find((f) => f.id === id);
-          if (found) void loadFeed(found, false);
+          if (found) {
+            if (activeFilter === 'bookmarks') activeFilter = 'all';
+            void loadFeed(found, false);
+          }
           return;
         }
 
@@ -711,6 +727,15 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
 
     if (activeSource) {
       void loadFeed(activeSource, false);
+    } else if (stageEl) {
+      if (statusEl) statusEl.textContent = '暂无订阅源';
+      if (countEl) countEl.textContent = '0';
+      stageEl.innerHTML = `
+        <div class="flex flex-col items-center justify-center gap-3 rounded-[20px] bg-surface-container px-6 py-12 text-center">
+          <span class="m3e-icon-badge tone-neutral h-12 w-12">${svgIcon('rss', 22)}</span>
+          <p class="text-sm font-bold text-on-surface">尚未配置 RSS 订阅源</p>
+          <p class="text-xs text-on-surface-variant">可在管理后台「RSS 订阅源」中添加你想追踪的站点。</p>
+        </div>`;
     }
   }
 

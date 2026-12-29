@@ -26,7 +26,7 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
           <ExpressiveShape variant="cookie-9" size={64} class="text-primary-container" />
           <Icon name="lock" size={26} class="absolute text-on-primary-container" />
         </div>
-        <h1 class="text-2xl font-extrabold tracking-tight text-on-surface">Sonetto_Library 创作后台</h1>
+        <h2 class="text-2xl font-extrabold tracking-tight text-on-surface">Sonetto_Library 创作后台</h2>
       </div>
 
       <!-- Missing Secrets Notice (shown if Cloudflare Secrets not yet configured) -->
@@ -402,7 +402,7 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
           <div id="post-encrypt-fields" class="hidden grid gap-3 rounded-2xl bg-surface-container p-4 sm:grid-cols-2">
             <div>
               <label for="post-password" class="mb-1 block text-xs font-bold text-on-surface-variant">访问密码 *</label>
-              <input id="post-password" type="text" placeholder="输入文章解锁密码" class="admin-input w-full" />
+              <input id="post-password" type="password" autocomplete="new-password" placeholder="输入文章解锁密码（正文与密码存私有 KV，不入公开库）" class="admin-input w-full" />
             </div>
             <div>
               <label for="post-password-hint" class="mb-1 block text-xs font-bold text-on-surface-variant">密码提示（可选）</label>
@@ -834,7 +834,7 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
             <div class="grid gap-3 sm:grid-cols-2">
               <div>
                 <label for="project-tech" class="mb-1 block text-xs font-bold text-on-surface-variant">技术栈标签（逗号分隔）</label>
-                <input id="project-tech" type="text" placeholder="如：Astro 5, TypeScript, Cloudflare" class="admin-input w-full" />
+                <input id="project-tech" type="text" placeholder="如：Astro 7, TypeScript, Cloudflare" class="admin-input w-full" />
               </div>
               <div>
                 <label for="project-stats" class="mb-1 block text-xs font-bold text-on-surface-variant">左下角徽标（可选）</label>
@@ -1733,7 +1733,7 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
 
     let momentImages: UploadedImageItem[] = [];
     let editingMoment: { path: string; sha: string; pubDate: string } | null = null;
-    let editingPost: { path: string; sha: string; pubDate: string } | null = null;
+    let editingPost: { path: string; sha: string; pubDate: string; hasKvPassword?: boolean } | null = null;
     let activeManageType: 'posts' | 'moments' = 'posts';
 
     const showBanner = (kind: 'success' | 'error' | 'info', html: string) => {
@@ -1855,6 +1855,19 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
     const revokeMomentBlobUrls = () => {
       for (const img of momentImages) revokeBlobUrl(img.previewUrl);
     };
+
+    async function adminFetchJson<T extends Record<string, unknown>>(
+      input: string,
+      init?: RequestInit
+    ): Promise<{ res: Response; data: T }> {
+      const res = await fetch(input, init);
+      if (res.status === 401) {
+        enterLogin();
+        throw new Error('登录已过期，请重新登录');
+      }
+      const data = await parseJsonSafe<T>(res);
+      return { res, data };
+    }
 
     async function uploadImageFile(file: File, withPreview = false): Promise<UploadedImageItem> {
       const optimized = await compressImageForUpload(file);
@@ -2007,23 +2020,25 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
       hideBanner();
 
       try {
-        const res = await fetch('/api/admin/publish', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            kind: 'moment',
-            existingPath: editingMoment?.path || '',
-            sha: editingMoment?.sha || '',
-            pubDate: editingMoment?.pubDate || '',
-            body: momentBody.value.trim(),
-            mood: momentMood?.value.trim() || '',
-            location: momentLocation?.value.trim() || '',
-            tags: momentTags?.value || '',
-            images: momentImages.map((img) => img.url),
-            pinned: Boolean(momentPinned?.checked),
-          }),
-        });
-        const data = (await res.json()) as { ok?: boolean; path?: string; commitUrl?: string; error?: string };
+        const { res, data } = await adminFetchJson<{ ok?: boolean; path?: string; commitUrl?: string; error?: string }>(
+          '/api/admin/publish',
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              kind: 'moment',
+              existingPath: editingMoment?.path || '',
+              sha: editingMoment?.sha || '',
+              pubDate: editingMoment?.pubDate || '',
+              body: momentBody.value.trim(),
+              mood: momentMood?.value.trim() || '',
+              location: momentLocation?.value.trim() || '',
+              tags: momentTags?.value || '',
+              images: momentImages.map((img) => img.url),
+              pinned: Boolean(momentPinned?.checked),
+            }),
+          }
+        );
         if (!res.ok || !data.ok) {
           throw new Error(data.error || `发布失败 (${res.status})`);
         }
@@ -2176,6 +2191,7 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
       postEditBar?.classList.add('hidden');
       postEditBar?.classList.remove('flex');
       if (postSlug) postSlug.disabled = false;
+      if (postPassword) postPassword.placeholder = '输入文章解锁密码（正文与密码存私有 KV，不入公开库）';
       if (postSubmitText) postSubmitText.textContent = '发布文章';
       postForm?.reset();
       if (postCategory) postCategory.value = '随笔';
@@ -2187,7 +2203,9 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
     postForm?.addEventListener('submit', async (e) => {
       e.preventDefault();
       if (!postTitle?.value.trim() || !postBody?.value.trim()) return;
-      if (postEncrypted?.checked && !postPassword?.value.trim()) {
+      const wantsEncrypted = Boolean(postEncrypted?.checked);
+      const rawPassword = postPassword?.value.trim() || '';
+      if (wantsEncrypted && !rawPassword && !editingPost?.hasKvPassword) {
         showBanner('error', '勾选加密文章后请填写访问密码');
         return;
       }
@@ -2196,7 +2214,16 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
       hideBanner();
 
       try {
-        const res = await fetch('/api/admin/publish', {
+        const rawBody = postBody.value.trim();
+
+        const { res, data } = await adminFetchJson<{
+          ok?: boolean;
+          path?: string;
+          sitePath?: string;
+          commitUrl?: string;
+          encryptedStorage?: string;
+          error?: string;
+        }>('/api/admin/publish', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -2212,19 +2239,13 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
             cover: postCover?.value.trim() || '',
             pinned: Boolean(postPinned?.checked),
             draft: Boolean(postDraft?.checked),
-            encrypted: Boolean(postEncrypted?.checked),
-            password: postPassword?.value.trim() || '',
+            encrypted: wantsEncrypted,
+            storage: 'kv',
+            password: rawPassword,
             passwordHint: postPasswordHint?.value.trim() || '',
-            body: postBody.value.trim(),
+            body: rawBody,
           }),
         });
-        const data = (await res.json()) as {
-          ok?: boolean;
-          path?: string;
-          sitePath?: string;
-          commitUrl?: string;
-          error?: string;
-        };
         if (!res.ok || !data.ok) {
           throw new Error(data.error || `发布失败 (${res.status})`);
         }
@@ -2262,8 +2283,9 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
         </div>`;
 
       try {
-        const res = await fetch(`/api/admin/content?type=${type}`);
-        const data = (await res.json()) as { items?: ContentItem[]; error?: string };
+        const { res, data } = await adminFetchJson<{ items?: ContentItem[]; error?: string }>(
+          `/api/admin/content?type=${type}`
+        );
         if (!res.ok) throw new Error(data.error || `读取失败 (${res.status})`);
         const items = data.items || [];
         if (items.length === 0) {
@@ -2320,17 +2342,26 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
         const kind = editBtn.dataset.editKind === 'moment' ? 'moment' : 'post';
         showBanner('info', `正在读取 ${escapeHtml(filePath)}...`);
         try {
-          const res = await fetch(`/api/admin/file?path=${encodeURIComponent(filePath)}`);
-          const data = (await res.json()) as { path?: string; sha?: string; raw?: string; error?: string };
+          const { res, data } = await adminFetchJson<{
+            path?: string;
+            sha?: string;
+            raw?: string;
+            privateBody?: string;
+            encryptedStorage?: 'kv' | 'inline';
+            hasStoredPassword?: boolean;
+            error?: string;
+          }>(`/api/admin/file?path=${encodeURIComponent(filePath)}`);
           if (!res.ok || !data.sha) throw new Error(data.error || '读取文件失败');
           const { meta, body } = parseFrontmatter(data.raw || '');
           hideBanner();
 
           if (kind === 'post') {
+            const isKvPrivate = data.encryptedStorage === 'kv';
             editingPost = {
               path: data.path || filePath,
               sha: data.sha,
               pubDate: String(meta.pubDate || ''),
+              hasKvPassword: Boolean(isKvPrivate && data.hasStoredPassword),
             };
             if (postTitle) postTitle.value = String(meta.title || '');
             if (postSlug) {
@@ -2341,12 +2372,18 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
             if (postTags) postTags.value = Array.isArray(meta.tags) ? meta.tags.join(', ') : String(meta.tags || '');
             if (postDescription) postDescription.value = String(meta.description || '');
             if (postCover) postCover.value = String(meta.cover || '');
-            if (postBody) postBody.value = body;
+            if (postBody) postBody.value = isKvPrivate && typeof data.privateBody === 'string' ? data.privateBody : body;
             if (postPinned) postPinned.checked = Boolean(meta.pinned);
             if (postDraft) postDraft.checked = Boolean(meta.draft);
             if (postEncrypted) postEncrypted.checked = Boolean(meta.encrypted);
             postEncryptFields?.classList.toggle('hidden', !meta.encrypted);
-            if (postPassword) postPassword.value = String(meta.password || '');
+            if (postPassword) {
+              postPassword.value = isKvPrivate ? '' : String(meta.password || '');
+              postPassword.placeholder =
+                isKvPrivate && data.hasStoredPassword
+                  ? '留空则保持当前私有 KV 访问密码不变'
+                  : '输入文章解锁密码（正文与密码存私有 KV，不入公开库）';
+            }
             if (postPasswordHint) postPasswordHint.value = String(meta.passwordHint || '');
             if (postEditLabel) postEditLabel.textContent = `正在编辑文章：${filePath}`;
             postEditBar?.classList.remove('hidden');
@@ -2389,12 +2426,11 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
         if (!window.confirm(`确定要从 GitHub 永久删除 ${filePath} 吗？`)) return;
         showBanner('info', `正在删除 ${escapeHtml(filePath)}...`);
         try {
-          const res = await fetch('/api/admin/file', {
+          const { res, data } = await adminFetchJson<{ ok?: boolean; error?: string }>('/api/admin/file', {
             method: 'DELETE',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ path: filePath, sha }),
           });
-          const data = (await res.json()) as { ok?: boolean; error?: string };
           if (!res.ok || !data.ok) throw new Error(data.error || '删除失败');
           showBanner('success', `已删除 <code class="font-mono">${escapeHtml(filePath)}</code>，站点将自动重新构建。`);
           loadManageList(activeManageType);
@@ -2802,7 +2838,7 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
       renderBgmDropdownMessage(`正在从 Bangumi 检索「${q}」...`, false, true);
 
       try {
-        const res = await fetch(
+        const { res, data } = await adminFetchJson<{ ok?: boolean; items?: BangumiSearchItem[]; error?: string }>(
           `/api/admin/bangumi-search?q=${encodeURIComponent(q)}&kind=${encodeURIComponent(kind)}`,
           { signal: bgmAbortCtrl.signal }
         );
@@ -2810,7 +2846,6 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
         if (!contentType.includes('application/json')) {
           throw new Error('Bangumi 检索需在已部署的 Cloudflare Worker 环境运行');
         }
-        const data = (await res.json()) as { ok?: boolean; items?: BangumiSearchItem[]; error?: string };
         if (seq !== bgmReqSeq) return;
         if (!res.ok || !data.ok) {
           throw new Error(data.error || `检索失败 (${res.status})`);
@@ -2932,6 +2967,10 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
       'astro:before-swap',
       () => {
         adminAc.abort();
+        if (bgmDebounceTimer !== null) {
+          window.clearTimeout(bgmDebounceTimer);
+          bgmDebounceTimer = null;
+        }
         if (bgmAbortCtrl) bgmAbortCtrl.abort();
         if (modelUploadAbortCtrl) modelUploadAbortCtrl.abort();
         for (const u of activeBlobUrls) URL.revokeObjectURL(u);
@@ -3181,8 +3220,9 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
           </div>`;
       }
       try {
-        const res = await fetch(`/api/admin/collection?name=${encodeURIComponent(name)}`);
-        const data = (await res.json()) as { ok?: boolean; items?: unknown[]; error?: string };
+        const { res, data } = await adminFetchJson<{ ok?: boolean; items?: unknown[]; error?: string }>(
+          `/api/admin/collection?name=${encodeURIComponent(name)}`
+        );
         if (!res.ok || !data.ok) throw new Error(data.error || `读取失败 (${res.status})`);
         (collectionCache as Record<CollectionName, unknown[]>)[name] = Array.isArray(data.items) ? data.items : [];
         renderCollectionList(name);
@@ -3200,19 +3240,18 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
     ): Promise<boolean> {
       hideBanner();
       try {
-        const res = await fetch('/api/admin/collection', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name, ...payload }),
-        });
-        const data = (await res.json()) as {
+        const { res, data } = await adminFetchJson<{
           ok?: boolean;
           items?: unknown[];
           path?: string;
           sitePath?: string;
           commitUrl?: string;
           error?: string;
-        };
+        }>('/api/admin/collection', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name, ...payload }),
+        });
         if (!res.ok || !data.ok) throw new Error(data.error || `保存失败 (${res.status})`);
         if (Array.isArray(data.items)) {
           (collectionCache as Record<CollectionName, unknown[]>)[name] = data.items;
@@ -3314,8 +3353,7 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
 
     async function loadAnnouncement() {
       try {
-        const res = await fetch('/api/admin/announcement');
-        const data = (await res.json()) as {
+        const { res, data } = await adminFetchJson<{
           ok?: boolean;
           announcement?: {
             enabled?: boolean;
@@ -3325,7 +3363,7 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
             link?: { text?: string; href?: string };
           };
           error?: string;
-        };
+        }>('/api/admin/announcement');
         if (!res.ok || !data.ok) throw new Error(data.error || `读取公告失败 (${res.status})`);
         const a = data.announcement || {};
         if (annEnabled) annEnabled.checked = a.enabled !== false;
@@ -3369,12 +3407,7 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
       if (rssProbeBtn) rssProbeBtn.disabled = true;
       if (rssProbeText) rssProbeText.textContent = '探测中...';
       try {
-        const res = await fetch('/api/admin/rss-probe', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ feedUrl }),
-        });
-        const data = (await res.json()) as {
+        const { res, data } = await adminFetchJson<{
           ok?: boolean;
           feedUrl?: string;
           name?: string;
@@ -3384,7 +3417,11 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
           itemCount?: number;
           latestTitle?: string;
           error?: string;
-        };
+        }>('/api/admin/rss-probe', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ feedUrl }),
+        });
         if (!res.ok || !data.ok) throw new Error(data.error || `探测失败 (${res.status})`);
         if (rssFeedUrl && data.feedUrl) rssFeedUrl.value = data.feedUrl;
         if (rssName && data.name && !rssName.value.trim()) rssName.value = data.name;
@@ -3441,19 +3478,21 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
       if (annSubmitBtn) annSubmitBtn.disabled = true;
       if (annSubmitText) annSubmitText.textContent = '正在提交...';
       try {
-        const res = await fetch('/api/admin/announcement', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            enabled: Boolean(annEnabled?.checked),
-            dismissible: Boolean(annDismissible?.checked),
-            title: annTitle.value.trim(),
-            content: annContent.value.trim(),
-            linkText: annLinkText?.value.trim() || '',
-            linkHref: annLinkHref?.value.trim() || '',
-          }),
-        });
-        const data = (await res.json()) as { ok?: boolean; path?: string; commitUrl?: string; error?: string };
+        const { res, data } = await adminFetchJson<{ ok?: boolean; path?: string; commitUrl?: string; error?: string }>(
+          '/api/admin/announcement',
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              enabled: Boolean(annEnabled?.checked),
+              dismissible: Boolean(annDismissible?.checked),
+              title: annTitle.value.trim(),
+              content: annContent.value.trim(),
+              linkText: annLinkText?.value.trim() || '',
+              linkHref: annLinkHref?.value.trim() || '',
+            }),
+          }
+        );
         if (!res.ok || !data.ok) throw new Error(data.error || `保存公告失败 (${res.status})`);
         const commitLink = data.commitUrl
           ? ` <a href="${escapeHtml(data.commitUrl)}" target="_blank" rel="noopener noreferrer" class="font-bold underline">查看 GitHub 提交 ↗</a>`
@@ -4155,11 +4194,16 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
         resetModelSelection();
         await loadModelStatus();
       } catch (err) {
+        if (uploadedFiles.length > 0) {
+          void fetch(`/api/admin/model?prefix=${encodeURIComponent(`${versionPrefix}/`)}`, {
+            method: 'DELETE',
+          }).catch(() => {});
+        }
         const isCancelled = userSignal.aborted || (err instanceof Error && err.message === '已取消上传');
         showBanner(
           isCancelled ? 'info' : 'error',
           isCancelled
-            ? '<strong>已取消上传：</strong>本次未激活新版本，原有云端模型保持不变。'
+            ? '<strong>已取消上传：</strong>本次未激活新版本，并已清理未完成的临时文件，原有云端模型保持不变。'
             : `<strong>上传失败：</strong>${escapeHtml(err instanceof Error ? err.message : '未知错误')}`
         );
       } finally {

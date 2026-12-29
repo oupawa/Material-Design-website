@@ -639,7 +639,7 @@ h1, h2, h3, .m3e-display {
   }
   .md3-btn-filled:active {
     box-shadow: none;
-    background-color: color-mix(in srgb, var(--md-sys-color-on-primary) 14%, var(--md-sys-color-primary));
+    background-color: color-mix(in srgb, var(--md-sys-color-on-primary) 10%, var(--md-sys-color-primary));
   }
 
   .md3-btn-tonal {
@@ -647,10 +647,10 @@ h1, h2, h3, .m3e-display {
     color: var(--md-sys-color-on-secondary-container);
   }
   .md3-btn-tonal:hover {
-    background-color: color-mix(in srgb, var(--md-sys-color-on-secondary-container) 7%, var(--md-sys-color-secondary-container));
+    background-color: color-mix(in srgb, var(--md-sys-color-on-secondary-container) 8%, var(--md-sys-color-secondary-container));
   }
   .md3-btn-tonal:active {
-    background-color: color-mix(in srgb, var(--md-sys-color-on-secondary-container) 12%, var(--md-sys-color-secondary-container));
+    background-color: color-mix(in srgb, var(--md-sys-color-on-secondary-container) 10%, var(--md-sys-color-secondary-container));
   }
 
   .md3-btn-outlined {
@@ -659,11 +659,11 @@ h1, h2, h3, .m3e-display {
     border: 1.5px solid var(--md-sys-color-outline);
   }
   .md3-btn-outlined:hover {
-    background-color: color-mix(in srgb, var(--md-sys-color-primary) 7%, transparent);
+    background-color: color-mix(in srgb, var(--md-sys-color-primary) 8%, transparent);
     border-color: var(--md-sys-color-primary);
   }
   .md3-btn-outlined:active {
-    background-color: color-mix(in srgb, var(--md-sys-color-primary) 13%, transparent);
+    background-color: color-mix(in srgb, var(--md-sys-color-primary) 10%, transparent);
   }
 
   .md3-btn-text {
@@ -675,7 +675,22 @@ h1, h2, h3, .m3e-display {
     background-color: color-mix(in srgb, var(--md-sys-color-primary) 8%, transparent);
   }
   .md3-btn-text:active {
-    background-color: color-mix(in srgb, var(--md-sys-color-primary) 13%, transparent);
+    background-color: color-mix(in srgb, var(--md-sys-color-primary) 10%, transparent);
+  }
+
+  /* Unified M3 Disabled State across interactive buttons & chips */
+  .md3-btn:disabled,
+  .md3-btn[aria-disabled="true"],
+  .md3-icon-btn:disabled,
+  .md3-icon-btn[aria-disabled="true"],
+  .md3-chip:disabled,
+  .md3-chip[aria-disabled="true"],
+  .m3e-split-main:disabled,
+  .m3e-split-drop:disabled {
+    opacity: 0.42;
+    cursor: not-allowed;
+    pointer-events: none;
+    box-shadow: none;
   }
 
   /* M3 Expressive Split Button — clean corner morph, zero neighbor bounce */
@@ -708,7 +723,7 @@ h1, h2, h3, .m3e-display {
   }
   .m3e-split-main:active {
     border-radius: 14px 12px 12px 14px;
-    background-color: color-mix(in srgb, var(--md-sys-color-on-primary) 14%, var(--md-sys-color-primary));
+    background-color: color-mix(in srgb, var(--md-sys-color-on-primary) 10%, var(--md-sys-color-primary));
   }
   .m3e-split-drop {
     position: relative;
@@ -732,7 +747,7 @@ h1, h2, h3, .m3e-display {
   }
   .m3e-split-drop:active {
     border-radius: 12px 14px 14px 12px;
-    background-color: color-mix(in srgb, var(--md-sys-color-on-primary) 14%, var(--md-sys-color-primary));
+    background-color: color-mix(in srgb, var(--md-sys-color-on-primary) 10%, var(--md-sys-color-primary));
   }
   .m3e-split-drop[aria-expanded="true"] {
     border-radius: 22px;
@@ -770,7 +785,7 @@ h1, h2, h3, .m3e-display {
   }
   .md3-icon-btn:active {
     border-radius: 13px;
-    background-color: color-mix(in srgb, var(--md-sys-color-on-surface) 13%, transparent);
+    background-color: color-mix(in srgb, var(--md-sys-color-on-surface) 10%, transparent);
     transition-duration: 120ms;
   }
   .md3-icon-btn.tonal {
@@ -781,7 +796,7 @@ h1, h2, h3, .m3e-display {
     background-color: color-mix(in srgb, var(--md-sys-color-on-primary-container) 8%, var(--md-sys-color-primary-container));
   }
   .md3-icon-btn.tonal:active {
-    background-color: color-mix(in srgb, var(--md-sys-color-on-primary-container) 14%, var(--md-sys-color-primary-container));
+    background-color: color-mix(in srgb, var(--md-sys-color-on-primary-container) 10%, var(--md-sys-color-primary-container));
   }
 
   /* M3 Expressive Chips — smooth pill transition, zero scale bounce */
@@ -808,12 +823,13 @@ h1, h2, h3, .m3e-display {
                 border-color 180ms var(--md-sys-motion-emphasized);
   }
   .md3-chip:hover {
-    background-color: color-mix(in srgb, var(--md-sys-color-on-surface) 6%, var(--md-sys-color-surface-container-lowest));
+    background-color: color-mix(in srgb, var(--md-sys-color-on-surface) 8%, var(--md-sys-color-surface-container-lowest));
     color: var(--md-sys-color-on-surface);
     border-color: var(--md-sys-color-outline);
   }
   .md3-chip:active {
     border-radius: 14px;
+    background-color: color-mix(in srgb, var(--md-sys-color-on-surface) 10%, var(--md-sys-color-surface-container-lowest));
     transition-duration: 120ms;
   }
   .md3-chip[data-selected="true"],
@@ -885,7 +901,7 @@ h1, h2, h3, .m3e-display {
     border-radius: 9px 18px 18px 9px;
   }
   .md3-segmented > button:hover {
-    background-color: color-mix(in srgb, var(--md-sys-color-on-surface) 7%, transparent);
+    background-color: color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent);
     color: var(--md-sys-color-on-surface);
   }
   .md3-segmented > button[aria-pressed="true"],
@@ -1040,7 +1056,7 @@ h1, h2, h3, .m3e-display {
   }
   @media (max-width: 1023px) {
     html[data-reader-bar="true"] .m3e-snackbar {
-      bottom: 4.5rem;
+      bottom: calc(4.75rem + env(safe-area-inset-bottom, 0px));
     }
   }
 
@@ -1128,8 +1144,14 @@ h1, h2, h3, .m3e-display {
   .md3-ripple-wave,
   .m3e-seg-indicator,
   .m3e-chip-indicator,
-  .m3e-nav-indicator {
+  .m3e-nav-indicator,
+  .m3e-organic-frame,
+  .m3e-organic-frame img {
     transition-duration: 0.01ms !important;
+  }
+  .m3e-spin-expressive,
+  .animate-md3-enter {
+    animation: none !important;
   }
 }
 
@@ -1198,6 +1220,25 @@ html[data-wallpaper="translucent"] .m3e-seg-group:not(.surface-mid) > .m3e-seg-i
   backdrop-filter: blur(22px) saturate(1.25);
   -webkit-backdrop-filter: blur(22px) saturate(1.25);
 }
+html[data-wallpaper="translucent"] .md3-card-elevated.interactive:hover,
+html[data-wallpaper="translucent"] .md3-card-filled.interactive:hover,
+html[data-wallpaper="translucent"] .md3-card-outlined.interactive:hover,
+html[data-wallpaper="translucent"] .m3e-seg-group:not(.surface-mid) > :is(a, button).m3e-seg-item:not([aria-current="page"]):not([aria-selected="true"]):not(.is-selected):hover,
+html[data-wallpaper="translucent"] .m3e-seg-group:not(.surface-mid) > .m3e-seg-item.interactive:not([aria-current="page"]):not([aria-selected="true"]):not(.is-selected):hover {
+  background-color: color-mix(
+    in srgb,
+    var(--md-sys-color-on-surface) 8%,
+    color-mix(in srgb, var(--md-sys-color-surface-container) 82%, transparent)
+  );
+}
+html[data-wallpaper="translucent"] .m3e-seg-group:not(.surface-mid) > :is(a, button).m3e-seg-item:not([aria-current="page"]):not([aria-selected="true"]):not(.is-selected):active,
+html[data-wallpaper="translucent"] .m3e-seg-group:not(.surface-mid) > .m3e-seg-item.interactive:not([aria-current="page"]):not([aria-selected="true"]):not(.is-selected):active {
+  background-color: color-mix(
+    in srgb,
+    var(--md-sys-color-on-surface) 10%,
+    color-mix(in srgb, var(--md-sys-color-surface-container) 84%, transparent)
+  );
+}
 
 html[data-wallpaper="solid"] .hero-banner-visual,
 html[data-wallpaper="fullscreen"] .hero-banner-visual {
@@ -1237,6 +1278,26 @@ html[data-wallpaper="fullscreen"] .hero-banner-visual {
   }
   .layout-shell[data-has-left="true"] {
     grid-template-columns: 280px minmax(0, 1fr);
+  }
+}
+
+@media (min-width: 1024px) and (max-width: 1279px) {
+  /* Stack secondary sidebar cleanly under primary rail on compact laptops so main feed stays continuous */
+  .layout-shell[data-has-left="true"][data-has-right="true"]:not([data-layout-mode="reading"]) {
+    grid-template-rows: auto 1fr;
+    align-items: start;
+  }
+  .layout-shell[data-has-left="true"][data-has-right="true"]:not([data-layout-mode="reading"]) > .sidebar-left-col {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .layout-shell[data-has-left="true"][data-has-right="true"]:not([data-layout-mode="reading"]) > .sidebar-right-col {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .layout-shell[data-has-left="true"][data-has-right="true"]:not([data-layout-mode="reading"]) > .layout-main-col {
+    grid-column: 2;
+    grid-row: 1 / span 2;
   }
 }
 

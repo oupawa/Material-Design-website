@@ -1542,10 +1542,13 @@ function mountGlidingSelectionIndicator(
 
     const gRect = group.getBoundingClientRect();
     const aRect = activeEl.getBoundingClientRect();
-    const x = Math.round(aRect.left - gRect.left + group.scrollLeft);
-    const y = Math.round(aRect.top - gRect.top + group.scrollTop);
-    const w = Math.round(aRect.width);
-    const h = Math.round(aRect.height);
+    // Compensate for any ancestor CSS scale transforms (e.g. modal scale(0.97) entrance)
+    const scaleX = gRect.width > 0 && group.offsetWidth > 0 ? group.offsetWidth / gRect.width : 1;
+    const scaleY = gRect.height > 0 && group.offsetHeight > 0 ? group.offsetHeight / gRect.height : 1;
+    const x = Math.round((aRect.left - gRect.left) * scaleX + group.scrollLeft);
+    const y = Math.round((aRect.top - gRect.top) * scaleY + group.scrollTop);
+    const w = Math.round(activeEl.offsetWidth || aRect.width * scaleX);
+    const h = Math.round(activeEl.offsetHeight || aRect.height * scaleY);
 
     const instant = forceInstant || !hasPlaced;
     if (instant) {

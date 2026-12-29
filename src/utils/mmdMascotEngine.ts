@@ -136,11 +136,20 @@ export class MmdMascotEngine {
   private pointerSmoothY = 0;
   private tapBoost = 0;
   private saluteBoost = 0;
+  private saluteBowCurrent = 0;
   private peaceSaluteTimer = -1;
+  private peaceWeightCurrent = 0;
   private peaceSaluteNeedsReset = false;
+  private loadSeq = 0;
+  private loadChain: Promise<void> = Promise.resolve();
+  private readonly scratchQ1 = new Quaternion();
+  private readonly scratchQ2 = new Quaternion();
+  private readonly scratchQ3 = new Quaternion();
   private cameraAlphaBase = Math.PI / 2;
   private cameraBetaBase = Math.PI / 2 - 0.04;
 
+  private readonly reducedMotionMql: MediaQueryList | null = null;
+  private readonly onReducedMotionChangeBound: (e: MediaQueryListEvent) => void;
   private readonly onPointerMoveBound: (e: PointerEvent) => void;
   private readonly onWindowBlurBound: () => void;
   private readonly onCanvasWheelBound: (e: WheelEvent) => void;
@@ -149,9 +158,13 @@ export class MmdMascotEngine {
   constructor(canvas: HTMLCanvasElement, callbacks: MascotEngineCallbacks = {}) {
     this.canvas = canvas;
     this.callbacks = callbacks;
-    this.reducedMotion =
-      typeof window !== 'undefined' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    this.reducedMotionMql =
+      typeof window !== 'undefined' ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+    this.reducedMotion = Boolean(this.reducedMotionMql?.matches);
+    this.onReducedMotionChangeBound = (e: MediaQueryListEvent) => {
+      this.reducedMotion = e.matches;
+    };
+    this.reducedMotionMql?.addEventListener('change', this.onReducedMotionChangeBound);
 
     RegisterPmxLoader();
 
@@ -311,6 +324,14 @@ export class MmdMascotEngine {
     this.expressionMap.clear();
     this.expressionList = [];
     this.activeExpressionId = null;
+    this.tapBoost = 0;
+    this.saluteBoost = 0;
+    this.saluteBowCurrent = 0;
+    this.peaceSaluteTimer = -1;
+    this.peaceWeightCurrent = 0;
+    this.peaceSaluteNeedsReset = false;
+    this.blinkTimer = -1;
+    this.nextBlinkAt = this.elapsedSec + 2.6;
   }
 
   private finalizeLoadedContainer(container: AssetContainer, displayName: string): void {
@@ -318,7 +339,9 @@ export class MmdMascotEngine {
     container.addAllToScene();
     this.container = container;
 
-    // Measure exact vertex bounds directly (avoids MmdModelLoader's +12 boundingBoxMargin inflation!)
+    // Measure exact vertex bounds of visible meshes (avoids hidden props & MmdModelLoader's +12 boundingBoxMargin inflation)
+    const visibleMeshes = container.meshes.filter((m) => m.isVisible !== false);
+    const boundMeshes = visibleMeshes.length > 0 ? visibleMeshes : container.meshes;
     let minY = Infinity;
     let maxY = -Infinity;
     let minX = Infinity;
@@ -326,7 +349,7 @@ export class MmdMascotEngine {
     let minZ = Infinity;
     let maxZ = -Infinity;
 
-    for (const mesh of container.meshes) {
+    for (const mesh of boundMeshes) {
       const positions = mesh.getVerticesData('position');
       if (!positions || positions.length < 3) continue;
       for (let i = 0; i < positions.length; i += 3) {
@@ -466,128 +489,148 @@ export class MmdMascotEngine {
     });
   }
 
+  private enqueueSerializedLoad(seq: number, task: () => Promise<void>): Promise<void> {
+    const run = async () => {
+      if (this.disposed || seq !== this.loadSeq) return;
+      await task();
+    };
+    const next = this.loadChain.then(run, run);
+    this.loadChain = next.then(
+      () => undefined,
+      () => undefined
+    );
+    return next;
+  }
+
   async loadFromUrl(modelUrl: string, displayName = 'Marsha Rosenhart'): Promise<void> {
     if (this.disposed) return;
-    const cleanUrl = modelUrl.trim();
-    const lastSlash = cleanUrl.lastIndexOf('/');
-    const rootUrl = lastSlash >= 0 ? cleanUrl.slice(0, lastSlash + 1) : '/';
-    const fileName = lastSlash >= 0 ? cleanUrl.slice(lastSlash + 1) : cleanUrl;
-    const ext = fileName.toLowerCase().endsWith('.pmd') ? '.pmd' : '.pmx';
+    const seq = ++this.loadSeq;
+    return this.enqueueSerializedLoad(seq, async () => {
+      const cleanUrl = modelUrl.trim();
+      const lastSlash = cleanUrl.lastIndexOf('/');
+      const rootUrl = lastSlash >= 0 ? cleanUrl.slice(0, lastSlash + 1) : '/';
+      const fileName = lastSlash >= 0 ? cleanUrl.slice(lastSlash + 1) : cleanUrl;
+      const ext = fileName.toLowerCase().endsWith('.pmd') ? '.pmd' : '.pmx';
 
-    const materialBuilder = this.createAnimeMaterialBuilder();
-    const container = await LoadAssetContainerAsync(fileName, this.scene, {
-      rootUrl,
-      pluginExtension: ext,
-      onProgress: (ev) => {
-        if (ev.lengthComputable && ev.total > 0) {
-          this.callbacks.onProgress?.(Math.min(95, Math.round((ev.loaded / ev.total) * 100)));
-        }
-      },
-      pluginOptions: {
-        mmdmodel: {
-          materialBuilder,
-          useSdef: true,
-          buildSkeleton: true,
-          buildMorph: true,
-          boundingBoxMargin: 12,
+      const materialBuilder = this.createAnimeMaterialBuilder();
+      const container = await LoadAssetContainerAsync(fileName, this.scene, {
+        rootUrl,
+        pluginExtension: ext,
+        onProgress: (ev) => {
+          if (seq !== this.loadSeq || this.disposed) return;
+          if (ev.lengthComputable && ev.total > 0) {
+            this.callbacks.onProgress?.(Math.min(95, Math.round((ev.loaded / ev.total) * 100)));
+          }
         },
-      },
+        pluginOptions: {
+          mmdmodel: {
+            materialBuilder,
+            useSdef: true,
+            buildSkeleton: true,
+            buildMorph: true,
+            boundingBoxMargin: 12,
+          },
+        },
+      });
+      if (this.disposed || seq !== this.loadSeq) {
+        container.dispose();
+        return;
+      }
+      this.finalizeLoadedContainer(container, displayName);
     });
-    if (this.disposed) {
-      container.dispose();
-      return;
-    }
-    this.finalizeLoadedContainer(container, displayName);
   }
 
   async loadFromZipFile(zipFile: File): Promise<void> {
     if (this.disposed) return;
-    this.callbacks.onProgress?.(15);
+    const seq = ++this.loadSeq;
+    return this.enqueueSerializedLoad(seq, async () => {
+      this.callbacks.onProgress?.(15);
 
-    // Reuse shared MMD ZIP parser (UTF-8 / GBK / Shift-JIS, strips __MACOSX, prefers shallowest .pmx over .pmd)
-    const archive = await parseMmdZipFile(zipFile);
-    if (this.disposed) return;
-    this.callbacks.onProgress?.(38);
+      // Reuse shared MMD ZIP parser (UTF-8 / GBK / Shift-JIS, strips __MACOSX, enforces size/count limits before inflate)
+      const archive = await parseMmdZipFile(zipFile);
+      if (this.disposed || seq !== this.loadSeq) return;
+      this.callbacks.onProgress?.(38);
 
-    const modelEntry = archive.modelEntries[0];
-    const lastSlash = modelEntry.path.lastIndexOf('/');
-    const baseDir = lastSlash >= 0 ? modelEntry.path.slice(0, lastSlash + 1) : '';
-    const baseParts = baseDir ? baseDir.slice(0, -1).split('/') : [];
-    const modelBaseName = lastSlash >= 0 ? modelEntry.path.slice(lastSlash + 1) : modelEntry.path;
-    const ext = modelBaseName.toLowerCase().endsWith('.pmd') ? '.pmd' : '.pmx';
+      const modelEntry = archive.modelEntries[0];
+      const lastSlash = modelEntry.path.lastIndexOf('/');
+      const baseDir = lastSlash >= 0 ? modelEntry.path.slice(0, lastSlash + 1) : '';
+      const baseParts = baseDir ? baseDir.slice(0, -1).split('/') : [];
+      const modelBaseName = lastSlash >= 0 ? modelEntry.path.slice(lastSlash + 1) : modelEntry.path;
+      const ext = modelBaseName.toLowerCase().endsWith('.pmd') ? '.pmd' : '.pmx';
 
-    const toRelativeFromBase = (targetPath: string): string => {
-      if (!baseDir) return normalizeRelativePath(targetPath);
-      if (targetPath.startsWith(baseDir)) return normalizeRelativePath(targetPath.slice(baseDir.length));
-      const targetParts = normalizeRelativePath(targetPath).split('/');
-      let common = 0;
-      while (common < baseParts.length && common < targetParts.length - 1 && baseParts[common] === targetParts[common]) {
-        common++;
-      }
-      const ups = '../'.repeat(baseParts.length - common);
-      return `${ups}${targetParts.slice(common).join('/')}`;
-    };
+      const toRelativeFromBase = (targetPath: string): string => {
+        if (!baseDir) return normalizeRelativePath(targetPath);
+        if (targetPath.startsWith(baseDir)) return normalizeRelativePath(targetPath.slice(baseDir.length));
+        const targetParts = normalizeRelativePath(targetPath).split('/');
+        let common = 0;
+        while (common < baseParts.length && common < targetParts.length - 1 && baseParts[common] === targetParts[common]) {
+          common++;
+        }
+        const ups = '../'.repeat(baseParts.length - common);
+        return `${ups}${targetParts.slice(common).join('/')}`;
+      };
 
-    // Only keep allowed texture/asset files (skip .txt/.pdf/secondary .pmx to cut peak memory)
-    const referenceFiles: IArrayBufferFile[] = [];
-    for (const f of archive.allEntries) {
-      if (f === modelEntry) continue;
-      if (/\.(pmx|pmd)$/i.test(f.path)) continue;
-      if (!ALLOWED_MMD_ASSET_EXT_RE.test(f.path)) continue;
+      // Only keep allowed texture/asset files (skip .txt/.pdf/secondary .pmx to cut peak memory)
+      const referenceFiles: IArrayBufferFile[] = [];
+      for (const f of archive.allEntries) {
+        if (f === modelEntry) continue;
+        if (/\.(pmx|pmd)$/i.test(f.path)) continue;
+        if (!ALLOWED_MMD_ASSET_EXT_RE.test(f.path)) continue;
 
-      const rawBuf =
-        f.bytes.byteOffset === 0 && f.bytes.byteLength === f.bytes.buffer.byteLength
-          ? (f.bytes.buffer as ArrayBuffer)
-          : f.bytes.slice().buffer;
-      const seenRel = new Set<string>();
-      for (const alias of f.aliases) {
-        const relCandidates = [toRelativeFromBase(alias), normalizeRelativePath(alias)];
-        for (const rel of relCandidates) {
-          if (!rel || seenRel.has(rel)) continue;
-          seenRel.add(rel);
-          const name = rel.slice(rel.lastIndexOf('/') + 1);
-          referenceFiles.push({
-            relativePath: rel,
-            mimeType: guessMmdMime(name),
-            data: rawBuf,
-          });
+        const rawBuf =
+          f.bytes.byteOffset === 0 && f.bytes.byteLength === f.bytes.buffer.byteLength
+            ? (f.bytes.buffer as ArrayBuffer)
+            : f.bytes.slice().buffer;
+        const seenRel = new Set<string>();
+        for (const alias of f.aliases) {
+          const relCandidates = [toRelativeFromBase(alias), normalizeRelativePath(alias)];
+          for (const rel of relCandidates) {
+            if (!rel || seenRel.has(rel)) continue;
+            seenRel.add(rel);
+            const name = rel.slice(rel.lastIndexOf('/') + 1);
+            referenceFiles.push({
+              relativePath: rel,
+              mimeType: guessMmdMime(name),
+              data: rawBuf,
+            });
+          }
         }
       }
-    }
 
-    const modelCopy = new Uint8Array(modelEntry.bytes.byteLength);
-    modelCopy.set(modelEntry.bytes);
+      const modelCopy = new Uint8Array(modelEntry.bytes.byteLength);
+      modelCopy.set(modelEntry.bytes);
 
-    this.callbacks.onProgress?.(55);
-    const materialBuilder = this.createAnimeMaterialBuilder();
-    const container = await LoadAssetContainerAsync(modelCopy, this.scene, {
-      rootUrl: '',
-      pluginExtension: ext,
-      pluginOptions: {
-        mmdmodel: {
-          materialBuilder,
-          referenceFiles: referenceFiles as unknown as readonly File[],
-          useSdef: true,
-          buildSkeleton: true,
-          buildMorph: true,
-          boundingBoxMargin: 12,
+      this.callbacks.onProgress?.(55);
+      const materialBuilder = this.createAnimeMaterialBuilder();
+      const container = await LoadAssetContainerAsync(modelCopy, this.scene, {
+        rootUrl: '',
+        pluginExtension: ext,
+        pluginOptions: {
+          mmdmodel: {
+            materialBuilder,
+            referenceFiles: referenceFiles as unknown as readonly File[],
+            useSdef: true,
+            buildSkeleton: true,
+            buildMorph: true,
+            boundingBoxMargin: 12,
+          },
         },
-      },
+      });
+      if (this.disposed || seq !== this.loadSeq) {
+        container.dispose();
+        return;
+      }
+      const cleanName = modelBaseName.replace(/\.(pmx|pmd)$/i, '').replace(/配布用/g, '').trim() || 'MMD Model';
+      this.finalizeLoadedContainer(container, cleanName);
     });
-    if (this.disposed) {
-      container.dispose();
-      return;
-    }
-    const cleanName = modelBaseName.replace(/\.(pmx|pmd)$/i, '').replace(/配布用/g, '').trim() || 'MMD Model';
-    this.finalizeLoadedContainer(container, cleanName);
   }
 
   private applyBoneOffset(key: string, rx: number, ry: number, rz: number): void {
     const tracked = this.trackedBones[key];
     if (!tracked) return;
-    const delta = Quaternion.FromEulerAngles(rx, ry, rz);
-    const next = tracked.baseRot.multiply(delta);
-    tracked.bone.setRotationQuaternion(next, 0);
+    Quaternion.FromEulerAnglesToRef(rx, ry, rz, this.scratchQ1);
+    tracked.baseRot.multiplyToRef(this.scratchQ1, this.scratchQ2);
+    tracked.bone.setRotationQuaternion(this.scratchQ2, 0);
   }
 
   private applyBoneSlerp(
@@ -599,11 +642,11 @@ export class MmdMascotEngine {
     const tracked = this.trackedBones[key];
     if (!tracked) return;
     const w = Math.max(0, Math.min(1, weight));
-    const qFrom = Quaternion.FromEulerAngles(fromEuler[0], fromEuler[1], fromEuler[2]);
-    const qTo = Quaternion.FromEulerAngles(toEuler[0], toEuler[1], toEuler[2]);
-    const delta = Quaternion.Slerp(qFrom, qTo, w);
-    const next = tracked.baseRot.multiply(delta);
-    tracked.bone.setRotationQuaternion(next, 0);
+    Quaternion.FromEulerAnglesToRef(fromEuler[0], fromEuler[1], fromEuler[2], this.scratchQ1);
+    Quaternion.FromEulerAnglesToRef(toEuler[0], toEuler[1], toEuler[2], this.scratchQ2);
+    Quaternion.SlerpToRef(this.scratchQ1, this.scratchQ2, w, this.scratchQ3);
+    tracked.baseRot.multiplyToRef(this.scratchQ3, this.scratchQ1);
+    tracked.bone.setRotationQuaternion(this.scratchQ1, 0);
   }
 
   private updateProceduralRig(dt: number): void {
@@ -621,8 +664,8 @@ export class MmdMascotEngine {
       this.saluteBoost = Math.max(0, this.saluteBoost - dt * 0.92);
     }
 
-    // Sonetto "May the peace be with us." two-finger right-hand salute envelope (2.7s total)
-    let peaceWeight = 0;
+    // St. Pavlov Foundation "May the peace be with us." left-fist-over-heart salute envelope (2.7s total)
+    let peaceTarget = 0;
     if (this.peaceSaluteTimer >= 0) {
       this.peaceSaluteTimer += dt;
       const t = this.peaceSaluteTimer;
@@ -631,23 +674,32 @@ export class MmdMascotEngine {
       const totalDur = 2.7;
       if (t >= totalDur) {
         this.peaceSaluteTimer = -1;
-        peaceWeight = 0;
+        peaceTarget = 0;
       } else if (t < riseDur) {
         const u = t / riseDur;
-        peaceWeight = 1 - Math.pow(1 - u, 3);
+        peaceTarget = 1 - Math.pow(1 - u, 3);
       } else if (t <= holdEnd) {
-        peaceWeight = 1;
+        peaceTarget = 1;
       } else {
         const u = (t - holdEnd) / (totalDur - holdEnd);
-        peaceWeight = 1 - (u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2);
+        peaceTarget = 1 - (u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2);
       }
       this.peaceSaluteNeedsReset = true;
     }
 
+    const poseBlend = 1 - Math.exp(-dt * 14);
+    this.peaceWeightCurrent += (peaceTarget - this.peaceWeightCurrent) * poseBlend;
+    if (peaceTarget === 0 && this.peaceWeightCurrent < 0.001) this.peaceWeightCurrent = 0;
+    const peaceWeight = this.peaceWeightCurrent;
+
+    const saluteBowTarget = Math.sin(this.saluteBoost * Math.PI);
+    this.saluteBowCurrent += (saluteBowTarget - this.saluteBowCurrent) * poseBlend;
+    if (saluteBowTarget === 0 && this.saluteBowCurrent < 0.001) this.saluteBowCurrent = 0;
+    const saluteBow = this.saluteBowCurrent;
+
     const breath = this.reducedMotion ? 0 : Math.sin(this.elapsedSec * 1.55);
     const sway = this.reducedMotion ? 0 : Math.sin(this.elapsedSec * 0.72);
     const tapNod = Math.sin(this.tapBoost * Math.PI) * 0.12;
-    const saluteBow = Math.sin(this.saluteBoost * Math.PI);
 
     // Right arm stays in natural relaxed posture centered cleanly between cloak & tunic hips
     const armBreath = breath * 0.003;
@@ -718,11 +770,17 @@ export class MmdMascotEngine {
       }
     }
 
-    // Subtle breathing + gentle upper-torso follow toward cursor (Babylon LH: -ry turns right, +rx tilts up)
-    const lookYaw = this.reducedMotion ? 0 : -this.pointerSmoothX * 0.48 + peaceWeight * 0.08;
-    const lookPitch =
+    // Subtle breathing + clamped upper-torso follow toward cursor (Babylon LH: -ry turns right, +rx tilts up)
+    const rawYaw = this.reducedMotion ? 0 : -this.pointerSmoothX * 0.48 + peaceWeight * 0.08;
+    const rawPitch =
       this.reducedMotion ? 0 : -this.pointerSmoothY * 0.30 - tapNod - saluteBow * 0.19 - peaceWeight * 0.045;
-    const lookRoll = this.reducedMotion ? 0 : -this.pointerSmoothX * 0.085 + peaceWeight * 0.04;
+    const rawRoll = this.reducedMotion ? 0 : -this.pointerSmoothX * 0.085 + peaceWeight * 0.04;
+    const lookYaw = Math.max(-0.52, Math.min(0.52, rawYaw));
+    const lookPitch = Math.max(-0.36, Math.min(0.34, rawPitch));
+    const lookRoll = Math.max(-0.12, Math.min(0.12, rawRoll));
+
+    const eyeYaw = this.reducedMotion ? 0 : Math.max(-0.22, Math.min(0.22, -this.pointerSmoothX * 0.2));
+    const eyePitch = this.reducedMotion ? 0 : Math.max(-0.12, Math.min(0.12, -this.pointerSmoothY * 0.11));
 
     this.applyBoneOffset('upperBody', breath * 0.014 - saluteBow * 0.06, sway * 0.016, sway * 0.008);
     this.applyBoneOffset(
@@ -732,11 +790,11 @@ export class MmdMascotEngine {
       lookRoll * 0.25
     );
 
-    // Expressive cursor Look-At across neck, head & eyes
+    // Expressive cursor Look-At across neck, head & cursor-only eyes (prevents eyelid clipping on salute bow)
     this.applyBoneOffset('neck', lookPitch * 0.42, lookYaw * 0.42, lookRoll * 0.35);
     this.applyBoneOffset('head', lookPitch * 0.58, lookYaw * 0.58, lookRoll * 0.65);
-    this.applyBoneOffset('leftEye', lookPitch * 0.30, lookYaw * 0.42, 0);
-    this.applyBoneOffset('rightEye', lookPitch * 0.30, lookYaw * 0.42, 0);
+    this.applyBoneOffset('leftEye', eyePitch, eyeYaw, 0);
+    this.applyBoneOffset('rightEye', eyePitch, eyeYaw, 0);
 
     // Natural randomized blinking (skipped when an explicit eye expression is selected)
     let blinkWeight = 0;
@@ -819,13 +877,21 @@ export class MmdMascotEngine {
   }
 
   triggerSaluteReaction(): void {
-    this.peaceSaluteTimer = -1;
+    if (this.peaceSaluteTimer >= 0 && this.peaceSaluteTimer < 2.08) {
+      // Smoothly transition Peace Salute into its descent phase instead of 1-frame snap
+      this.peaceSaluteTimer = 2.08;
+    }
     this.saluteBoost = 1;
   }
 
   triggerPeaceSaluteReaction(): void {
     this.saluteBoost = 0;
-    this.peaceSaluteTimer = 0;
+    if (this.peaceSaluteTimer >= 0.52 && this.peaceSaluteTimer <= 2.08) {
+      // Already held over chest: extend hold smoothly without teleporting back to hip
+      this.peaceSaluteTimer = 0.52;
+    } else if (this.peaceSaluteTimer < 0 || this.peaceSaluteTimer > 2.08) {
+      this.peaceSaluteTimer = 0;
+    }
   }
 
   setTheme(isDark: boolean): void {
@@ -843,12 +909,14 @@ export class MmdMascotEngine {
   resume(): void {
     if (this.disposed) return;
     this.paused = false;
+    this.engine.setHardwareScalingLevel(1 / Math.min(window.devicePixelRatio || 1, 2));
     this.engine.resize();
     this.startRenderLoop();
   }
 
   resize(): void {
     if (!this.disposed) {
+      this.engine.setHardwareScalingLevel(1 / Math.min(window.devicePixelRatio || 1, 2));
       this.engine.resize();
     }
   }
@@ -857,6 +925,7 @@ export class MmdMascotEngine {
     if (this.disposed) return;
     this.disposed = true;
     this.stopRenderLoop();
+    this.reducedMotionMql?.removeEventListener('change', this.onReducedMotionChangeBound);
     window.removeEventListener('pointermove', this.onPointerMoveBound);
     window.removeEventListener('blur', this.onWindowBlurBound);
     document.documentElement.removeEventListener('pointerleave', this.onWindowBlurBound);

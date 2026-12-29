@@ -8,19 +8,19 @@ import Icon from './Icon.astro';
   aria-live="polite"
   aria-atomic="true"
   data-open="false"
-  class="m3e-snackbar fixed bottom-[4.75rem] left-1/2 z-[65] flex min-h-12 w-max max-w-[calc(100vw-2rem)] items-center gap-2.5 rounded-2xl bg-inverse-surface px-4 py-2.5 text-inverse-on-surface shadow-2xl sm:max-w-md lg:bottom-5"
+  class="m3e-snackbar fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] left-1/2 z-[90] flex min-h-12 w-max max-w-[calc(100vw-8.25rem)] items-center gap-2.5 rounded-2xl bg-inverse-surface px-4 py-2.5 text-inverse-on-surface shadow-2xl sm:max-w-md lg:bottom-5"
 >
   <span id="m3-snackbar-text" class="min-w-0 flex-1 text-[13px] font-medium leading-snug" />
   <button
     id="m3-snackbar-action"
     type="button"
-    class="hidden shrink-0 cursor-pointer rounded-full px-2.5 py-1 text-xs font-extrabold text-inverse-primary transition-colors hover:bg-white/10"
+    class="hidden min-h-10 shrink-0 cursor-pointer rounded-full px-3 py-1.5 text-xs font-extrabold text-inverse-primary transition-colors hover:bg-inverse-primary/10 active:bg-inverse-primary/15"
   />
   <button
     id="m3-snackbar-close"
     type="button"
     aria-label="关闭提示"
-    class="hidden h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full text-inverse-on-surface/75 transition-colors hover:bg-white/10 hover:text-inverse-on-surface"
+    class="hidden h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full text-inverse-on-surface/75 transition-colors hover:bg-inverse-on-surface/10 active:bg-inverse-on-surface/15 hover:text-inverse-on-surface"
   >
     <Icon name="close" size={16} />
   </button>
@@ -121,7 +121,7 @@ import Icon from './Icon.astro';
       }
 
       el.dataset.open = 'true';
-      armTimer(payload.duration ?? (hasAction ? 4200 : 3000));
+      armTimer(payload.duration ?? (hasAction ? 8500 : 3200));
     };
 
     actionBtn?.addEventListener(
@@ -137,6 +137,17 @@ import Icon from './Icon.astro';
     );
 
     closeBtn?.addEventListener('click', hide, { signal });
+
+    el.addEventListener(
+      'keydown',
+      (e) => {
+        if (e.key === 'Escape' && el.dataset.open === 'true') {
+          e.stopPropagation();
+          hide();
+        }
+      },
+      { signal }
+    );
 
     el.addEventListener(
       'pointerenter',

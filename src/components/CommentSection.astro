@@ -65,12 +65,22 @@ const enabled = siteConfig.features.comments && commentConfig.enabled;
         <div id="local-comment-list" class="mt-5 space-y-3" />
       </div>
     ) : (
-      <div id="external-comment-mount" class="giscus min-h-[160px] rounded-2xl bg-surface-container p-4 text-sm text-on-surface-variant">
+      <div id="external-comment-mount" class="giscus min-h-[160px] w-full min-w-0 max-w-full overflow-hidden rounded-2xl bg-surface-container p-3 text-sm text-on-surface-variant sm:p-4">
         正在加载 {commentConfig.provider === 'giscus' ? 'Giscus' : commentConfig.provider} 评论区...
       </div>
     )}
   </section>
 )}
+
+<style is:global>
+  #external-comment-mount,
+  #external-comment-mount .giscus,
+  #external-comment-mount iframe.giscus-frame {
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+  }
+</style>
 
 <script>
   interface LocalComment {
@@ -170,7 +180,9 @@ const enabled = siteConfig.features.comments && commentConfig.enabled;
         const stamp = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
         const list = loadComments();
         list.unshift({ id: String(Date.now()), author, site, body, createdAt: stamp });
-        localStorage.setItem(storageKey, JSON.stringify(list));
+        try {
+          localStorage.setItem(storageKey, JSON.stringify(list));
+        } catch {}
         bodyEl.value = '';
         render();
       });

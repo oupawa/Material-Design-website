@@ -478,14 +478,31 @@ import { siteConfig } from '../config';
           return;
         }
 
+        let turnstileBooted = false;
+        const bootTurnstile = () => {
+          if (turnstileBooted) return;
+          turnstileBooted = true;
+          window.clearTimeout(loadTimeoutId);
+          renderWidget();
+        };
+
+        const loadTimeoutId = window.setTimeout(() => {
+          if (!turnstileBooted) {
+            loadingEl?.classList.add('hidden');
+            showError('人机验证组件加载超时，请检查网络或刷新重试。');
+          }
+        }, 12000);
+
+        (window as unknown as Record<string, unknown>).__sonettoTurnstileReady = bootTurnstile;
         const script = document.createElement('script');
-        script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+        script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=__sonettoTurnstileReady';
         script.async = true;
         script.defer = true;
         script.onload = () => {
-          renderWidget();
+          if (window.turnstile) bootTurnstile();
         };
         script.onerror = () => {
+          window.clearTimeout(loadTimeoutId);
           loadingEl?.classList.add('hidden');
           showError('无法加载 Cloudflare Turnstile 脚本，请检查网络连接或稍后重试。');
         };

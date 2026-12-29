@@ -1,5 +1,6 @@
 ---
 import { render } from 'astro:content';
+import 'katex/dist/katex.min.css';
 import BaseLayout from '../layouts/BaseLayout.astro';
 import Icon from '../components/Icon.astro';
 import ExpressiveShape from '../components/ExpressiveShape.astro';
@@ -151,24 +152,35 @@ const allTags = Array.from(new Set(moments.flatMap((m) => m.data.tags)));
 
 <script>
   function setupMomentsPage() {
+    const filterRoot = document.getElementById('moment-tag-filters');
+    const firstCard = document.querySelector<HTMLElement>('.moment-card');
+    const marker = filterRoot || firstCard;
+    if (!marker || marker.dataset.momentsBound === 'true') return;
+    marker.dataset.momentsBound = 'true';
+
+    const ac = new AbortController();
+    const { signal } = ac;
+
     const filterBtns = Array.from(document.querySelectorAll<HTMLButtonElement>('#moment-tag-filters [data-mtag]'));
     const cards = Array.from(document.querySelectorAll<HTMLElement>('.moment-card'));
 
     filterBtns.forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const tag = btn.dataset.mtag || 'all';
-        filterBtns.forEach((b) => b.classList.toggle('active', b === btn));
-        cards.forEach((card) => {
-          const tags = (card.dataset.tags || '').split(',');
-          const visible = tag === 'all' || tags.includes(tag);
-          card.classList.toggle('hidden', !visible);
-        });
-      });
+      btn.addEventListener(
+        'click',
+        () => {
+          const tag = btn.dataset.mtag || 'all';
+          filterBtns.forEach((b) => b.classList.toggle('active', b === btn));
+          cards.forEach((card) => {
+            const tags = (card.dataset.tags || '').split(',');
+            const visible = tag === 'all' || tags.includes(tag);
+            card.classList.toggle('hidden', !visible);
+          });
+        },
+        { signal }
+      );
     });
 
     const likeBtns = Array.from(document.querySelectorAll<HTMLButtonElement>('.moment-like-btn'));
-    if (likeBtns.length === 0) return;
-
     const btnState = new Map<
       string,
       { btn: HTMLButtonElement; countEl: HTMLElement | null; count: number; liked: boolean; pending: boolean }
@@ -201,39 +213,44 @@ const allTags = Array.from(new Set(moments.flatMap((m) => m.data.tags)));
       btnState.set(id, state);
       renderBtn(state);
 
-      btn.addEventListener('click', async () => {
-        if (state.pending) return;
-        state.pending = true;
+      btn.addEventListener(
+        'click',
+        async () => {
+          if (state.pending) return;
+          state.pending = true;
 
-        const prevLiked = state.liked;
-        const prevCount = state.count;
-        const nextLiked = !prevLiked;
-        state.liked = nextLiked;
-        state.count = Math.max(0, prevCount + (nextLiked ? 1 : -1));
-        renderBtn(state);
-        try {
-          localStorage.setItem(key, nextLiked ? '1' : '0');
-        } catch {}
+          const prevLiked = state.liked;
+          const prevCount = state.count;
+          const nextLiked = !prevLiked;
+          state.liked = nextLiked;
+          state.count = Math.max(0, prevCount + (nextLiked ? 1 : -1));
+          renderBtn(state);
+          try {
+            localStorage.setItem(key, nextLiked ? '1' : '0');
+          } catch {}
 
-        try {
-          const res = await fetch('/api/likes', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ id, action: nextLiked ? 'like' : 'unlike' }),
-          });
-          if (res.ok) {
-            const data = (await res.json()) as { persisted?: boolean; count?: number | null };
-            if (data.persisted && typeof data.count === 'number') {
-              state.count = data.count;
-              renderBtn(state);
+          try {
+            const res = await fetch('/api/likes', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ id, action: nextLiked ? 'like' : 'unlike' }),
+              signal,
+            });
+            if (res.ok) {
+              const data = (await res.json()) as { persisted?: boolean; count?: number | null };
+              if (data.persisted && typeof data.count === 'number') {
+                state.count = data.count;
+                renderBtn(state);
+              }
             }
+          } catch {
+            // Keep optimistic local state if offline / aborted / local preview
+          } finally {
+            state.pending = false;
           }
-        } catch {
-          // Keep optimistic local state if offline / local preview
-        } finally {
-          state.pending = false;
-        }
-      });
+        },
+        { signal }
+      );
     });
 
     // Hydrate real global counts from Cloudflare KV in one batch request
@@ -241,6 +258,7 @@ const allTags = Array.from(new Set(moments.flatMap((m) => m.data.tags)));
     if (allIds.length > 0) {
       fetch(`/api/likes?ids=${encodeURIComponent(allIds.join(','))}`, {
         headers: { Accept: 'application/json' },
+        signal,
       })
         .then((res) => (res.ok ? res.json() : null))
         .then((data: { persisted?: boolean; counts?: Record<string, number> } | null) => {
@@ -257,6 +275,8 @@ const allTags = Array.from(new Set(moments.flatMap((m) => m.data.tags)));
           // Silently ignore during local static preview without Worker
         });
     }
+
+    document.addEventListener('astro:before-swap', () => ac.abort(), { once: true });
   }
 
   document.addEventListener('astro:page-load', setupMomentsPage);

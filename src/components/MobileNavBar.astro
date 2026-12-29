@@ -12,7 +12,7 @@ const navItems = [
   { href: '/', label: '首页', i18n: 'nav.home', icon: 'home' },
   { href: '/archive', label: '归档', i18n: 'nav.archive', icon: 'inventory' },
   { href: '/moments', label: '动态', i18n: 'nav.moments', icon: 'bolt' },
-  { href: '/gallery', label: '展览', i18n: '', icon: 'photo_library' },
+  { href: '/gallery', label: '展览', i18n: 'nav.galleryShort', icon: 'photo_library' },
 ];
 
 const isMoreActive =
@@ -65,7 +65,7 @@ const isMoreActive =
       <span class="m3e-mnav-pill">
         <Icon name="apps" size={20} />
       </span>
-      <span class="m3e-mnav-label">更多</span>
+      <span class="m3e-mnav-label" data-i18n="nav.more">更多</span>
     </button>
   </div>
 </nav>
