@@ -82,8 +82,11 @@ const categories = getCategoriesMap(posts);
         </div>
 
         <div class="flex shrink-0 items-center gap-2.5">
-          <a href="/moments" class="md3-btn md3-btn-tonal hidden h-11 px-4 text-xs font-bold sm:inline-flex">
-            <Icon name="bolt" size={16} />
+          <a
+            href="/moments"
+            class="md3-btn md3-btn-tonal hidden h-11 rounded-[22px] font-bold whitespace-nowrap active:rounded-[14px] sm:inline-flex"
+          >
+            <Icon name="bolt" size={18} />
             <span>看看动态</span>
           </a>
 
@@ -103,7 +106,7 @@ const categories = getCategoriesMap(posts);
 
             <div class="m3e-split-btn hidden sm:inline-flex">
               <a href="/archive" class="m3e-split-main">
-                <Icon name="inventory" size={17} />
+                <Icon name="inventory" size={18} />
                 <span>浏览归档</span>
               </a>
               <button

@@ -705,6 +705,7 @@ h1, h2, h3, .m3e-display {
     isolation: isolate;
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     gap: 0.5rem;
     height: 44px;
     padding: 0 1.25rem 0 1.35rem;
@@ -713,6 +714,10 @@ h1, h2, h3, .m3e-display {
     color: var(--md-sys-color-on-primary);
     font-size: 0.875rem;
     font-weight: 700;
+    font-variation-settings: "ROND" var(--md-font-rond), "opsz" 18;
+    letter-spacing: 0.005em;
+    white-space: nowrap;
+    user-select: none;
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
     transition: border-radius 220ms var(--md-sys-motion-shape),
