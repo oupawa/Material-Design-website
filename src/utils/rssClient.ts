@@ -306,7 +306,7 @@ export async function fetchRssFeedPayload(
 }
 
 export function buildRssReadUrl(feedId: string, issueIndex: number, itemKey?: string): string {
-  const base = `/rss/read?feed=${encodeURIComponent(feedId)}&issue=${issueIndex}`;
+  const base = `/rss/read/?feed=${encodeURIComponent(feedId)}&issue=${issueIndex}`;
   return itemKey ? `${base}&key=${encodeURIComponent(itemKey)}` : base;
 }
 
