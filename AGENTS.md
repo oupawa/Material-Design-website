@@ -45,3 +45,10 @@ This repository powers **Sonetto_Library (`Tranquil Repose`)** at `https://sonet
 - **Windows Astro Build**: Always set `$env:ASTRO_TELEMETRY_DISABLED = '1'`, run `.\node_modules\.bin\tsc --noEmit` and `.\node_modules\.bin\astro build --cache-dir .astro-cache`, and remove `.astro-cache` afterward.
 - **Local Verification**: Before pushing substantial UI changes, inspect both **Light & Dark** themes and **Desktop (`1440×900`) & Mobile (`390×844`)** viewports with 0 JS console errors and 0 horizontal overflow.
 - **Secrets Hygiene**: Never commit secrets (`ADMIN_PASSWORD`, `GITHUB_TOKEN`, `AFDIAN_TOKEN`, `TURNSTILE_SECRET_KEY`). All runtime credentials live in Cloudflare Worker **Runtime Variables and Secrets** (`keep_vars: true` in `wrangler.jsonc`), and optional edge features (like Turnstile gate in `src/worker.ts`) must fail-open when unconfigured locally.
+
+## 4. Local handoff for Codex and Antigravity
+
+- Follow the user's existing local handoff rule or hook when present. Use its helper and current turn ID throughout the task. Keep just one record per turn.
+- If the user opted in via `SONETTO_HANDOFF_DIR` and no hook supplied context, start with `node scripts/handoff.cjs read codex` or `node scripts/handoff.cjs read antigravity`. Check the branch, pending edits and recent work before editing. Preserve work in progress. Treat past notes as context only.
+- Before the final reply, use the returned `note` command with a short account of the work, actual checks and remaining steps. Separate local edits, pushes, merges and deployments. If the user requests no logging, use `skip` for a pending hook and omit the note.
+- Keep notes, credentials, private content, raw logs and conversation text out of Git. Report any handoff failure. See [setup and examples](docs/handoff.md).

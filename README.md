@@ -66,6 +66,8 @@ pnpm run build
 pnpm run preview
 ```
 
+如果使用 Codex 和 Antigravity 协作，可参考[本地自动交接说明](docs/handoff.md)。两份工作区可以共享同一份本地记录，协作内容不会随站点发布。
+
 ---
 
 ## 目录与配置说明
