@@ -71,6 +71,10 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
           <h2 class="text-lg font-extrabold text-on-surface">暂时无法加载该期订阅文章</h2>
           <p id="rss-read-error-msg" class="max-w-md text-xs leading-relaxed text-on-surface-variant"></p>
           <div class="mt-2 flex flex-wrap items-center justify-center gap-2.5">
+            <a id="rss-saved-origin" hidden target="_blank" rel="noopener noreferrer" class="md3-btn md3-btn-tonal h-10 px-5 text-xs">
+              <Icon name="open_in_new" size={16} />
+              <span>打开收藏的原文</span>
+            </a>
             <button id="rss-read-retry-btn" type="button" class="md3-btn md3-btn-filled h-10 px-5 text-xs">
               <Icon name="restart_alt" size={16} />
               <span>重新加载</span>
@@ -354,8 +358,10 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
     estimateReadingMetrics,
     fetchRssFeedPayload,
     formatRssDate,
+    getRssBookmarks,
     isRssBookmarked,
     makeRssItemKey,
+    resolveRssItemIndex,
     markRssItemRead,
     sanitizeClientRssUrl,
     sanitizeRssClientHtml,
@@ -394,6 +400,7 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
     const loadingEl = document.getElementById('rss-read-loading');
     const errorEl = document.getElementById('rss-read-error');
     const errorMsgEl = document.getElementById('rss-read-error-msg');
+    const savedOrigin = document.querySelector<HTMLAnchorElement>('#rss-saved-origin');
     const retryBtn = document.getElementById('rss-read-retry-btn');
     const articleEl = document.getElementById('rss-read-article');
     const sourceCrumbEl = document.getElementById('rss-read-source-crumb');
@@ -527,13 +534,17 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
 
     const renderIssue = (src: RssSubscriptionSource, payload: RssFeedPayload, idx: number) => {
       const items = payload.items || [];
-      if (items.length === 0) {
-        throw new Error('该订阅源暂时没有可阅读的条目');
+      const safeIdx = resolveRssItemIndex(src.id, items, requestedKey, idx);
+      if (safeIdx < 0) {
+        if (!requestedKey) throw new Error('该订阅源暂时没有可阅读的条目');
+        const saved = getRssBookmarks().find((b) => b.feedId === src.id && b.key === requestedKey);
+        const link = typeof saved?.link === 'string' ? sanitizeClientRssUrl(saved.link) : '';
+        if (savedOrigin && link) {
+          savedOrigin.href = link;
+          savedOrigin.hidden = false;
+        }
+        throw new Error('这篇文章已移出订阅源的最近列表。');
       }
-      const matchedByKey = requestedKey
-        ? items.findIndex((it) => makeRssItemKey(src.id, it) === requestedKey)
-        : -1;
-      const safeIdx = matchedByKey >= 0 ? matchedByKey : Math.max(0, Math.min(items.length - 1, idx));
       const item: RssFeedItem = items[safeIdx];
       const feedTitle = payload.title || src.name;
       const dateStr = formatRssDate(item.pubDate);
@@ -686,6 +697,10 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
     const loadCurrent = async (forceRefresh = false) => {
       if (shellEl) shellEl.dataset.hasRight = 'false';
       tocAside?.classList.add('hidden');
+      if (savedOrigin) {
+        savedOrigin.hidden = true;
+        savedOrigin.removeAttribute('href');
+      }
       if (!source) {
         loadingEl?.classList.add('hidden');
         errorEl?.classList.remove('hidden');

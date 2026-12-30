@@ -1655,7 +1655,6 @@ export class SonettoMusicEngine {
     if (open) {
       void this.ensurePlaylistLoaded();
     }
-    const changed = this.isFullscreenOpen !== open;
     this.isFullscreenOpen = open;
     const api = (window as unknown as Record<string, any>).__LUMINA__;
     if (open) {
@@ -2640,6 +2639,7 @@ export class SonettoMusicEngine {
     const prev = { ...this.room };
     this.roomSupportsRealtime = false;
     this.closeRoomWebSocket();
+    this.roomWsReconnectAttempts = 0;
     if (this.roomPollTimer !== null) {
       window.clearInterval(this.roomPollTimer);
       this.roomPollTimer = null;
@@ -2754,7 +2754,6 @@ export class SonettoMusicEngine {
       window.clearTimeout(this.roomWsReconnectTimer);
       this.roomWsReconnectTimer = null;
     }
-    this.roomWsReconnectAttempts = 0;
     const ws = this.roomWs;
     this.roomWs = null;
     if (ws) {
@@ -2905,8 +2904,8 @@ export class SonettoMusicEngine {
 
       if (!this.room.active || this.room.transport !== 'cloud' || this.room.code !== roomCode) return;
 
-      // Immediately resume HTTP polling fallback so sync never breaks
-      this.startCloudRoomPolling();
+      // Keep the fallback timer running across failed reconnects.
+      if (this.roomPollTimer === null) this.startCloudRoomPolling();
       this.emit();
 
       if (this.roomSupportsRealtime && this.roomWsReconnectAttempts < 5) {

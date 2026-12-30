@@ -151,6 +151,8 @@ const allTags = Array.from(new Set(moments.flatMap((m) => m.data.tags)));
 </BaseLayout>
 
 <script>
+  import { likeBatches, toggleMomentLike, type MomentLikeState } from '../utils/momentLikes';
+
   function setupMomentsPage() {
     const filterRoot = document.getElementById('moment-tag-filters');
     const firstCard = document.querySelector<HTMLElement>('.moment-card');
@@ -183,7 +185,7 @@ const allTags = Array.from(new Set(moments.flatMap((m) => m.data.tags)));
     const likeBtns = Array.from(document.querySelectorAll<HTMLButtonElement>('.moment-like-btn'));
     const btnState = new Map<
       string,
-      { btn: HTMLButtonElement; countEl: HTMLElement | null; count: number; liked: boolean; pending: boolean }
+      MomentLikeState & { btn: HTMLButtonElement; countEl: HTMLElement | null }
     >();
 
     const renderBtn = (state: { btn: HTMLButtonElement; countEl: HTMLElement | null; count: number; liked: boolean }) => {
@@ -209,6 +211,7 @@ const allTags = Array.from(new Set(moments.flatMap((m) => m.data.tags)));
         count: liked ? 1 : 0,
         liked,
         pending: false,
+        saved: false,
       };
       btnState.set(id, state);
       renderBtn(state);
@@ -217,53 +220,32 @@ const allTags = Array.from(new Set(moments.flatMap((m) => m.data.tags)));
         'click',
         async () => {
           if (state.pending) return;
-          state.pending = true;
-
-          const prevLiked = state.liked;
-          const prevCount = state.count;
-          const nextLiked = !prevLiked;
-          state.liked = nextLiked;
-          state.count = Math.max(0, prevCount + (nextLiked ? 1 : -1));
-          renderBtn(state);
-          try {
-            localStorage.setItem(key, nextLiked ? '1' : '0');
-          } catch {}
-
-          try {
-            const res = await fetch('/api/likes', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ id, action: nextLiked ? 'like' : 'unlike' }),
-              signal,
-            });
-            if (res.ok) {
-              const data = (await res.json()) as { persisted?: boolean; count?: number | null };
-              if (data.persisted && typeof data.count === 'number') {
-                state.count = data.count;
-                renderBtn(state);
-              }
-            }
-          } catch {
-            // Keep optimistic local state if offline / aborted / local preview
-          } finally {
-            state.pending = false;
+          const saved = await toggleMomentLike(state, id, () => renderBtn(state), signal);
+          if (saved) {
+            try {
+              localStorage.setItem(key, state.liked ? '1' : '0');
+            } catch {}
+          } else if (!signal.aborted) {
+            const api = (window as unknown as Record<string, { showSnackbar?: (msg: string) => void }>).__LUMINA__;
+            api?.showSnackbar?.('点赞状态未同步，请稍后重试');
           }
         },
         { signal }
       );
     });
 
-    // Hydrate real global counts from Cloudflare KV in one batch request
-    const allIds = Array.from(btnState.keys());
-    if (allIds.length > 0) {
-      fetch(`/api/likes?ids=${encodeURIComponent(allIds.join(','))}`, {
+    // Ignore late initial counts after the user has already saved a change.
+    for (const ids of likeBatches(Array.from(btnState.keys()))) {
+      fetch(`/api/likes?ids=${encodeURIComponent(ids.join(','))}`, {
         headers: { Accept: 'application/json' },
         signal,
       })
-        .then((res) => (res.ok ? res.json() : null))
+        .then(res => res.ok ? res.json() : null)
         .then((data: { persisted?: boolean; counts?: Record<string, number> } | null) => {
-          if (!data || !data.persisted || !data.counts) return;
-          for (const [id, state] of btnState.entries()) {
+          if (!data?.persisted || !data.counts) return;
+          for (const id of ids) {
+            const state = btnState.get(id);
+            if (!state || state.pending || state.saved) continue;
             const serverCount = data.counts[id];
             if (typeof serverCount === 'number') {
               state.count = serverCount;
@@ -272,7 +254,7 @@ const allTags = Array.from(new Set(moments.flatMap((m) => m.data.tags)));
           }
         })
         .catch(() => {
-          // Silently ignore during local static preview without Worker
+          // Local previews do not provide a Worker.
         });
     }
 

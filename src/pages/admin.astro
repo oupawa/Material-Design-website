@@ -3,6 +3,7 @@ import BaseLayout from '../layouts/BaseLayout.astro';
 import Icon from '../components/Icon.astro';
 import ExpressiveShape from '../components/ExpressiveShape.astro';
 import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
+import { POST_PASSWORD_MAX } from '../utils/postPolicy';
 ---
 
 <BaseLayout
@@ -391,23 +392,26 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
             </label>
             <label class="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-on-surface">
               <input id="post-draft" type="checkbox" class="h-4 w-4 accent-primary" />
-              <span>保存为草稿</span>
+              <span>保存为草稿（站点不展示）</span>
             </label>
             <label class="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-on-surface">
               <input id="post-encrypted" type="checkbox" class="h-4 w-4 accent-primary" />
-              <span>AES 密码加密</span>
+              <span>密码保护（私有 KV）</span>
             </label>
           </div>
 
           <div id="post-encrypt-fields" class="hidden grid gap-3 rounded-2xl bg-surface-container p-4 sm:grid-cols-2">
             <div>
               <label for="post-password" class="mb-1 block text-xs font-bold text-on-surface-variant">访问密码 *</label>
-              <input id="post-password" type="password" autocomplete="new-password" placeholder="输入文章解锁密码（正文与密码存私有 KV，不入公开库）" class="admin-input w-full" />
+              <input id="post-password" type="password" autocomplete="new-password" maxlength={POST_PASSWORD_MAX} placeholder="设置访问密码，最多 128 个字符" class="admin-input w-full" />
             </div>
             <div>
               <label for="post-password-hint" class="mb-1 block text-xs font-bold text-on-surface-variant">密码提示（可选）</label>
               <input id="post-password-hint" type="text" placeholder="如：我的昵称" class="admin-input w-full" />
             </div>
+            <p class="text-xs text-on-surface-variant sm:col-span-2">
+              正文存于私有 KV，标题、描述、提示和上传的图片仍会公开。未提交的私密正文仅保留在当前页面，离开前请先保存。
+            </p>
           </div>
 
           <div class="flex justify-end pt-2">
@@ -1373,7 +1377,7 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
                 </a>
                 <button id="model-delete-btn" type="button" class="md3-btn md3-btn-outlined h-9 px-3.5 text-xs text-error">
                   <Icon name="delete" size={15} />
-                  <span>清空云端</span>
+                  <span>删除当前版本</span>
                 </button>
               </div>
             </div>
@@ -1545,6 +1549,7 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
 </style>
 
 <script>
+  import { isPostPlaceholder, readDraft, serializeDraft } from '../utils/postPolicy';
   const MOMENT_DRAFT_KEY = 'sonetto_admin_moment_draft_v1';
   const POST_DRAFT_KEY = 'sonetto_admin_post_draft_v1';
 
@@ -2065,40 +2070,56 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
     /* ---------- Post Draft, Toolbar, Preview & Submit ---------- */
     const savePostDraft = () => {
       if (editingPost) return;
+      const encrypted = Boolean(postEncrypted?.checked);
       try {
-        localStorage.setItem(
-          POST_DRAFT_KEY,
-          JSON.stringify({
-            title: postTitle?.value || '',
-            slug: postSlug?.value || '',
-            category: postCategory?.value || '随笔',
-            tags: postTags?.value || '',
-            description: postDescription?.value || '',
-            cover: postCover?.value || '',
-            body: postBody?.value || '',
-          })
-        );
-      } catch {}
+        // Remove any earlier plaintext even if the next write fails (e.g. quota).
+        if (encrypted) localStorage.removeItem(POST_DRAFT_KEY);
+        localStorage.setItem(POST_DRAFT_KEY, serializeDraft({
+          title: postTitle?.value || '',
+          slug: postSlug?.value || '',
+          category: postCategory?.value || '随笔',
+          tags: postTags?.value || '',
+          description: postDescription?.value || '',
+          cover: postCover?.value || '',
+          body: postBody?.value || '',
+          draft: Boolean(postDraft?.checked),
+          pinned: Boolean(postPinned?.checked),
+          encrypted,
+        }));
+      } catch {
+        showBanner('error', '无法更新本地草稿，请检查浏览器存储设置。');
+      }
     };
 
     const restorePostDraft = () => {
+      if (editingPost || postBody?.value) return;
       try {
         const raw = localStorage.getItem(POST_DRAFT_KEY);
         if (!raw) return;
-        const d = JSON.parse(raw);
-        if (postTitle && d.title) postTitle.value = d.title;
-        if (postSlug && d.slug) postSlug.value = d.slug;
-        if (postCategory && d.category) postCategory.value = d.category;
-        if (postTags && d.tags) postTags.value = d.tags;
-        if (postDescription && d.description) postDescription.value = d.description;
-        if (postCover && d.cover) postCover.value = d.cover;
-        if (postBody && d.body) postBody.value = d.body;
-      } catch {}
+        const d = readDraft(raw);
+        if (postTitle) postTitle.value = d.title;
+        if (postSlug) postSlug.value = d.slug;
+        if (postCategory) postCategory.value = d.category;
+        if (postTags) postTags.value = d.tags;
+        if (postDescription) postDescription.value = d.description;
+        if (postCover) postCover.value = d.cover;
+        if (postBody) postBody.value = d.body;
+        if (postDraft) postDraft.checked = d.draft;
+        if (postPinned) postPinned.checked = d.pinned;
+        if (postEncrypted) postEncrypted.checked = d.encrypted;
+        postEncryptFields?.classList.toggle('hidden', !d.encrypted);
+        if (d.legacy) {
+          showBanner('info', '发现旧版草稿，已默认启用密码保护。请核对正文后再提交，旧草稿将在下次编辑或保存时移除。');
+        }
+      } catch {
+        showBanner('error', '本地草稿无法读取，请先备份浏览器中的草稿数据。');
+      }
     };
 
     [postTitle, postSlug, postCategory, postTags, postDescription, postCover, postBody].forEach((el) =>
       el?.addEventListener('input', savePostDraft)
     );
+    [postPinned, postDraft].forEach((el) => el?.addEventListener('change', savePostDraft));
 
     const insertAtCursor = (textarea: HTMLTextAreaElement, snippet: string) => {
       const start = textarea.selectionStart ?? textarea.value.length;
@@ -2152,7 +2173,13 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
     postModePreview?.addEventListener('click', () => setPostEditorMode('preview'));
 
     postEncrypted?.addEventListener('change', () => {
+      if (!postEncrypted.checked && postBody?.value.trim() &&
+          !window.confirm('关闭密码保护后，正文将按普通文章处理。提交时正文会写入公开仓库，确定继续吗？')) {
+        postEncrypted.checked = true;
+      }
       postEncryptFields?.classList.toggle('hidden', !postEncrypted.checked);
+      if (!postEncrypted.checked && postPassword) postPassword.value = '';
+      savePostDraft();
     });
 
     postCoverUpload?.addEventListener('change', async () => {
@@ -2191,7 +2218,8 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
       postEditBar?.classList.add('hidden');
       postEditBar?.classList.remove('flex');
       if (postSlug) postSlug.disabled = false;
-      if (postPassword) postPassword.placeholder = '输入文章解锁密码（正文与密码存私有 KV，不入公开库）';
+      if (postPassword) postPassword.placeholder = '设置访问密码，最多 128 个字符';
+      if (postPreviewPane) postPreviewPane.replaceChildren();
       if (postSubmitText) postSubmitText.textContent = '发布文章';
       postForm?.reset();
       if (postCategory) postCategory.value = '随笔';
@@ -2204,7 +2232,13 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
       e.preventDefault();
       if (!postTitle?.value.trim() || !postBody?.value.trim()) return;
       const wantsEncrypted = Boolean(postEncrypted?.checked);
-      const rawPassword = postPassword?.value.trim() || '';
+      if (isPostPlaceholder(postBody.value)) {
+        showBanner('error', '请重新读取私密正文，不能保存占位内容。');
+        return;
+      }
+      const confirmPublic = !wantsEncrypted && Boolean(editingPost?.hasKvPassword || postDraft?.checked);
+      if (confirmPublic && !window.confirm('正文将写入公开 GitHub 仓库，即使标记为草稿也可在仓库中阅读。确定提交吗？')) return;
+      const rawPassword = wantsEncrypted ? postPassword?.value.trim() || '' : '';
       if (wantsEncrypted && !rawPassword && !editingPost?.hasKvPassword) {
         showBanner('error', '勾选加密文章后请填写访问密码');
         return;
@@ -2222,6 +2256,7 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
           sitePath?: string;
           commitUrl?: string;
           encryptedStorage?: string;
+          warning?: string;
           error?: string;
         }>('/api/admin/publish', {
           method: 'POST',
@@ -2241,25 +2276,29 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
             draft: Boolean(postDraft?.checked),
             encrypted: wantsEncrypted,
             storage: 'kv',
+            confirmPublic,
             password: rawPassword,
-            passwordHint: postPasswordHint?.value.trim() || '',
+            passwordHint: wantsEncrypted ? postPasswordHint?.value.trim() || '' : '',
             body: rawBody,
           }),
         });
         if (!res.ok || !data.ok) {
           throw new Error(data.error || `发布失败 (${res.status})`);
         }
-        try {
-          localStorage.removeItem(POST_DRAFT_KEY);
-        } catch {}
+        if (!editingPost) {
+          try { localStorage.removeItem(POST_DRAFT_KEY); } catch {}
+        }
         const wasEdit = Boolean(editingPost);
+        const wasDraft = Boolean(postDraft?.checked);
         resetPostEditMode();
         const commitLink = data.commitUrl
           ? ` <a href="${escapeHtml(data.commitUrl)}" target="_blank" rel="noopener noreferrer" class="underline font-bold">查看 GitHub 提交 ↗</a>`
           : '';
         showBanner(
-          'success',
-          `<strong>${wasEdit ? '文章已更新' : '文章已发布'}！</strong> 文件：<code class="font-mono">${escapeHtml(data.path || '')}</code>${commitLink}<br/>Cloudflare Workers Builds 正在自动构建，约 30~60 秒后将在 <a href="${escapeHtml(data.sitePath || '/')}" class="underline font-bold">${escapeHtml(data.sitePath || '/')}</a> 上线。`
+          data.warning ? 'info' : 'success',
+          `<strong>${wasDraft ? '草稿已保存' : wasEdit ? '文章已更新' : '文章已提交'}！</strong> 文件：<code class="font-mono">${escapeHtml(data.path || '')}</code>${commitLink}<br/>` +
+            (wasDraft ? '草稿不会出现在站点中。' : `构建成功后可在 <a href="${escapeHtml(data.sitePath || '/')}" class="underline font-bold">文章页面</a> 查看。`) +
+            (data.warning ? `<br/>${escapeHtml(data.warning)}` : '')
         );
       } catch (err) {
         showBanner('error', escapeHtml(err instanceof Error ? err.message : '发布文章失败'));
@@ -2357,6 +2396,12 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
 
           if (kind === 'post') {
             const isKvPrivate = data.encryptedStorage === 'kv';
+            if (isKvPrivate && (!data.privateBody?.trim() || !data.hasStoredPassword)) {
+              throw new Error('私有正文尚未完整加载，请重试。');
+            }
+            if (!isKvPrivate && (meta.encrypted || meta.encryptedStorage || meta.encryptedPayload || isPostPlaceholder(body))) {
+              throw new Error('此加密文章暂不支持在线编辑，请先备份并迁移正文。');
+            }
             editingPost = {
               path: data.path || filePath,
               sha: data.sha,
@@ -2372,17 +2417,17 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
             if (postTags) postTags.value = Array.isArray(meta.tags) ? meta.tags.join(', ') : String(meta.tags || '');
             if (postDescription) postDescription.value = String(meta.description || '');
             if (postCover) postCover.value = String(meta.cover || '');
-            if (postBody) postBody.value = isKvPrivate && typeof data.privateBody === 'string' ? data.privateBody : body;
+            if (postBody) postBody.value = isKvPrivate ? data.privateBody! : body;
             if (postPinned) postPinned.checked = Boolean(meta.pinned);
             if (postDraft) postDraft.checked = Boolean(meta.draft);
-            if (postEncrypted) postEncrypted.checked = Boolean(meta.encrypted);
-            postEncryptFields?.classList.toggle('hidden', !meta.encrypted);
+            if (postEncrypted) postEncrypted.checked = isKvPrivate;
+            postEncryptFields?.classList.toggle('hidden', !isKvPrivate);
             if (postPassword) {
-              postPassword.value = isKvPrivate ? '' : String(meta.password || '');
+              postPassword.value = '';
               postPassword.placeholder =
                 isKvPrivate && data.hasStoredPassword
                   ? '留空则保持当前私有 KV 访问密码不变'
-                  : '输入文章解锁密码（正文与密码存私有 KV，不入公开库）';
+                  : '设置访问密码，最多 128 个字符';
             }
             if (postPasswordHint) postPasswordHint.value = String(meta.passwordHint || '');
             if (postEditLabel) postEditLabel.textContent = `正在编辑文章：${filePath}`;
@@ -2426,13 +2471,13 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
         if (!window.confirm(`确定要从 GitHub 永久删除 ${filePath} 吗？`)) return;
         showBanner('info', `正在删除 ${escapeHtml(filePath)}...`);
         try {
-          const { res, data } = await adminFetchJson<{ ok?: boolean; error?: string }>('/api/admin/file', {
+          const { res, data } = await adminFetchJson<{ ok?: boolean; warning?: string; error?: string }>('/api/admin/file', {
             method: 'DELETE',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ path: filePath, sha }),
           });
           if (!res.ok || !data.ok) throw new Error(data.error || '删除失败');
-          showBanner('success', `已删除 <code class="font-mono">${escapeHtml(filePath)}</code>，站点将自动重新构建。`);
+          showBanner(data.warning ? 'info' : 'success', `已删除 <code class="font-mono">${escapeHtml(filePath)}</code>。${escapeHtml(data.warning || '')}`);
           loadManageList(activeManageType);
         } catch (err) {
           showBanner('error', escapeHtml(err instanceof Error ? err.message : '删除失败'));
@@ -3860,6 +3905,7 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
     }
 
     let modelR2Bound = false;
+    let managedEntry = '';
     let modelUploading = false;
     let modelUploadAbortCtrl: AbortController | null = null;
     let parsedZipArchive: import('../utils/mmdZip').ParsedMmdZipArchive | null = null;
@@ -3886,6 +3932,8 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
     };
 
     const loadModelStatus = async () => {
+      managedEntry = '';
+      if (modelDeleteBtn) modelDeleteBtn.disabled = true;
       if (modelStatusPill) modelStatusPill.textContent = '读取中...';
       try {
         const res = await fetch('/api/admin/model');
@@ -3896,6 +3944,7 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
         const data = await parseJsonSafe<{
           ok?: boolean;
           r2Bound?: boolean;
+          managed?: boolean;
           available?: boolean;
           manifest?: AdminModelManifest | null;
           fallbackEntry?: string;
@@ -3916,6 +3965,8 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
 
         if (data.available) {
           const mf = data.manifest;
+          managedEntry = data.managed && mf ? mf.entryKey : '';
+          if (modelDeleteBtn) modelDeleteBtn.disabled = !managedEntry || modelUploading;
           if (modelStatusPill) modelStatusPill.textContent = '已上线';
           modelEmptyBox?.classList.add('hidden');
           modelActiveBox?.classList.remove('hidden');
@@ -3929,7 +3980,7 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
           if (modelActiveUpdated) {
             modelActiveUpdated.textContent = mf?.updatedAt
               ? `更新时间：${new Date(mf.updatedAt).toLocaleString('zh-CN', { hour12: false })}`
-              : '通过 R2 默认路径加载';
+              : '手动上传的文件请在 R2 中管理';
           }
         } else {
           if (modelStatusPill) modelStatusPill.textContent = '未上传';
@@ -3951,7 +4002,7 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
       if (bundle.files.length > MAX_MMD_BUNDLE_FILES) {
         return `模型包含 ${bundle.files.length} 个文件，超过单次上限（最多 ${MAX_MMD_BUNDLE_FILES} 个）`;
       }
-      const samplePrefix = 'mmd/v-00000000/';
+      const samplePrefix = 'mmd/v-' + '0'.repeat(36) + '/';
       for (const f of bundle.files) {
         if (f.bytes.byteLength > MAX_MMD_FILE_BYTES) {
           return `文件「${f.relPath}」体积（${formatBytesHuman(f.bytes.byteLength)}）超过单文件 48 MB 上限`;
@@ -4064,7 +4115,7 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
       if (modelEntrySelect) modelEntrySelect.disabled = locked;
       if (modelDisplayNameInput) modelDisplayNameInput.disabled = locked;
       if (modelZipInput) modelZipInput.disabled = locked;
-      if (modelDeleteBtn) modelDeleteBtn.disabled = locked;
+      if (modelDeleteBtn) modelDeleteBtn.disabled = locked || !managedEntry;
       modelCancelUploadBtn?.classList.toggle('hidden', !locked);
     };
 
@@ -4092,7 +4143,7 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
       hideBanner();
 
       const bundle = preparedUploadBundle;
-      const versionPrefix = `mmd/v-${Date.now().toString(36)}`;
+      const versionPrefix = `mmd/v-${crypto.randomUUID()}`;
       const uploadedFiles: Array<{ key: string; size: number }> = [];
       let uploadedBytes = 0;
       const totalBytes = Math.max(1, bundle.totalBytes);
@@ -4195,15 +4246,17 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
         await loadModelStatus();
       } catch (err) {
         if (uploadedFiles.length > 0) {
-          void fetch(`/api/admin/model?prefix=${encodeURIComponent(`${versionPrefix}/`)}`, {
+          await fetch(`/api/admin/model?prefix=${encodeURIComponent(`${versionPrefix}/`)}`, {
             method: 'DELETE',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ keys: uploadedFiles.map((file) => file.key) }),
           }).catch(() => {});
         }
         const isCancelled = userSignal.aborted || (err instanceof Error && err.message === '已取消上传');
         showBanner(
           isCancelled ? 'info' : 'error',
           isCancelled
-            ? '<strong>已取消上传：</strong>本次未激活新版本，并已清理未完成的临时文件，原有云端模型保持不变。'
+            ? '已取消上传，请刷新状态确认当前版本。'
             : `<strong>上传失败：</strong>${escapeHtml(err instanceof Error ? err.message : '未知错误')}`
         );
       } finally {
@@ -4215,12 +4268,12 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
     });
 
     modelDeleteBtn?.addEventListener('click', async () => {
-      if (modelUploading) return;
-      if (!window.confirm('确定要清空云端私有 R2 中已上传的 3D 模型与贴图文件吗？')) return;
+      if (modelUploading || !managedEntry) return;
+      if (!window.confirm(`确定要删除当前模型和这个版本清单中的贴图吗？\n${managedEntry}`)) return;
       if (modelDeleteBtn) modelDeleteBtn.disabled = true;
       hideBanner();
       try {
-        const res = await fetch('/api/admin/model', { method: 'DELETE' });
+        const res = await fetch(`/api/admin/model?entryKey=${encodeURIComponent(managedEntry)}`, { method: 'DELETE' });
         if (res.status === 401) {
           enterLogin();
           return;
@@ -4229,12 +4282,12 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
         if (!res.ok || !data.ok) {
           throw new Error(data.error || `清空失败 (${res.status})`);
         }
-        showBanner('success', `<strong>已清空云端 3D 模型</strong>（共移除 ${data.deletedCount ?? 0} 个对象）。`);
+        showBanner('success', `<strong>已删除当前模型版本</strong>（共移除 ${data.deletedCount ?? 0} 个对象）。`);
         await loadModelStatus();
       } catch (err) {
         showBanner('error', `<strong>清空失败：</strong>${escapeHtml(err instanceof Error ? err.message : '未知错误')}`);
       } finally {
-        if (modelDeleteBtn) modelDeleteBtn.disabled = false;
+        if (modelDeleteBtn) modelDeleteBtn.disabled = !managedEntry;
       }
     });
 
@@ -4296,6 +4349,7 @@ import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
       try {
         await fetch('/api/admin/logout', { method: 'POST' });
       } catch {}
+      resetPostEditMode();
       hideBanner();
       enterLogin();
     });

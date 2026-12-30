@@ -6,6 +6,10 @@ declare module 'cloudflare:workers' {
   }
 
   export interface DurableObjectStorage {
+    readonly kv: {
+      get<T = unknown>(key: string): T | undefined;
+      put<T = unknown>(key: string, value: T): void;
+    };
     get<T = unknown>(key: string): Promise<T | undefined>;
     put<T = unknown>(key: string, value: T): Promise<void>;
     delete(key: string): Promise<boolean>;
@@ -49,4 +53,10 @@ declare class WebSocketPair {
   0: WebSocket;
   1: WebSocket;
   constructor();
+}
+
+declare class FixedLengthStream {
+  constructor(length: number);
+  readonly readable: ReadableStream<Uint8Array>;
+  readonly writable: WritableStream<Uint8Array>;
 }

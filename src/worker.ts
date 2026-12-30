@@ -37,6 +37,15 @@ import {
   type DurableObjectNamespace,
   type DurableObjectState,
 } from 'cloudflare:workers';
+import { parse as parseYaml } from 'yaml';
+import { readLegacyCount, requestLikeCount } from './worker/momentLikes';
+import { MAX_LIKE_IDS_PER_QUERY } from './utils/momentLikes';
+import {
+  INLINE_PLACEHOLDER, KV_PLACEHOLDER, POST_PASSWORD_MAX, REVISION_PATTERN,
+  isPostPlaceholder, protectionError,
+} from './utils/postPolicy';
+
+export { MomentLikesDO } from './worker/momentLikes';
 
 interface FetcherLike {
   fetch(input: Request | string, init?: RequestInit): Promise<Response>;
@@ -92,6 +101,7 @@ interface Env {
   SITE_KV?: KVNamespaceLike;
   SPONSORS_KV?: KVNamespaceLike;
   MUSIC_ROOM_DO?: DurableObjectNamespace;
+  MOMENT_LIKES_DO?: DurableObjectNamespace;
   MODEL_R2?: R2BucketLike;
   'sonetto-model-base'?: R2BucketLike;
   MODEL_ASSET_ENTRY?: string;
@@ -167,8 +177,6 @@ const BUILTIN_RANDOM_WALLPAPER_APIS: Record<string, { pc: string; mobile: string
 const CACHE_TTL_SECONDS = 300;
 const KV_CACHE_KEY = 'afdian_sponsors_v1';
 const EDGE_CACHE_URL = 'https://sponsors-cache.sonetto.internal/v1/afdian';
-const LIKE_KEY_PREFIX = 'moment_like_v1:';
-const MAX_LIKE_IDS_PER_QUERY = 60;
 
 const DEFAULT_GITHUB_REPO = 'oupawa/Material-Design-website';
 const DEFAULT_GITHUB_BRANCH = 'main';
@@ -821,6 +829,7 @@ export interface PublishPostInput {
   draft?: boolean;
   encrypted?: boolean;
   encryptedStorage?: 'kv' | 'inline';
+  privateRevision?: string;
   password?: string;
   passwordHint?: string;
   encryptedPayload?: EncryptedPostPayload;
@@ -998,6 +1007,7 @@ export function buildPostMarkdown(input: PublishPostInput, nowIso: string): stri
   const encryptedPayload = isKvPrivate ? undefined : sanitizeEncryptedPayload(input.encryptedPayload);
   const isPreEncrypted = Boolean(encrypted && encryptedPayload);
   const isZeroLeakEncrypted = isKvPrivate || isPreEncrypted;
+  if (encrypted && !isZeroLeakEncrypted) throw new Error('Missing private post content');
   const autoDesc = isZeroLeakEncrypted
     ? '该文章已加密，请输入访问密码解锁阅读。'
     : body
@@ -1013,7 +1023,6 @@ export function buildPostMarkdown(input: PublishPostInput, nowIso: string): stri
   const cover = (input.cover || '').trim();
   const pinned = Boolean(input.pinned);
   const draft = Boolean(input.draft);
-  const password = (input.password || '').trim();
   const passwordHint = (input.passwordHint || '').trim();
 
   const lines: string[] = [
@@ -1038,6 +1047,7 @@ export function buildPostMarkdown(input: PublishPostInput, nowIso: string): stri
   if (isKvPrivate) {
     lines.push('encrypted: true');
     lines.push('encryptedStorage: "kv"');
+    if (input.privateRevision) lines.push(`privateRevision: ${yamlStr(input.privateRevision)}`);
     if (passwordHint) lines.push(`passwordHint: ${yamlStr(passwordHint)}`);
   } else if (isPreEncrypted && encryptedPayload) {
     lines.push('encrypted: true');
@@ -1048,16 +1058,8 @@ export function buildPostMarkdown(input: PublishPostInput, nowIso: string): stri
     lines.push(`  ciphertext: ${yamlStr(encryptedPayload.ciphertext)}`);
     lines.push(`  iterations: ${encryptedPayload.iterations || WORKER_PBKDF2_ITERATIONS}`);
     if (passwordHint) lines.push(`passwordHint: ${yamlStr(passwordHint)}`);
-  } else if (encrypted && password) {
-    lines.push('encrypted: true');
-    lines.push(`password: ${yamlStr(password)}`);
-    if (passwordHint) lines.push(`passwordHint: ${yamlStr(passwordHint)}`);
   }
-  const finalBody = isKvPrivate
-    ? '<!-- Private post content stored securely in Cloudflare KV -->'
-    : isPreEncrypted
-      ? '<!-- Encrypted post content stored safely in frontmatter encryptedPayload -->'
-      : body;
+  const finalBody = isKvPrivate ? KV_PLACEHOLDER : isPreEncrypted ? INLINE_PLACEHOLDER : body;
   lines.push('---', '', finalBody, '');
   return lines.join('\n');
 }
@@ -1120,6 +1122,98 @@ async function githubRequest(
       ...(init?.headers || {}),
     },
   });
+}
+
+function privatePostKey(slug: string, revision?: string): string {
+  return revision ? `private_post_v2:${slug}:${revision}` : `${PRIVATE_POST_KV_PREFIX}${slug}`;
+}
+
+interface AdminFile {
+  path: string;
+  sha: string;
+  raw: string;
+  htmlUrl: string;
+  privateKey?: string;
+  record?: PrivateKvPostRecord;
+}
+
+// Resolve the exact committed version again before saving. GitHub's conditional PUT
+// then protects against another edit between this read and the commit.
+async function readAdminFile(
+  env: Env,
+  path: string,
+  expectedSha?: string,
+  deleting = false
+): Promise<AdminFile | Response> {
+  const gh = getGitHubConfig(env);
+  const res = await githubRequest(
+    gh.token,
+    `/repos/${gh.repo}/contents/${encodeGitHubPath(path)}?ref=${encodeURIComponent(gh.branch)}`
+  );
+  if (!res.ok) return jsonResponse({ error: `读取文件失败 (${res.status})` }, res.status === 404 ? 404 : 502);
+  const data = (await res.json()) as { sha?: string; content?: string; html_url?: string };
+  if (!data.content || !data.sha) return jsonResponse({ error: '文件正文或版本缺失，无法安全编辑。' }, 422);
+  if (expectedSha && expectedSha !== data.sha) return jsonResponse({ error: '文章已有新版本，请重新加载。' }, 409);
+
+  const file: AdminFile = { path, sha: data.sha, raw: base64ToUtf8(data.content), htmlUrl: data.html_url || '' };
+  if (!path.startsWith('src/content/posts/')) return file;
+  const frontmatter = file.raw.match(/^\uFEFF?---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/);
+  if (!frontmatter) return jsonResponse({ error: '文章头部信息缺失，无法安全编辑。' }, 422);
+  let meta: PublishPostInput;
+  try {
+    meta = parseYaml(frontmatter[1], { maxAliasCount: 0 });
+    if (!meta || typeof meta !== 'object') throw new Error();
+    const issue = protectionError(meta);
+    if (issue) return jsonResponse({ error: issue }, 422);
+  } catch {
+    return jsonResponse({ error: '无法解析文章配置，请检查 Markdown 头部信息。' }, 422);
+  }
+  if (!meta.encrypted) return file;
+  if (meta.encryptedStorage !== 'kv') {
+    if (deleting) return file;
+    return jsonResponse({ error: '旧版加密文章暂不支持后台编辑，请先在本地备份并迁移正文。' }, 409);
+  }
+  const kv = getSiteKv(env);
+  if (!kv) return jsonResponse({ error: '私有 KV 未绑定，已暂停修改。' }, 503);
+  const slug = path.slice('src/content/posts/'.length).replace(/\.(md|mdx)$/i, '');
+  file.privateKey = privatePostKey(slug, meta.privateRevision);
+  if (deleting) return file;
+  let raw: string | null;
+  try {
+    raw = await kv.get(file.privateKey);
+  } catch {
+    return jsonResponse({ error: '私有正文读取失败，请稍后重试。' }, 503);
+  }
+  if (!raw) return jsonResponse({ error: '私有正文缺失或尚未同步，请稍后重新加载。' }, 409);
+  try {
+    const record = JSON.parse(raw) as PrivateKvPostRecord;
+    if (record.version !== 1 || record.slug !== slug || !record.bodyMarkdown.trim() ||
+        isPostPlaceholder(record.bodyMarkdown) || !record.passwordHash || !record.passwordSalt) {
+      throw new Error();
+    }
+    file.record = record;
+  } catch {
+    return jsonResponse({ error: '私有正文记录不完整，已暂停编辑，请检查备份。' }, 422);
+  }
+  return file;
+}
+
+async function retirePrivateVersion(env: Env, key?: string, nextRevision?: string): Promise<string | undefined> {
+  if (!key) return;
+  const kv = getSiteKv(env);
+  if (!kv) return '私有 KV 未绑定，旧版本未清理。';
+  try {
+    // Cached HTML can still request the prior revision during a rebuild. Keep
+    // only a temporary pointer, never its body or the old password verifier.
+    if (nextRevision) {
+      await kv.put(key, JSON.stringify({ nextRevision }), { expirationTtl: 900 });
+    } else {
+      await kv.delete(key);
+    }
+  } catch {
+    console.warn('Private post cleanup failed', { key });
+    return `旧版本清理失败，请检查私有 KV 记录 ${key}。`;
+  }
 }
 
 async function requireAdminAuth(request: Request, env: Env, requireGitHub = true): Promise<Response | null> {
@@ -1297,43 +1391,12 @@ async function handleAdminRoute(request: Request, env: Env, url: URL): Promise<R
       if (!isAllowedContentPath(targetPath)) {
         return jsonResponse({ error: '不允许访问该路径' }, 400);
       }
-      const res = await githubRequest(
-        gh.token,
-        `/repos/${gh.repo}/contents/${encodeGitHubPath(targetPath)}?ref=${encodeURIComponent(gh.branch)}`
-      );
-      if (!res.ok) {
-        return jsonResponse({ error: `读取文件失败 (${res.status})` }, res.status === 404 ? 404 : 502);
-      }
-      const data = (await res.json()) as { path?: string; sha?: string; content?: string; html_url?: string };
-      const rawText = data.content ? base64ToUtf8(data.content) : '';
-      let privateBody: string | undefined;
-      let encryptedStorage: 'kv' | 'inline' | undefined;
-      let hasStoredPassword = false;
-
-      if (targetPath.startsWith('src/content/posts/') && /encryptedStorage\s*:\s*"?kv"?/i.test(rawText)) {
-        encryptedStorage = 'kv';
-        const kv = getSiteKv(env);
-        const postSlug = targetPath.replace(/^src\/content\/posts\//, '').replace(/\.(md|mdx)$/i, '');
-        if (kv && postSlug) {
-          try {
-            const storedRaw = await kv.get(`${PRIVATE_POST_KV_PREFIX}${postSlug}`);
-            if (storedRaw) {
-              const rec = JSON.parse(storedRaw) as Partial<PrivateKvPostRecord>;
-              if (typeof rec.bodyMarkdown === 'string') privateBody = rec.bodyMarkdown;
-              if (typeof rec.passwordHash === 'string' && rec.passwordHash) hasStoredPassword = true;
-            }
-          } catch {}
-        }
-      }
-
+      const file = await readAdminFile(env, targetPath);
+      if (file instanceof Response) return file;
+      const { path, sha, raw, htmlUrl, record } = file;
       return jsonResponse({
-        path: data.path || targetPath,
-        sha: data.sha || '',
-        raw: rawText,
-        htmlUrl: data.html_url || '',
-        ...(encryptedStorage ? { encryptedStorage } : {}),
-        ...(privateBody !== undefined ? { privateBody } : {}),
-        ...(hasStoredPassword ? { hasStoredPassword: true } : {}),
+        path, sha, raw, htmlUrl,
+        ...(record ? { encryptedStorage: 'kv', privateBody: record.bodyMarkdown, hasStoredPassword: true } : {}),
       });
     }
 
@@ -1349,6 +1412,8 @@ async function handleAdminRoute(request: Request, env: Env, url: URL): Promise<R
       if (!isAllowedContentPath(targetPath) || !sha) {
         return jsonResponse({ error: '缺少有效文件路径或 SHA' }, 400);
       }
+      const file = targetPath.startsWith('src/content/posts/') ? await readAdminFile(env, targetPath, sha, true) : null;
+      if (file instanceof Response) return file;
       const res = await githubRequest(
         gh.token,
         `/repos/${gh.repo}/contents/${encodeGitHubPath(targetPath)}`,
@@ -1365,17 +1430,9 @@ async function handleAdminRoute(request: Request, env: Env, url: URL): Promise<R
         const errText = await res.text();
         return jsonResponse({ error: `删除失败 (${res.status})`, detail: errText.slice(0, 240) }, 502);
       }
-      if (targetPath.startsWith('src/content/posts/')) {
-        const kv = getSiteKv(env);
-        const postSlug = targetPath.replace(/^src\/content\/posts\//, '').replace(/\.(md|mdx)$/i, '');
-        if (kv && postSlug) {
-          try {
-            await kv.delete(`${PRIVATE_POST_KV_PREFIX}${postSlug}`);
-          } catch {}
-        }
-      }
+      const warning = await retirePrivateVersion(env, file?.privateKey);
       const data = (await res.json()) as { commit?: { html_url?: string } };
-      return jsonResponse({ ok: true, path: targetPath, commitUrl: data.commit?.html_url || '' });
+      return jsonResponse({ ok: true, path: targetPath, commitUrl: data.commit?.html_url || '', warning });
     }
 
     return jsonResponse({ error: 'Method Not Allowed' }, 405);
@@ -1397,6 +1454,7 @@ async function handleAdminRoute(request: Request, env: Env, url: URL): Promise<R
     const { iso: nowIso, stamp } = formatNowPartsUtc8();
     const existingPath = typeof payload.existingPath === 'string' ? payload.existingPath.trim() : '';
     const existingSha = typeof payload.sha === 'string' ? payload.sha.trim() : '';
+    if (Boolean(existingPath) !== Boolean(existingSha)) return jsonResponse({ error: '缺少文件路径或版本。' }, 400);
     const isEditing = Boolean(existingPath && existingSha);
 
     if (isEditing) {
@@ -1410,8 +1468,9 @@ async function handleAdminRoute(request: Request, env: Env, url: URL): Promise<R
     let markdown: string;
     let commitMsg: string;
     let sitePath: string;
-    let pendingKvRecord: { key: string; value: string } | null = null;
-    let deleteKvKeyOnSuccess: string | null = null;
+    let pendingKvRecord: { kv: KVNamespaceLike; key: string; value: string } | null = null;
+    let previousPrivateKey: string | undefined;
+    let privateRevision: string | undefined;
 
     if (kind === 'post') {
       const title = typeof payload.title === 'string' ? payload.title.trim() : '';
@@ -1422,6 +1481,12 @@ async function handleAdminRoute(request: Request, env: Env, url: URL): Promise<R
       let encryptedPayload = sanitizeEncryptedPayload(payload.encryptedPayload);
 
       if (!title) return jsonResponse({ error: '请填写文章标题' }, 400);
+      if (isPostPlaceholder(bodyText)) {
+        return jsonResponse({ error: '无法保存私密文章占位符，请重新读取正文。' }, 422);
+      }
+      if (wantsEncrypted && rawPassword.length > POST_PASSWORD_MAX) {
+        return jsonResponse({ error: `访问密码最多 ${POST_PASSWORD_MAX} 个字符。` }, 400);
+      }
 
       const rawSlug = typeof payload.slug === 'string' ? payload.slug : '';
       const slug = sanitizeSlug(rawSlug, `post-${stamp}`);
@@ -1430,11 +1495,17 @@ async function handleAdminRoute(request: Request, env: Env, url: URL): Promise<R
       sitePath = `/posts/${finalSlug}`;
 
       const kv = getSiteKv(env);
-      const kvKey = `${PRIVATE_POST_KV_PREFIX}${finalSlug}`;
+      const previous = isEditing ? await readAdminFile(env, targetPath, existingSha) : null;
+      if (previous instanceof Response) return previous;
+      previousPrivateKey = previous?.privateKey;
+      if (previousPrivateKey && !wantsEncrypted && payload.confirmPublic !== true) {
+        return jsonResponse({ error: '请确认将私密正文提交到公开仓库。' }, 409);
+      }
       let resolvedStorage: 'kv' | 'inline' | undefined;
 
       if (wantsEncrypted) {
-        if (kv && requestedStorage === 'kv') {
+        if (requestedStorage === 'kv') {
+          if (!kv) return jsonResponse({ error: '私有 KV 未绑定，请配置后重新提交。' }, 503);
           if (!bodyText) return jsonResponse({ error: '请填写文章正文' }, 400);
           let passwordSalt = '';
           let passwordHash = '';
@@ -1442,17 +1513,9 @@ async function handleAdminRoute(request: Request, env: Env, url: URL): Promise<R
             const hashed = await hashPrivatePostPassword(rawPassword);
             passwordSalt = hashed.salt;
             passwordHash = hashed.hash;
-          } else if (isEditing) {
-            try {
-              const prevRaw = await kv.get(kvKey);
-              if (prevRaw) {
-                const prevRec = JSON.parse(prevRaw) as Partial<PrivateKvPostRecord>;
-                if (prevRec.passwordSalt && prevRec.passwordHash) {
-                  passwordSalt = prevRec.passwordSalt;
-                  passwordHash = prevRec.passwordHash;
-                }
-              }
-            } catch {}
+          } else if (previous?.record) {
+            passwordSalt = previous.record.passwordSalt;
+            passwordHash = previous.record.passwordHash;
           }
           if (!passwordSalt || !passwordHash) {
             return jsonResponse({ error: '加密文章请填写访问密码' }, 400);
@@ -1466,7 +1529,8 @@ async function handleAdminRoute(request: Request, env: Env, url: URL): Promise<R
             bodyHtml: renderEncryptedMarkdownInWorker(bodyText),
             updatedAt: nowIso,
           };
-          pendingKvRecord = { key: kvKey, value: JSON.stringify(kvRecord) };
+          privateRevision = crypto.randomUUID().replaceAll('-', '');
+          pendingKvRecord = { kv, key: privatePostKey(finalSlug, privateRevision), value: JSON.stringify(kvRecord) };
           resolvedStorage = 'kv';
         } else {
           if (!encryptedPayload) {
@@ -1478,9 +1542,6 @@ async function handleAdminRoute(request: Request, env: Env, url: URL): Promise<R
         }
       } else {
         if (!bodyText) return jsonResponse({ error: '请填写文章正文' }, 400);
-        if (isEditing && kv) {
-          deleteKvKeyOnSuccess = kvKey;
-        }
       }
 
       markdown = buildPostMarkdown(
@@ -1496,6 +1557,7 @@ async function handleAdminRoute(request: Request, env: Env, url: URL): Promise<R
           draft: Boolean(payload.draft),
           encrypted: wantsEncrypted,
           encryptedStorage: resolvedStorage,
+          privateRevision,
           encryptedPayload: resolvedStorage === 'inline' ? encryptedPayload : undefined,
           passwordHint: typeof payload.passwordHint === 'string' ? payload.passwordHint : '',
           body: wantsEncrypted ? '' : bodyText,
@@ -1538,6 +1600,7 @@ async function handleAdminRoute(request: Request, env: Env, url: URL): Promise<R
           409
         );
       }
+      if (checkRes.status !== 404) return jsonResponse({ error: '无法确认文件是否已存在，请重试。' }, 502);
     }
 
     const putBody: Record<string, string> = {
@@ -1547,41 +1610,38 @@ async function handleAdminRoute(request: Request, env: Env, url: URL): Promise<R
     };
     if (isEditing) putBody.sha = existingSha;
 
-    const putRes = await githubRequest(
-      gh.token,
-      `/repos/${gh.repo}/contents/${encodeGitHubPath(targetPath)}`,
-      {
+    // Stage an immutable version first. A failed KV write cannot create a broken
+    // GitHub entry, and a rejected GitHub write cannot overwrite the active body.
+    if (pendingKvRecord) {
+      try {
+        await pendingKvRecord.kv.put(pendingKvRecord.key, pendingKvRecord.value);
+      } catch {
+        return jsonResponse({ error: '写入私有正文失败，尚未提交到 GitHub，请重试。' }, 502);
+      }
+    }
+    let putRes: Response;
+    try {
+      putRes = await githubRequest(gh.token, `/repos/${gh.repo}/contents/${encodeGitHubPath(targetPath)}`, {
         method: 'PUT',
         body: JSON.stringify(putBody),
-      }
-    );
-
+      });
+    } catch {
+      // A lost response does not prove that GitHub rejected the commit.
+      return jsonResponse({ error: '提交结果未知，请先刷新内容列表确认版本，已保留私有正文。' }, 502);
+    }
     if (!putRes.ok) {
-      const errText = await putRes.text();
-      return jsonResponse({ error: `提交到 GitHub 失败 (${putRes.status})`, detail: errText.slice(0, 260) }, 502);
+      const warning = putRes.status < 500
+        ? await retirePrivateVersion(env, pendingKvRecord?.key)
+        : '提交结果未知，请刷新内容列表确认版本。';
+      const error = `提交到 GitHub 失败 (${putRes.status})${warning || ''}`;
+      return jsonResponse({ error }, putRes.status === 409 ? 409 : 502);
     }
 
     const putData = (await putRes.json()) as {
       content?: { path?: string; sha?: string };
       commit?: { html_url?: string };
     };
-    const kv = getSiteKv(env);
-    if (pendingKvRecord && kv) {
-      try {
-        await kv.put(pendingKvRecord.key, pendingKvRecord.value);
-      } catch (err) {
-        return jsonResponse(
-          {
-            error: `文章目录已提交到 GitHub，但写入私有 KV 正文失败：${err instanceof Error ? err.message : '未知错误'}`,
-          },
-          502
-        );
-      }
-    } else if (deleteKvKeyOnSuccess && kv) {
-      try {
-        await kv.delete(deleteKvKeyOnSuccess);
-      } catch {}
-    }
+    const warning = await retirePrivateVersion(env, previousPrivateKey, payload.draft ? undefined : privateRevision);
     return jsonResponse({
       ok: true,
       path: putData.content?.path || targetPath,
@@ -1589,6 +1649,7 @@ async function handleAdminRoute(request: Request, env: Env, url: URL): Promise<R
       commitUrl: putData.commit?.html_url || '',
       sitePath,
       encryptedStorage: pendingKvRecord ? 'kv' : undefined,
+      warning,
     });
   }
 
@@ -2015,6 +2076,7 @@ async function handleAdminRoute(request: Request, env: Env, url: URL): Promise<R
         available: resolved.available,
         manifest: resolved.manifest,
         fallbackEntry: resolved.entryKey,
+        managed: Boolean(resolved.manifest && modelVersionPrefix(resolved.manifest.entryKey)),
         modelUrl: resolved.modelUrl,
       });
     }
@@ -2024,28 +2086,32 @@ async function handleAdminRoute(request: Request, env: Env, url: URL): Promise<R
         return jsonResponse({ error: '尚未在 Cloudflare 绑定 R2 存储桶（变量名：MODEL_R2）' }, 503);
       }
       try {
-        // Optional scoped cleanup for a cancelled/aborted versioned upload (never deletes active manifest/model)
-        const rawPrefix = (url.searchParams.get('prefix') || '').trim();
-        if (rawPrefix) {
-          if (!/^mmd\/v-[a-z0-9_-]{3,40}\/$/i.test(rawPrefix)) {
-            return jsonResponse({ error: '非法版本目录前缀' }, 400);
+        // Only remove explicitly listed files inside a managed version. Manual
+        // models discovered elsewhere in the bucket never imply ownership.
+        const manifest = await readModelR2Manifest(modelBucket, true);
+        const prefix = url.searchParams.get('prefix');
+        if (prefix !== null) {
+          if (!MODEL_VERSION_DIR.test(prefix)) return jsonResponse({ error: '非法版本目录' }, 400);
+          if (manifest?.entryKey.startsWith(prefix)) {
+            return jsonResponse({ error: '当前模型正在使用此版本，无法清理。' }, 409);
           }
-          const active = await resolveActiveModelStatus(env);
-          if (active.available && active.entryKey.startsWith(rawPrefix)) {
-            return jsonResponse({ error: '无法清理当前正在线上生效的模型版本' }, 409);
+          const body = await request.json().catch(() => null) as { keys?: unknown } | null;
+          if (!Array.isArray(body?.keys) || body.keys.length > MAX_MODEL_MANIFEST_FILES) {
+            return jsonResponse({ error: '请指定本次上传的文件清单。' }, 400);
           }
-          const deletedCount = await deleteR2PrefixObjects(modelBucket, rawPrefix, new Set([MODEL_R2_MANIFEST_KEY]));
-          return jsonResponse({ ok: true, deletedCount, scopedPrefix: rawPrefix });
+          const deletedCount = await deleteModelFiles(modelBucket, prefix, body.keys);
+          return jsonResponse({ ok: true, deletedCount });
         }
 
-        let deletedCount = await deleteR2PrefixObjects(modelBucket, 'mmd/', new Set());
-        // Also clear any manually uploaded model files outside mmd/ that auto-discovery picked up
-        const residual = await resolveActiveModelStatus(env);
-        if (residual.available && residual.entryKey && !residual.entryKey.startsWith('mmd/')) {
-          const lastSlash = residual.entryKey.lastIndexOf('/');
-          const prefix = lastSlash >= 0 ? residual.entryKey.slice(0, lastSlash + 1) : '';
-          deletedCount += await deleteR2AllowedModelObjects(modelBucket, prefix);
+        const activePrefix = manifest && modelVersionPrefix(manifest.entryKey);
+        if (!manifest || !activePrefix) {
+          return jsonResponse({ error: '没有可由后台删除的版本，手动上传的文件请在 R2 中管理。' }, 409);
         }
+        if (url.searchParams.get('entryKey') !== manifest.entryKey) {
+          return jsonResponse({ error: '当前版本已变更，请刷新后重新确认。' }, 409);
+        }
+        const deletedCount = await removeManifestFiles(modelBucket, manifest);
+        await modelBucket.delete(MODEL_R2_MANIFEST_KEY);
         return jsonResponse({ ok: true, deletedCount });
       } catch (err) {
         return jsonResponse(
@@ -2069,7 +2135,7 @@ async function handleAdminRoute(request: Request, env: Env, url: URL): Promise<R
     }
     const rawKey = url.searchParams.get('key') || '';
     const key = normalizeModelR2Key(rawKey, true);
-    if (!key || !key.startsWith('mmd/')) {
+    if (!key || !modelVersionPrefix(key)) {
       return jsonResponse({ error: '非法文件路径或不支持的文件扩展名' }, 400);
     }
     const contentLen = Number(request.headers.get('Content-Length') || '0');
@@ -2080,25 +2146,12 @@ async function handleAdminRoute(request: Request, env: Env, url: URL): Promise<R
       const contentType = guessModelAssetContentType(key);
       // Stream directly to R2 when Content-Length is known & bounded (avoids 2x RAM spike on large .pmx files)
       if (request.body && Number.isFinite(contentLen) && contentLen > 0 && contentLen <= MAX_MODEL_FILE_BYTES) {
-        let streamedBytes = 0;
-        const limiter = new TransformStream<Uint8Array, Uint8Array>({
-          transform(chunk, controller) {
-            streamedBytes += chunk.byteLength;
-            if (streamedBytes > MAX_MODEL_FILE_BYTES) {
-              controller.error(new Error('MODEL_FILE_TOO_LARGE'));
-              return;
-            }
-            controller.enqueue(chunk);
-          },
-        });
-        await modelBucket.put(key, request.body.pipeThrough(limiter), {
-          httpMetadata: { contentType },
-        });
-        if (streamedBytes === 0) {
-          await modelBucket.delete(key);
-          return jsonResponse({ error: '文件内容为空' }, 400);
-        }
-        return jsonResponse({ ok: true, key, size: streamedBytes });
+        const { readable, writable } = new FixedLengthStream(contentLen);
+        await Promise.all([
+          request.body.pipeTo(writable),
+          modelBucket.put(key, readable, { httpMetadata: { contentType } }),
+        ]);
+        return jsonResponse({ ok: true, key, size: contentLen });
       }
 
       const bytes = await readBytesWithLimit(new Response(request.body), MAX_MODEL_FILE_BYTES);
@@ -2113,9 +2166,6 @@ async function handleAdminRoute(request: Request, env: Env, url: URL): Promise<R
       });
       return jsonResponse({ ok: true, key, size: bytes.byteLength });
     } catch (err) {
-      if (err instanceof Error && err.message === 'MODEL_FILE_TOO_LARGE') {
-        return jsonResponse({ error: `单文件体积超出限制（最大 ${Math.round(MAX_MODEL_FILE_BYTES / 1024 / 1024)} MB）` }, 413);
-      }
       return jsonResponse(
         { error: err instanceof Error ? `写入 R2 失败：${err.message}` : '写入 R2 失败' },
         502
@@ -2144,8 +2194,9 @@ async function handleAdminRoute(request: Request, env: Env, url: URL): Promise<R
     }
 
     const entryKey = normalizeModelR2Key(typeof body.entryKey === 'string' ? body.entryKey : '', true);
-    if (!entryKey || !entryKey.startsWith('mmd/') || !/\.(pmx|pmd)$/i.test(entryKey)) {
-      return jsonResponse({ error: '入口模型路径无效，必须为 mmd/ 下的 .pmx 或 .pmd 文件' }, 400);
+    const versionDir = entryKey && modelVersionPrefix(entryKey);
+    if (!entryKey || !versionDir || !/\.(pmx|pmd)$/i.test(entryKey)) {
+      return jsonResponse({ error: '入口模型必须位于独立的上传版本目录。' }, 400);
     }
 
     if (Array.isArray(body.files) && body.files.length > MAX_MODEL_MANIFEST_FILES) {
@@ -2159,14 +2210,15 @@ async function handleAdminRoute(request: Request, env: Env, url: URL): Promise<R
 
     const cleanFiles: Array<{ key: string; size: number }> = [];
     const seenFiles = new Set<string>();
-    const keepKeys = new Set<string>([MODEL_R2_MANIFEST_KEY, entryKey]);
     if (Array.isArray(body.files)) {
       for (const item of body.files) {
         if (!item || typeof item.key !== 'string') continue;
         const normalized = normalizeModelR2Key(item.key, true);
-        if (!normalized || !normalized.startsWith('mmd/') || seenFiles.has(normalized)) continue;
+        if (!normalized || !normalized.startsWith(versionDir)) {
+          return jsonResponse({ error: '清单中的文件必须属于同一版本。' }, 400);
+        }
+        if (seenFiles.has(normalized)) continue;
         seenFiles.add(normalized);
-        keepKeys.add(normalized);
         cleanFiles.push({
           key: normalized,
           size: Math.max(0, Math.round(Number(item.size) || 0)),
@@ -2188,7 +2240,9 @@ async function handleAdminRoute(request: Request, env: Env, url: URL): Promise<R
       updatedAt: new Date().toISOString(),
     };
 
+    let previous: ModelR2Manifest | null;
     try {
+      previous = await readModelR2Manifest(modelBucket, true);
       await modelBucket.put(MODEL_R2_MANIFEST_KEY, JSON.stringify(manifest), {
         httpMetadata: { contentType: 'application/json; charset=utf-8' },
       });
@@ -2201,7 +2255,9 @@ async function handleAdminRoute(request: Request, env: Env, url: URL): Promise<R
 
     let cleanedCount = 0;
     try {
-      cleanedCount = await deleteR2PrefixObjects(modelBucket, 'mmd/', keepKeys);
+      if (previous && modelVersionPrefix(previous.entryKey) !== versionDir) {
+        cleanedCount = await removeManifestFiles(modelBucket, previous);
+      }
     } catch {
       // Non-fatal: active manifest already points to the new versioned folder
     }
@@ -2698,18 +2754,9 @@ export function isValidLikeId(id: string): boolean {
   return /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$/.test(id) && !id.includes('..');
 }
 
-async function readLikeCount(kv: KVNamespaceLike, id: string): Promise<number> {
-  try {
-    const raw = await kv.get(`${LIKE_KEY_PREFIX}${id}`);
-    const parsed = raw !== null ? Number(raw) : 0;
-    return Number.isFinite(parsed) && parsed >= 0 ? Math.floor(parsed) : 0;
-  } catch {
-    return 0;
-  }
-}
-
 async function handleLikesRoute(request: Request, env: Env, url: URL): Promise<Response> {
   const kv = getSiteKv(env);
+  const counters = env.MOMENT_LIKES_DO;
 
   // GET /api/likes?ids=id1,id2,...
   if (request.method === 'GET' || request.method === 'HEAD') {
@@ -2724,15 +2771,15 @@ async function handleLikesRoute(request: Request, env: Env, url: URL): Promise<R
     ).slice(0, MAX_LIKE_IDS_PER_QUERY);
 
     const counts: Record<string, number> = {};
-    if (!kv || ids.length === 0) {
-      for (const id of ids) counts[id] = 0;
-      return jsonResponse({ persisted: Boolean(kv), counts }, 200, 'no-store');
+    if (!kv && !counters) return jsonResponse({ persisted: false, counts });
+    try {
+      const values = await Promise.all(ids.map(id =>
+        counters ? requestLikeCount(counters, id) : readLegacyCount(env, id)
+      ));
+      ids.forEach((id, i) => { counts[id] = values[i]; });
+    } catch {
+      return jsonResponse({ persisted: false, error: '暂时无法读取点赞数' }, 503);
     }
-
-    const values = await Promise.all(ids.map((id) => readLikeCount(kv, id)));
-    ids.forEach((id, i) => {
-      counts[id] = values[i];
-    });
     return jsonResponse({ persisted: true, counts }, 200, 'no-store');
   }
 
@@ -2748,36 +2795,27 @@ async function handleLikesRoute(request: Request, env: Env, url: URL): Promise<R
       return jsonResponse({ error: '操作过于频繁，请稍后再试' }, 429);
     }
 
-    let body: { id?: string; action?: string };
+    let body: { id?: string; action?: string; operation?: string };
     try {
-      body = (await request.json()) as { id?: string; action?: string };
+      body = (await request.json()) as typeof body;
     } catch {
       return jsonResponse({ error: 'Invalid JSON body' }, 400);
     }
 
-    const id = typeof body.id === 'string' ? body.id.trim() : '';
-    const action = body.action === 'unlike' ? 'unlike' : 'like';
-    if (!isValidLikeId(id)) {
-      return jsonResponse({ error: 'Invalid moment id' }, 400);
+    const id = typeof body?.id === 'string' ? body.id.trim() : '';
+    if (!isValidLikeId(id) || (body.action !== 'like' && body.action !== 'unlike')) {
+      return jsonResponse({ error: 'Invalid moment or action' }, 400);
     }
-
-    if (!kv) {
-      return jsonResponse(
-        {
-          persisted: false,
-          id,
-          count: null,
-          error: 'SITE_KV binding not configured yet',
-        },
-        200,
-        'no-store'
-      );
+    if (body.operation !== undefined && (typeof body.operation !== 'string' || !/^[a-f0-9-]{36}$/.test(body.operation))) {
+      return jsonResponse({ error: 'Invalid operation' }, 400);
     }
-
-    const current = await readLikeCount(kv, id);
-    const next = action === 'unlike' ? Math.max(0, current - 1) : current + 1;
-    await kv.put(`${LIKE_KEY_PREFIX}${id}`, String(next));
-    return jsonResponse({ persisted: true, id, count: next }, 200, 'no-store');
+    if (!counters) return jsonResponse({ persisted: false, error: '点赞计数服务未配置' }, 503);
+    try {
+      const count = await requestLikeCount(counters, id, body.action, body.operation);
+      return jsonResponse({ persisted: true, id, count });
+    } catch {
+      return jsonResponse({ persisted: false, error: '暂时无法保存点赞' }, 503);
+    }
   }
 
   return jsonResponse({ error: 'Method Not Allowed' }, 405);
@@ -4876,9 +4914,9 @@ async function handlePostUnlockRoute(request: Request, env: Env, url: URL): Prom
   if (!kv) {
     return jsonResponse({ ok: false, error: '站点尚未配置私有 KV 存储' }, 503, 'no-store');
   }
-  let body: { slug?: string; password?: string };
+  let body: { slug?: string; password?: string; revision?: string };
   try {
-    body = (await request.json()) as { slug?: string; password?: string };
+    body = (await request.json()) as { slug?: string; password?: string; revision?: string };
   } catch {
     return jsonResponse({ ok: false, error: '请求格式错误' }, 400, 'no-store');
   }
@@ -4887,8 +4925,11 @@ async function handlePostUnlockRoute(request: Request, env: Env, url: URL): Prom
   if (!slug || !/^[a-zA-Z0-9._-]{1,80}$/.test(slug) || slug.includes('..')) {
     return jsonResponse({ ok: false, error: '文章标识无效' }, 400, 'no-store');
   }
-  if (!password || password.length > 128) {
-    return jsonResponse({ ok: false, error: '请输入访问密码' }, 400, 'no-store');
+  if (!password || password.length > POST_PASSWORD_MAX) {
+    return jsonResponse({ ok: false, error: `请输入 1 至 ${POST_PASSWORD_MAX} 个字符的访问密码。` }, 400);
+  }
+  if (body.revision !== undefined && (typeof body.revision !== 'string' || !REVISION_PATTERN.test(body.revision))) {
+    return jsonResponse({ ok: false, error: '文章版本无效' }, 400);
   }
 
   const clientIp = (request.headers.get('CF-Connecting-IP') || 'unknown').trim();
@@ -4898,8 +4939,20 @@ async function handlePostUnlockRoute(request: Request, env: Env, url: URL): Prom
 
   let record: PrivateKvPostRecord | null = null;
   try {
-    const raw = await kv.get(`${PRIVATE_POST_KV_PREFIX}${slug}`);
-    if (raw) record = JSON.parse(raw) as PrivateKvPostRecord;
+    let revision = body.revision;
+    // Only follow same-article redirects and bound the work on rapid edits.
+    for (let hop = 0; hop < 4; hop++) {
+      const raw = await kv.get(privatePostKey(slug, revision));
+      if (!raw) break;
+      const value = JSON.parse(raw) as PrivateKvPostRecord | { nextRevision: string };
+      if ('nextRevision' in value) {
+        if (typeof value.nextRevision !== 'string' || !REVISION_PATTERN.test(value.nextRevision)) break;
+        revision = value.nextRevision;
+        continue;
+      }
+      if (value.version === 1 && value.slug === slug) record = value;
+      break;
+    }
   } catch {
     return jsonResponse({ ok: false, error: '读取私密文章失败，请稍后重试' }, 500, 'no-store');
   }
@@ -5032,7 +5085,7 @@ async function processCoListenRoomMutation(
     reactions: pruneRoomReactions(existingInput.reactions, now),
     queue: sanitizeRoomQueue(existingInput.queue),
   };
-  syncRoomMembers(existing, now, undefined);
+  const { changed: membershipChanged } = syncRoomMembers(existing, now);
 
   if (action === 'join') {
     const alreadyActive = hasOwn(existing.members, peerId);
@@ -5121,7 +5174,7 @@ async function processCoListenRoomMutation(
     return {
       status: 200,
       mutated: true,
-      shouldBroadcast: action === 'rename' || prevMembersSig !== nextMembersSig,
+      shouldBroadcast: membershipChanged || action === 'rename' || prevMembersSig !== nextMembersSig,
       nextRoom: existing,
       payload: {
         ok: true,
@@ -6299,14 +6352,15 @@ function buildModelAssetUrl(entryKey: string): string {
   return `/api/model-asset/${encodedPath}`;
 }
 
-async function readModelR2Manifest(bucket: R2BucketLike): Promise<ModelR2Manifest | null> {
+async function readModelR2Manifest(bucket: R2BucketLike, strict = false): Promise<ModelR2Manifest | null> {
   try {
     const obj = await bucket.get(MODEL_R2_MANIFEST_KEY);
     if (!obj) return null;
     const raw = (await new Response(obj.body).json()) as Partial<ModelR2Manifest>;
-    if (!raw || typeof raw.entryKey !== 'string') return null;
-    const validEntry = normalizeModelR2Key(raw.entryKey, true);
-    if (!validEntry) return null;
+    const validEntry = typeof raw?.entryKey === 'string' && normalizeModelR2Key(raw.entryKey, true);
+    if (!validEntry || (strict && (!Array.isArray(raw.files) || raw.version !== 1))) {
+      throw new Error('模型清单不完整，请先检查 R2 中的清单文件。');
+    }
     return {
       version: 1,
       modelName: typeof raw.modelName === 'string' && raw.modelName.trim() ? raw.modelName.trim() : '3D 模型',
@@ -6315,53 +6369,35 @@ async function readModelR2Manifest(bucket: R2BucketLike): Promise<ModelR2Manifes
       totalBytes: Number.isFinite(raw.totalBytes) ? Number(raw.totalBytes) : 0,
       updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : '',
     };
-  } catch {
+  } catch (err) {
+    if (strict) throw err;
     return null;
   }
 }
 
-async function deleteR2PrefixObjects(
-  bucket: R2BucketLike,
-  prefix: string,
-  keepKeys: Set<string>
-): Promise<number> {
-  let deleted = 0;
-  let cursor: string | undefined = undefined;
-  for (let page = 0; page < 20; page++) {
-    const listed = await bucket.list({ prefix, cursor, limit: 1000 });
-    const toDelete = listed.objects.map((o) => o.key).filter((k) => !keepKeys.has(k));
-    for (let i = 0; i < toDelete.length; i += 1000) {
-      const batch = toDelete.slice(i, i + 1000);
-      if (batch.length > 0) {
-        await bucket.delete(batch);
-        deleted += batch.length;
-      }
-    }
-    if (!listed.truncated || !listed.cursor) break;
-    cursor = listed.cursor;
-  }
-  return deleted;
+const MODEL_VERSION_DIR = /^mmd\/v-[a-z0-9_-]{3,40}\/$/;
+
+function modelVersionPrefix(entryKey: string): string | null {
+  const prefix = entryKey.split('/').slice(0, 2).join('/') + '/';
+  return MODEL_VERSION_DIR.test(prefix) ? prefix : null;
 }
 
-async function deleteR2AllowedModelObjects(bucket: R2BucketLike, prefix: string): Promise<number> {
-  let deleted = 0;
-  let cursor: string | undefined = undefined;
-  for (let page = 0; page < 20; page++) {
-    const listed = await bucket.list({ prefix: prefix || undefined, cursor, limit: 1000 });
-    const toDelete = listed.objects
-      .map((o) => o.key)
-      .filter((k) => Boolean(normalizeModelR2Key(k, true)));
-    for (let i = 0; i < toDelete.length; i += 1000) {
-      const batch = toDelete.slice(i, i + 1000);
-      if (batch.length > 0) {
-        await bucket.delete(batch);
-        deleted += batch.length;
-      }
+async function deleteModelFiles(bucket: R2BucketLike, prefix: string, keys: unknown[]): Promise<number> {
+  if (!MODEL_VERSION_DIR.test(prefix)) throw new Error('无法清理未托管的模型目录。');
+  const owned = new Set<string>();
+  for (const key of keys) {
+    if (typeof key === 'string' && key.startsWith(prefix) && normalizeModelR2Key(key, true) === key) {
+      owned.add(key);
     }
-    if (!listed.truncated || !listed.cursor) break;
-    cursor = listed.cursor;
   }
-  return deleted;
+  if (owned.size) await bucket.delete([...owned]);
+  return owned.size;
+}
+
+async function removeManifestFiles(bucket: R2BucketLike, manifest: ModelR2Manifest): Promise<number> {
+  const prefix = modelVersionPrefix(manifest.entryKey);
+  if (!prefix) return 0;
+  return deleteModelFiles(bucket, prefix, [manifest.entryKey, ...manifest.files.map((file) => file?.key)]);
 }
 
 function getModelR2Bucket(env: Env): R2BucketLike | undefined {
