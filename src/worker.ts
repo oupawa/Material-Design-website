@@ -98,6 +98,7 @@ interface R2BucketLike {
 
 interface Env {
   ASSETS: FetcherLike;
+  WORKER_PREVIEW?: string;
   SITE_KV?: KVNamespaceLike;
   SPONSORS_KV?: KVNamespaceLike;
   MUSIC_ROOM_DO?: DurableObjectNamespace;
@@ -6149,12 +6150,13 @@ const HTML_CONTENT_SECURITY_POLICY = [
   "form-action 'self'",
 ].join('; ');
 
-function withSecurityHeaders(response: Response, url: URL): Response {
+function withSecurityHeaders(response: Response, url: URL, isPreview: boolean): Response {
   // Never wrap 101 WebSocket Switching Protocols responses (would strip webSocket handle & throw in workerd)
   if (response.status === 101 || (response as unknown as { webSocket?: unknown }).webSocket) {
     return response;
   }
   const headers = new Headers(response.headers);
+  if (isPreview) headers.set('X-Robots-Tag', 'noindex, nofollow');
   if (!headers.has('X-Content-Type-Options')) {
     headers.set('X-Content-Type-Options', 'nosniff');
   }
@@ -6899,6 +6901,6 @@ export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContextLike): Promise<Response> {
     const url = new URL(request.url);
     const response = await routeWorkerRequest(request, env, ctx, url);
-    return withSecurityHeaders(response, url);
+    return withSecurityHeaders(response, url, env.WORKER_PREVIEW === 'true');
   },
 };

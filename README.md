@@ -128,3 +128,11 @@ Markdown 内容目录：
   npx wrangler login
   pnpm run cf:deploy
   ```
+
+### 4. Pull Request 预览
+
+Workers Builds 在非生产分支执行 `pnpm run build` 和 `npx wrangler preview`。生产分支 `main` 继续使用 `npx wrangler deploy`。预览地址由 Cloudflare 中的自定义域名设置提供，仓库保留 `workers_dev: false` 和 `preview_urls: false`。
+
+每个预览使用独立的「一起听」房间和点赞计数，点赞从零开始。预览不绑定生产 KV、R2 或后台发布凭据，因此不能解锁生产私密文章、读取线上模型或向仓库发布内容。Turnstile 沿用 Cloudflare 的预览基础配置。
+
+预览页面返回 `X-Robots-Tag: noindex, nofollow`。链接默认公开，需要限制访问时请配置 [Cloudflare Access](https://developers.cloudflare.com/workers/previews/custom-domains/)。
