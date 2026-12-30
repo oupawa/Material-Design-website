@@ -1,6 +1,7 @@
 import { DurableObject, type DurableObjectNamespace } from 'cloudflare:workers';
 
 interface CounterEnv {
+  WORKER_PREVIEW?: string;
   SITE_KV?: { get(key: string): Promise<string | null> };
   SPONSORS_KV?: { get(key: string): Promise<string | null> };
 }
@@ -11,6 +12,8 @@ interface LikeState {
 }
 
 export async function readLegacyCount(env: CounterEnv, id: string): Promise<number> {
+  // Each preview starts with its own empty counters and has no production KV.
+  if (env.WORKER_PREVIEW === 'true') return 0;
   const kv = env.SITE_KV ?? env.SPONSORS_KV;
   if (!kv) throw new Error('Missing KV binding for legacy count');
   const raw = await kv.get(`moment_like_v1:${id}`);
