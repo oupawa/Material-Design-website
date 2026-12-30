@@ -14,6 +14,7 @@ import {
   type EncryptedPayload,
 } from '../../utils/crypto';
 import { footerConfig, siteConfig } from '../../config';
+import { POST_PASSWORD_MAX } from '../../utils/postPolicy';
 
 export async function getStaticPaths() {
   const posts = await getPublishedPosts();
@@ -40,7 +41,7 @@ const { data } = post.entry;
 const related = getRelatedPosts(post, allPosts, 3);
 
 const isKvEncrypted = Boolean(data.encrypted && data.encryptedStorage === 'kv');
-const isEncrypted = isKvEncrypted || Boolean(data.encrypted && (data.encryptedPayload || data.password));
+const isEncrypted = data.encrypted;
 let encryptedPayload: EncryptedPayload | null = null;
 let ContentComponent: any = null;
 let headings: Array<{ depth: number; slug: string; text: string }> = [];
@@ -52,6 +53,8 @@ if (isEncrypted) {
     } else if (data.password) {
       const safeHtml = renderEncryptedMarkdownToHtml(post.entry.body || '');
       encryptedPayload = await encryptPostHtml(safeHtml, data.password);
+    } else {
+      throw new Error(`Missing encrypted payload for ${post.slug}`);
     }
   }
 } else {
@@ -173,7 +176,7 @@ const hasToc = tocHeadings.length > 0;
             </div>
 
             <!-- Article Body OR Private KV / AES-GCM Encrypted Gate -->
-            {isEncrypted && (isKvEncrypted || encryptedPayload) ? (
+            {isEncrypted ? (
               <>
                 <div
                   id="encrypted-gate"
@@ -181,6 +184,7 @@ const hasToc = tocHeadings.length > 0;
                   data-mode={isKvEncrypted ? 'kv' : 'inline'}
                   data-payload={encryptedPayload ? JSON.stringify(encryptedPayload) : ''}
                   data-slug={post.slug}
+                  data-revision={data.privateRevision}
                 >
                   <div class="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-tertiary-container text-on-tertiary-container">
                     <Icon name="lock" size={28} />
@@ -199,6 +203,7 @@ const hasToc = tocHeadings.length > 0;
                     <input
                       id="decrypt-password-input"
                       type="password"
+                      maxlength={isKvEncrypted ? POST_PASSWORD_MAX : undefined}
                       required
                       placeholder="输入访问密码..."
                       class="h-11 flex-1 rounded-full border border-outline bg-surface-container-lowest px-5 text-sm text-on-surface focus:border-primary focus:outline-none"
@@ -762,6 +767,8 @@ const hasToc = tocHeadings.length > 0;
       const mode = gate.dataset.mode === 'kv' ? 'kv' : 'inline';
       const payload = mode === 'inline' ? (JSON.parse(gate.dataset.payload || '{}') as EncryptedPayload) : null;
       const slugKey = gate.dataset.slug || '';
+      const revision = gate.dataset.revision;
+      const cacheKey = revision ? `${slugKey}:${revision}` : slugKey;
       const submitBtn = decryptForm.querySelector<HTMLButtonElement>('button[type="submit"]');
       const legacyKey = `lumina_unlocked_${slugKey}`;
       try {
@@ -778,7 +785,7 @@ const hasToc = tocHeadings.length > 0;
         enhanceArticleDom(decryptedBody);
       };
 
-      const memCached = slugKey ? win.__LUMINA_UNLOCKED_POSTS__.get(slugKey) : undefined;
+      const memCached = slugKey ? win.__LUMINA_UNLOCKED_POSTS__.get(cacheKey) : undefined;
       if (memCached) {
         revealHtml(memCached);
       }
@@ -792,7 +799,7 @@ const hasToc = tocHeadings.length > 0;
             const res = await fetch('/api/posts/unlock', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ slug: slugKey, password: pw }),
+              body: JSON.stringify({ slug: slugKey, password: pw, revision }),
             });
             const ct = (res.headers.get('content-type') || '').toLowerCase();
             const data = ct.includes('application/json')
@@ -807,7 +814,7 @@ const hasToc = tocHeadings.length > 0;
           } else {
             throw new Error('缺少加密数据');
           }
-          if (slugKey) win.__LUMINA_UNLOCKED_POSTS__?.set(slugKey, html);
+          if (slugKey) win.__LUMINA_UNLOCKED_POSTS__?.set(cacheKey, html);
           revealHtml(html);
         } catch (err) {
           if (!silent && errEl) {

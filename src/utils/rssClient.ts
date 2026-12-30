@@ -332,6 +332,12 @@ export function makeRssItemKey(feedId: string, item: Pick<RssFeedItem, 'link' | 
   return `${feedId}::${(item.link || item.title || '').trim()}`;
 }
 
+// A saved index is only meaningful for legacy links that have no item key.
+export function resolveRssItemIndex(feedId: string, items: RssFeedItem[], key: string, index: number): number {
+  if (key) return items.findIndex((item) => makeRssItemKey(feedId, item) === key);
+  return items.length ? Math.max(0, Math.min(items.length - 1, index)) : -1;
+}
+
 export function getReadRssKeys(): Set<string> {
   try {
     const raw = localStorage.getItem(RSS_READ_KEY);

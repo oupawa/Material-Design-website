@@ -50,3 +50,9 @@ declare class WebSocketPair {
   1: WebSocket;
   constructor();
 }
+
+declare class FixedLengthStream {
+  constructor(length: number);
+  readonly readable: ReadableStream<Uint8Array>;
+  readonly writable: WritableStream<Uint8Array>;
+}
