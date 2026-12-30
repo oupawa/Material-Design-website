@@ -20,6 +20,13 @@ Thumbs.db
 *.log
 _tmp_*
 
+# Machine-specific collaboration settings and notes
+/AGENTS.override.md
+/.codex/hooks.json
+/.agents/hooks.json
+/.agents/rules/sonetto-handoff.md
+/协作记录.md
+
 # Private local 3D / MMD models (never commit distributed models to public Git)
 local-models/
 public/local-models/
