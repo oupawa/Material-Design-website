@@ -6,6 +6,10 @@ declare module 'cloudflare:workers' {
   }
 
   export interface DurableObjectStorage {
+    readonly kv: {
+      get<T = unknown>(key: string): T | undefined;
+      put<T = unknown>(key: string, value: T): void;
+    };
     get<T = unknown>(key: string): Promise<T | undefined>;
     put<T = unknown>(key: string, value: T): Promise<void>;
     delete(key: string): Promise<boolean>;

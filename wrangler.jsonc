@@ -36,6 +36,10 @@
       {
         "name": "MUSIC_ROOM_DO",
         "class_name": "MusicRoomDO"
+      },
+      {
+        "name": "MOMENT_LIKES_DO",
+        "class_name": "MomentLikesDO"
       }
     ]
   },
@@ -43,6 +47,10 @@
     {
       "tag": "v1",
       "new_sqlite_classes": ["MusicRoomDO"]
+    },
+    {
+      "tag": "v2-moment-likes",
+      "new_sqlite_classes": ["MomentLikesDO"]
     }
   ],
   "r2_buckets": [

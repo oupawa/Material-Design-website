@@ -41,7 +41,7 @@ before(async () => {
       resolveDir: process.cwd(),
       contents: `
         import worker from './src/worker.ts';
-        export { MusicRoomDO } from './src/worker.ts';
+        export { MusicRoomDO, MomentLikesDO } from './src/worker.ts';
         export default {
           fetch(request, env, ctx) {
             const failure = request.headers.get('x-test-failure');
@@ -70,6 +70,7 @@ before(async () => {
       config: {
         name: 'fixture',
         compatibilityDate: '2026-01-01',
+        exports: { MomentLikesDO: { type: 'durable-object', storage: 'sqlite' } },
         manifest: {
           mainModule: 'worker.mjs',
           modules: { 'worker.mjs': { type: 'esm', contents: bundle.outputFiles[0].text } },
@@ -80,6 +81,7 @@ before(async () => {
           GITHUB_REPO: { type: 'text', value: 'fixture/site' },
           SITE_KV: { type: 'kv', id: 'fixture' },
           MODEL_R2: { type: 'r2', name: 'fixture' },
+          MOMENT_LIKES_DO: { type: 'durable-object', worker: 'fixture', exportName: 'MomentLikesDO' },
         },
       },
       dev: { outboundService: { type: 'fetcher', handler: mockGitHub } },
@@ -221,4 +223,23 @@ test('model cleanup only removes the selected manifest version', async () => {
   assert.equal((await clear('?entryKey=' + current)).status, 200);
   assert.equal(await bucket.head(current), null);
   for (const key of preserved) assert.ok(await bucket.head(key), key);
+});
+
+test('concurrent likes preserve the KV baseline, deduplicate retries and support unlike', async () => {
+  const id = 'moment-01';
+  await kv.put('moment_like_v1:' + id, '37');
+  const change = async (action, operation = crypto.randomUUID()) => {
+    const res = await call('/api/likes', { id, action, operation });
+    const data = await res.json();
+    assert.equal(res.status, 200, JSON.stringify(data));
+    return data.count;
+  };
+  const counts = await Promise.all(Array.from({ length: 8 }, () => change('like')));
+  assert.deepEqual(counts.sort((a, b) => a - b), [38, 39, 40, 41, 42, 43, 44, 45]);
+  const operation = crypto.randomUUID();
+  assert.equal(await change('unlike', operation), 44);
+  assert.equal(await change('unlike', operation), 44);
+  const read = await call('/api/likes?ids=moment-01,other');
+  assert.deepEqual((await read.json()).counts, { [id]: 44, other: 0 });
+  assert.equal(await kv.get('moment_like_v1:' + id), '37');
 });

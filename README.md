@@ -102,8 +102,9 @@ Markdown 内容目录：
 
 ### 1. 绑定资源
 在 Cloudflare Dashboard 或 `wrangler.jsonc` 中配置：
-- `SITE_KV` 存放密码保护文章的正文和密码校验信息、动态点赞数以及 RSS、壁纸、赞助等缓存。
+- `SITE_KV` 存放密码保护文章的正文和密码校验信息、历史点赞数以及 RSS、壁纸、赞助等缓存。
 - `MUSIC_ROOM_DO` 绑定 `MusicRoomDO`，负责「一起听」房间状态和 WebSocket 同步。未绑定时使用 KV 和轮询。
+- `MOMENT_LIKES_DO` 绑定 `MomentLikesDO`。部署时保留 `wrangler.jsonc` 里的 `v1` 和 `v2-moment-likes` 两项迁移。每条动态在第一次成功写入时从 KV 继承原有计数，后续读写使用 Durable Object。原 KV 值保留，回退旧版本前需核对并同步新增计数。缺少绑定时仅允许读取历史数据。
 - `MODEL_R2` 绑定关闭公开访问的模型存储桶。后台只清理对应 `mmd/v-…/` 版本清单中的模型和贴图。手动上传的文件请在 R2 中管理。
 
 #### 发布密码保护文章

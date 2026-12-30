@@ -38,10 +38,14 @@ import {
   type DurableObjectState,
 } from 'cloudflare:workers';
 import { parse as parseYaml } from 'yaml';
+import { readLegacyCount, requestLikeCount } from './worker/momentLikes';
+import { MAX_LIKE_IDS_PER_QUERY } from './utils/momentLikes';
 import {
   INLINE_PLACEHOLDER, KV_PLACEHOLDER, POST_PASSWORD_MAX, REVISION_PATTERN,
   isPostPlaceholder, protectionError,
 } from './utils/postPolicy';
+
+export { MomentLikesDO } from './worker/momentLikes';
 
 interface FetcherLike {
   fetch(input: Request | string, init?: RequestInit): Promise<Response>;
@@ -97,6 +101,7 @@ interface Env {
   SITE_KV?: KVNamespaceLike;
   SPONSORS_KV?: KVNamespaceLike;
   MUSIC_ROOM_DO?: DurableObjectNamespace;
+  MOMENT_LIKES_DO?: DurableObjectNamespace;
   MODEL_R2?: R2BucketLike;
   'sonetto-model-base'?: R2BucketLike;
   MODEL_ASSET_ENTRY?: string;
@@ -172,8 +177,6 @@ const BUILTIN_RANDOM_WALLPAPER_APIS: Record<string, { pc: string; mobile: string
 const CACHE_TTL_SECONDS = 300;
 const KV_CACHE_KEY = 'afdian_sponsors_v1';
 const EDGE_CACHE_URL = 'https://sponsors-cache.sonetto.internal/v1/afdian';
-const LIKE_KEY_PREFIX = 'moment_like_v1:';
-const MAX_LIKE_IDS_PER_QUERY = 60;
 
 const DEFAULT_GITHUB_REPO = 'oupawa/Material-Design-website';
 const DEFAULT_GITHUB_BRANCH = 'main';
@@ -2751,18 +2754,9 @@ export function isValidLikeId(id: string): boolean {
   return /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$/.test(id) && !id.includes('..');
 }
 
-async function readLikeCount(kv: KVNamespaceLike, id: string): Promise<number> {
-  try {
-    const raw = await kv.get(`${LIKE_KEY_PREFIX}${id}`);
-    const parsed = raw !== null ? Number(raw) : 0;
-    return Number.isFinite(parsed) && parsed >= 0 ? Math.floor(parsed) : 0;
-  } catch {
-    return 0;
-  }
-}
-
 async function handleLikesRoute(request: Request, env: Env, url: URL): Promise<Response> {
   const kv = getSiteKv(env);
+  const counters = env.MOMENT_LIKES_DO;
 
   // GET /api/likes?ids=id1,id2,...
   if (request.method === 'GET' || request.method === 'HEAD') {
@@ -2777,15 +2771,15 @@ async function handleLikesRoute(request: Request, env: Env, url: URL): Promise<R
     ).slice(0, MAX_LIKE_IDS_PER_QUERY);
 
     const counts: Record<string, number> = {};
-    if (!kv || ids.length === 0) {
-      for (const id of ids) counts[id] = 0;
-      return jsonResponse({ persisted: Boolean(kv), counts }, 200, 'no-store');
+    if (!kv && !counters) return jsonResponse({ persisted: false, counts });
+    try {
+      const values = await Promise.all(ids.map(id =>
+        counters ? requestLikeCount(counters, id) : readLegacyCount(env, id)
+      ));
+      ids.forEach((id, i) => { counts[id] = values[i]; });
+    } catch {
+      return jsonResponse({ persisted: false, error: '暂时无法读取点赞数' }, 503);
     }
-
-    const values = await Promise.all(ids.map((id) => readLikeCount(kv, id)));
-    ids.forEach((id, i) => {
-      counts[id] = values[i];
-    });
     return jsonResponse({ persisted: true, counts }, 200, 'no-store');
   }
 
@@ -2801,36 +2795,27 @@ async function handleLikesRoute(request: Request, env: Env, url: URL): Promise<R
       return jsonResponse({ error: '操作过于频繁，请稍后再试' }, 429);
     }
 
-    let body: { id?: string; action?: string };
+    let body: { id?: string; action?: string; operation?: string };
     try {
-      body = (await request.json()) as { id?: string; action?: string };
+      body = (await request.json()) as typeof body;
     } catch {
       return jsonResponse({ error: 'Invalid JSON body' }, 400);
     }
 
-    const id = typeof body.id === 'string' ? body.id.trim() : '';
-    const action = body.action === 'unlike' ? 'unlike' : 'like';
-    if (!isValidLikeId(id)) {
-      return jsonResponse({ error: 'Invalid moment id' }, 400);
+    const id = typeof body?.id === 'string' ? body.id.trim() : '';
+    if (!isValidLikeId(id) || (body.action !== 'like' && body.action !== 'unlike')) {
+      return jsonResponse({ error: 'Invalid moment or action' }, 400);
     }
-
-    if (!kv) {
-      return jsonResponse(
-        {
-          persisted: false,
-          id,
-          count: null,
-          error: 'SITE_KV binding not configured yet',
-        },
-        200,
-        'no-store'
-      );
+    if (body.operation !== undefined && (typeof body.operation !== 'string' || !/^[a-f0-9-]{36}$/.test(body.operation))) {
+      return jsonResponse({ error: 'Invalid operation' }, 400);
     }
-
-    const current = await readLikeCount(kv, id);
-    const next = action === 'unlike' ? Math.max(0, current - 1) : current + 1;
-    await kv.put(`${LIKE_KEY_PREFIX}${id}`, String(next));
-    return jsonResponse({ persisted: true, id, count: next }, 200, 'no-store');
+    if (!counters) return jsonResponse({ persisted: false, error: '点赞计数服务未配置' }, 503);
+    try {
+      const count = await requestLikeCount(counters, id, body.action, body.operation);
+      return jsonResponse({ persisted: true, id, count });
+    } catch {
+      return jsonResponse({ persisted: false, error: '暂时无法保存点赞' }, 503);
+    }
   }
 
   return jsonResponse({ error: 'Method Not Allowed' }, 405);
