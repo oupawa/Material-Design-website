@@ -187,6 +187,27 @@ test('password length is enforced before publishing', async () => {
   assert.equal((await call('/api/posts/unlock', { slug, revision, password })).status, 200);
 });
 
+test('model discovery skips staged uploads and preserves encoded filenames', async () => {
+  const staged = 'mmd/v-test/staged.pmx';
+  const manual = 'mmd/中文 50%/sample.pmd';
+  const status = async () => {
+    const response = await call('/api/model-asset/status');
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  try {
+    await bucket.put(staged, 'fixture');
+    assert.equal((await status()).available, false);
+    await bucket.put(manual, 'fixture');
+    const discovered = await status();
+    assert.equal(discovered.available, true);
+    assert.equal(discovered.modelName, 'sample');
+    assert.equal(discovered.modelUrl, '/api/model-asset/mmd/' + encodeURIComponent('中文 50%') + '/sample.pmd');
+  } finally {
+    await bucket.delete([staged, manual]);
+  }
+});
+
 test('R2 accepts known and unknown lengths, and rejects empty uploads', async () => {
   const upload = (key, data, headers = {}) => call(
     '/api/admin/model/file?key=' + encodeURIComponent(key), data, headers, 'PUT'

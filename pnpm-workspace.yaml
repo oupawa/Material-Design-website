@@ -4,3 +4,5 @@ packages:
 allowBuilds:
   esbuild: true
   sharp: true
+  # Use the platform binary from the lockfile, without the fallback installer.
+  workerd: false

@@ -1,4 +1,4 @@
-import { DurableObject, type DurableObjectNamespace } from 'cloudflare:workers';
+import { DurableObject } from 'cloudflare:workers';
 
 interface CounterEnv {
   WORKER_PREVIEW?: string;
@@ -51,7 +51,7 @@ export class MomentLikesDO extends DurableObject<CounterEnv> {
 }
 
 export async function requestLikeCount(
-  namespace: DurableObjectNamespace,
+  namespace: Cloudflare.Env['MOMENT_LIKES_DO'],
   id: string,
   action?: 'like' | 'unlike',
   operation?: string

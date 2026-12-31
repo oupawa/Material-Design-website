@@ -31,13 +31,15 @@
  *   - TURNSTILE_TTL_HOURS   : Optional clearance cookie lifetime in hours (1..168, defaults to 24)
  */
 
-import {
-  DurableObject,
-  type CfWebSocket,
-  type DurableObjectNamespace,
-  type DurableObjectState,
-} from 'cloudflare:workers';
+import { DurableObject } from 'cloudflare:workers';
 import { parse as parseYaml } from 'yaml';
+import {
+  DEFAULT_MODEL_R2_ENTRY, MAX_MODEL_FILE_BYTES, MAX_MODEL_MANIFEST_FILES,
+  MODEL_R2_MANIFEST_KEY, MODEL_VERSION_DIR, buildModelAssetUrl, deleteModelFiles,
+  getModelR2Bucket, guessModelAssetContentType, modelVersionPrefix, normalizeModelR2Key,
+  readModelR2Manifest, removeManifestFiles, resolveActiveModelStatus,
+  type ModelBindings, type ModelR2Manifest,
+} from './worker/modelAssets';
 import { readLegacyCount, requestLikeCount } from './worker/momentLikes';
 import { MAX_LIKE_IDS_PER_QUERY } from './utils/momentLikes';
 import {
@@ -47,65 +49,10 @@ import {
 
 export { MomentLikesDO } from './worker/momentLikes';
 
-interface FetcherLike {
-  fetch(input: Request | string, init?: RequestInit): Promise<Response>;
-}
-
-interface KVNamespaceLike {
-  get(key: string): Promise<string | null>;
-  put(key: string, value: string, options?: { expirationTtl?: number }): Promise<void>;
-  delete(key: string): Promise<void>;
-}
-
-interface ExecutionContextLike {
-  waitUntil(promise: Promise<unknown>): void;
-}
-
-interface R2ObjectLike {
-  key: string;
-  size: number;
-  etag?: string;
-  uploaded?: Date;
-  httpMetadata?: {
-    contentType?: string;
-  };
-}
-
-interface R2ObjectBodyLike {
-  body: ReadableStream<Uint8Array>;
-  size: number;
-  etag?: string;
-  httpMetadata?: {
-    contentType?: string;
-  };
-}
-
-interface R2BucketLike {
-  get(key: string): Promise<R2ObjectBodyLike | null>;
-  head(key: string): Promise<{ size: number; etag?: string; httpMetadata?: { contentType?: string } } | null>;
-  put(
-    key: string,
-    value: ReadableStream<Uint8Array> | ArrayBuffer | ArrayBufferView | string,
-    options?: { httpMetadata?: { contentType?: string } }
-  ): Promise<R2ObjectLike | null>;
-  delete(keys: string | string[]): Promise<void>;
-  list(options?: { prefix?: string; cursor?: string; limit?: number }): Promise<{
-    objects: R2ObjectLike[];
-    truncated: boolean;
-    cursor?: string;
-  }>;
-}
-
-interface Env {
-  ASSETS: FetcherLike;
+interface Env extends ModelBindings, Partial<Pick<Cloudflare.Env, 'SITE_KV' | 'MUSIC_ROOM_DO' | 'MOMENT_LIKES_DO'>> {
+  ASSETS: Cloudflare.Env['ASSETS'];
   WORKER_PREVIEW?: string;
-  SITE_KV?: KVNamespaceLike;
-  SPONSORS_KV?: KVNamespaceLike;
-  MUSIC_ROOM_DO?: DurableObjectNamespace;
-  MOMENT_LIKES_DO?: DurableObjectNamespace;
-  MODEL_R2?: R2BucketLike;
-  'sonetto-model-base'?: R2BucketLike;
-  MODEL_ASSET_ENTRY?: string;
+  SPONSORS_KV?: KVNamespace;
   AFDIAN_USER_ID?: string;
   AFDIAN_TOKEN?: string;
   AFDIAN_WEBHOOK_SECRET?: string;
@@ -400,13 +347,12 @@ async function fetchAfdianSponsors(userId: string, token: string): Promise<Publi
 /* ============================================================================
    Dual-tier Cache (Cloudflare KV if bound, fallback to Edge Cache API)
    ============================================================================ */
-function getSiteKv(env: Env): KVNamespaceLike | null {
+function getSiteKv(env: Env): KVNamespace | null {
   return env.SITE_KV ?? env.SPONSORS_KV ?? null;
 }
 
 function getEdgeCache(): Cache | null {
-  const globalCaches = (globalThis as unknown as { caches?: { default?: Cache } }).caches;
-  return globalCaches?.default ?? null;
+  return typeof caches === 'undefined' ? null : caches.default ?? null;
 }
 
 async function readCachedPayload(env: Env): Promise<SponsorsPayload | null> {
@@ -1469,7 +1415,7 @@ async function handleAdminRoute(request: Request, env: Env, url: URL): Promise<R
     let markdown: string;
     let commitMsg: string;
     let sitePath: string;
-    let pendingKvRecord: { kv: KVNamespaceLike; key: string; value: string } | null = null;
+    let pendingKvRecord: { kv: KVNamespace; key: string; value: string } | null = null;
     let previousPrivateKey: string | undefined;
     let privateRevision: string | undefined;
 
@@ -5554,7 +5500,7 @@ export class MusicRoomDO extends DurableObject<Env> {
 
       const pair = new WebSocketPair();
       const client = pair[0];
-      const server = pair[1] as CfWebSocket;
+      const server = pair[1];
       server.serializeAttachment?.({ peerId });
       this.ctx.acceptWebSocket(server, [peerId]);
 
@@ -5573,7 +5519,7 @@ export class MusicRoomDO extends DurableObject<Env> {
         } catch {}
       }
 
-      return new Response(null, { status: 101, webSocket: client } as ResponseInit);
+      return new Response(null, { status: 101, webSocket: client });
     }
 
     // 2. Strictly read-only GET / HEAD snapshot
@@ -5656,7 +5602,7 @@ export class MusicRoomDO extends DurableObject<Env> {
     return jsonResponse({ error: 'Method Not Allowed' }, 405, 'no-store');
   }
 
-  async webSocketMessage(ws: CfWebSocket, message: string | ArrayBuffer): Promise<void> {
+  async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
     if (typeof message !== 'string' || message.length > 16384) return;
     let parsed: Record<string, unknown>;
     try {
@@ -5719,13 +5665,13 @@ export class MusicRoomDO extends DurableObject<Env> {
     });
   }
 
-  async webSocketClose(ws: CfWebSocket, code: number, reason: string): Promise<void> {
+  async webSocketClose(ws: WebSocket, code: number, reason: string): Promise<void> {
     try {
       ws.close(code || 1000, reason || 'Closed');
     } catch {}
   }
 
-  async webSocketError(ws: CfWebSocket): Promise<void> {
+  async webSocketError(ws: WebSocket): Promise<void> {
     try {
       ws.close(1011, 'WebSocket error');
     } catch {}
@@ -6152,7 +6098,7 @@ const HTML_CONTENT_SECURITY_POLICY = [
 
 function withSecurityHeaders(response: Response, url: URL, isPreview: boolean): Response {
   // Never wrap 101 WebSocket Switching Protocols responses (would strip webSocket handle & throw in workerd)
-  if (response.status === 101 || (response as unknown as { webSocket?: unknown }).webSocket) {
+  if (response.status === 101 || response.webSocket) {
     return response;
   }
   const headers = new Headers(response.headers);
@@ -6331,215 +6277,12 @@ async function handleFontFileProxyRoute(request: Request, url: URL): Promise<Res
    blocks direct URL downloads & external hotlinking, and fails gracefully when
    MODEL_R2 is not yet bound or populated.
    ============================================================================ */
-const DEFAULT_MODEL_R2_ENTRY = 'mmd/marsha/Marsha Rosenhart配布用.pmx';
-const MODEL_R2_MANIFEST_KEY = 'mmd/_manifest.json';
-const MAX_MODEL_FILE_BYTES = 48 * 1024 * 1024; // 48 MB per individual asset file
-const MAX_MODEL_MANIFEST_FILES = 500;
-const ALLOWED_MODEL_ASSET_EXT_RE = /\.(pmx|pmd|vmd|vpd|png|jpe?g|webp|bmp|tga|sph|spa)$/i;
-
-interface ModelR2Manifest {
-  version: 1;
-  modelName: string;
-  entryKey: string;
-  files: Array<{ key: string; size: number }>;
-  totalBytes: number;
-  updatedAt: string;
-}
-
-function buildModelAssetUrl(entryKey: string): string {
-  const encodedPath = entryKey
-    .split('/')
-    .map((seg) => encodeURIComponent(seg))
-    .join('/');
-  return `/api/model-asset/${encodedPath}`;
-}
-
-async function readModelR2Manifest(bucket: R2BucketLike, strict = false): Promise<ModelR2Manifest | null> {
-  try {
-    const obj = await bucket.get(MODEL_R2_MANIFEST_KEY);
-    if (!obj) return null;
-    const raw = (await new Response(obj.body).json()) as Partial<ModelR2Manifest>;
-    const validEntry = typeof raw?.entryKey === 'string' && normalizeModelR2Key(raw.entryKey, true);
-    if (!validEntry || (strict && (!Array.isArray(raw.files) || raw.version !== 1))) {
-      throw new Error('模型清单不完整，请先检查 R2 中的清单文件。');
-    }
-    return {
-      version: 1,
-      modelName: typeof raw.modelName === 'string' && raw.modelName.trim() ? raw.modelName.trim() : '3D 模型',
-      entryKey: validEntry,
-      files: Array.isArray(raw.files) ? raw.files : [],
-      totalBytes: Number.isFinite(raw.totalBytes) ? Number(raw.totalBytes) : 0,
-      updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : '',
-    };
-  } catch (err) {
-    if (strict) throw err;
-    return null;
-  }
-}
-
-const MODEL_VERSION_DIR = /^mmd\/v-[a-z0-9_-]{3,40}\/$/;
-
-function modelVersionPrefix(entryKey: string): string | null {
-  const prefix = entryKey.split('/').slice(0, 2).join('/') + '/';
-  return MODEL_VERSION_DIR.test(prefix) ? prefix : null;
-}
-
-async function deleteModelFiles(bucket: R2BucketLike, prefix: string, keys: unknown[]): Promise<number> {
-  if (!MODEL_VERSION_DIR.test(prefix)) throw new Error('无法清理未托管的模型目录。');
-  const owned = new Set<string>();
-  for (const key of keys) {
-    if (typeof key === 'string' && key.startsWith(prefix) && normalizeModelR2Key(key, true) === key) {
-      owned.add(key);
-    }
-  }
-  if (owned.size) await bucket.delete([...owned]);
-  return owned.size;
-}
-
-async function removeManifestFiles(bucket: R2BucketLike, manifest: ModelR2Manifest): Promise<number> {
-  const prefix = modelVersionPrefix(manifest.entryKey);
-  if (!prefix) return 0;
-  return deleteModelFiles(bucket, prefix, [manifest.entryKey, ...manifest.files.map((file) => file?.key)]);
-}
-
-function getModelR2Bucket(env: Env): R2BucketLike | undefined {
-  return env.MODEL_R2 || env['sonetto-model-base'];
-}
-
-async function resolveActiveModelStatus(env: Env): Promise<{
-  available: boolean;
-  reason?: string;
-  entryKey: string;
-  modelName: string;
-  modelUrl: string;
-  manifest: ModelR2Manifest | null;
-}> {
-  const fallbackEntry =
-    normalizeModelR2Key(env.MODEL_ASSET_ENTRY?.trim() || DEFAULT_MODEL_R2_ENTRY, true) || DEFAULT_MODEL_R2_ENTRY;
-  const bucket = getModelR2Bucket(env);
-  if (!bucket) {
-    return { available: false, reason: 'r2_unbound', entryKey: fallbackEntry, modelName: '', modelUrl: '', manifest: null };
-  }
-  try {
-    const manifest = await readModelR2Manifest(bucket);
-    const entryKey = manifest?.entryKey || fallbackEntry;
-    const head = await bucket.head(entryKey);
-    if (head) {
-      return {
-        available: true,
-        entryKey,
-        modelName: manifest?.modelName || entryKey.split('/').pop()?.replace(/\.(pmx|pmd)$/i, '') || '3D 模型',
-        modelUrl: buildModelAssetUrl(entryKey),
-        manifest,
-      };
-    }
-
-    // Fallback: paginated auto-discovery of manually uploaded .pmx / .pmd anywhere in R2
-    // (explicitly skips unreferenced mmd/v-* staging folders so partial admin uploads never go live)
-    const candidates: string[] = [];
-    let cursor: string | undefined = undefined;
-    for (let page = 0; page < 5; page++) {
-      const listed = await bucket.list({ cursor, limit: 500 });
-      for (const obj of listed.objects) {
-        const k = obj.key;
-        if (/^mmd\/v-[^/]+\//i.test(k)) continue;
-        if (/\.(pmx|pmd)$/i.test(k) && Boolean(normalizeModelR2Key(k, true))) {
-          candidates.push(k);
-        }
-      }
-      if (!listed.truncated || !listed.cursor) break;
-      cursor = listed.cursor;
-    }
-
-    const discovered = candidates.sort((a, b) => {
-      const aPmx = a.toLowerCase().endsWith('.pmx') ? 0 : 1;
-      const bPmx = b.toLowerCase().endsWith('.pmx') ? 0 : 1;
-      if (aPmx !== bPmx) return aPmx - bPmx;
-      return a.split('/').length - b.split('/').length;
-    })[0];
-
-    if (discovered) {
-      const cleanName = discovered.split('/').pop()?.replace(/\.(pmx|pmd)$/i, '') || '3D 模型';
-      return {
-        available: true,
-        entryKey: discovered,
-        modelName: cleanName,
-        modelUrl: buildModelAssetUrl(discovered),
-        manifest,
-      };
-    }
-
-    return {
-      available: false,
-      reason: 'model_missing',
-      entryKey,
-      modelName: manifest?.modelName || '',
-      modelUrl: '',
-      manifest,
-    };
-  } catch {
-    return { available: false, reason: 'r2_error', entryKey: fallbackEntry, modelName: '', modelUrl: '', manifest: null };
-  }
-}
-
-function guessModelAssetContentType(key: string): string {
-  const lower = key.toLowerCase();
-  if (lower.endsWith('.png')) return 'image/png';
-  if (lower.endsWith('.webp')) return 'image/webp';
-  if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
-  if (lower.endsWith('.bmp')) return 'image/bmp';
-  if (lower.endsWith('.tga')) return 'image/x-tga';
-  if (lower.endsWith('.sph') || lower.endsWith('.spa')) return 'image/png';
-  return 'application/octet-stream';
-}
-
-function safeDecodeUriPath(rawPath: string): string | null {
-  try {
-    return decodeURIComponent(rawPath);
-  } catch {
-    // Gracefully decode valid %XX escapes while preserving literal '%' (e.g. "shadow_50%.png")
-    try {
-      return rawPath.replace(/(?:%[0-9a-fA-F]{2})+/g, (seq) => {
-        try {
-          return decodeURIComponent(seq);
-        } catch {
-          return seq;
-        }
-      });
-    } catch {
-      return null;
-    }
-  }
-}
-
 function formatHttpEtag(etag?: string): string | null {
   if (!etag) return null;
   const trimmed = etag.trim();
   if (!trimmed) return null;
   if (trimmed.startsWith('"') || trimmed.startsWith('W/"')) return trimmed;
   return `"${trimmed.replace(/"/g, '')}"`;
-}
-
-function normalizeModelR2Key(rawPath: string, alreadyDecoded = false): string | null {
-  const decoded = alreadyDecoded ? rawPath : safeDecodeUriPath(rawPath);
-  if (decoded === null) return null;
-  const normalized = decoded.replace(/\\/g, '/').replace(/^\/+/, '').trim();
-  if (
-    !normalized ||
-    normalized.length > 240 ||
-    normalized.includes('//') ||
-    /[\x00-\x1f\x7f]/.test(normalized)
-  ) {
-    return null;
-  }
-  const segments = normalized.split('/');
-  if (segments.some((seg) => !seg || seg === '.' || seg === '..')) {
-    return null;
-  }
-  if (!ALLOWED_MODEL_ASSET_EXT_RE.test(normalized)) {
-    return null;
-  }
-  return normalized;
 }
 
 function isProtectedModelFetchAllowed(request: Request, url: URL): boolean {
@@ -6689,7 +6432,7 @@ async function handleModelAssetRoute(request: Request, env: Env, url: URL): Prom
   }
 }
 
-async function routeWorkerRequest(request: Request, env: Env, ctx: ExecutionContextLike, url: URL): Promise<Response> {
+async function routeWorkerRequest(request: Request, env: Env, ctx: ExecutionContext, url: URL): Promise<Response> {
     // 0. Cloudflare Turnstile Human Verification API
     if (url.pathname === '/api/turnstile/verify' || url.pathname === '/api/turnstile/verify/') {
       return handleTurnstileVerifyRoute(request, env, url);
@@ -6898,7 +6641,7 @@ async function routeWorkerRequest(request: Request, env: Env, ctx: ExecutionCont
    Cloudflare Worker Fetch Handler
    ============================================================================ */
 export default {
-  async fetch(request: Request, env: Env, ctx: ExecutionContextLike): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
     const response = await routeWorkerRequest(request, env, ctx, url);
     return withSecurityHeaders(response, url, env.WORKER_PREVIEW === 'true');
