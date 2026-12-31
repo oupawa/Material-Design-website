@@ -313,7 +313,7 @@ async function readPresenceFromDo(env: StatusEnv): Promise<PresenceSnapshot | nu
 }
 
 async function updatePresenceDailySummary(db: D1Database, snapshot: PresenceSnapshot, addMinutes: number, nowMs: number): Promise<void> {
-  if (!snapshot.appName) return;
+  if (!snapshot.online) return;
   const dateKey = formatLocalDateKey(nowMs, DEFAULT_STATUS_TZ_OFFSET_MIN);
   try {
     const existing = await db
@@ -329,17 +329,19 @@ async function updatePresenceDailySummary(db: D1Database, snapshot: PresenceSnap
       } catch {}
       activeMinutes = Number(existing.active_minutes) || 0;
     }
-    const idx = apps.findIndex((a) => a.appName === snapshot.appName);
-    if (idx >= 0) {
-      apps[idx].minutes += addMinutes;
-    } else {
-      apps.push({
-        appName: snapshot.appName,
-        category: snapshot.category || 'other',
-        minutes: addMinutes,
-      });
+    if (snapshot.appName) {
+      const idx = apps.findIndex((a) => a.appName === snapshot.appName);
+      if (idx >= 0) {
+        apps[idx].minutes += addMinutes;
+      } else {
+        apps.push({
+          appName: snapshot.appName,
+          category: snapshot.category || 'other',
+          minutes: addMinutes,
+        });
+      }
+      apps.sort((a, b) => b.minutes - a.minutes);
     }
-    apps.sort((a, b) => b.minutes - a.minutes);
     const trimmed = apps.slice(0, 12);
     activeMinutes += addMinutes;
     await db
@@ -895,18 +897,24 @@ export async function handleStatusPublicRoute(request: Request, env: StatusEnv, 
     hiddenSet.has('now') || !db
       ? Promise.resolve(null)
       : db
-          .prepare('SELECT apps_json FROM presence_daily_summary WHERE date = ?')
+          .prepare('SELECT apps_json, active_minutes FROM presence_daily_summary WHERE date = ?')
           .bind(today)
-          .first<{ apps_json: string }>()
+          .first<{ apps_json: string; active_minutes: number }>()
           .catch(() => null),
   ]);
 
   let topAppsToday: TopAppStat[] | null = null;
-  if (!hiddenSet.has('now') && topAppsRow?.apps_json) {
-    try {
-      const parsed = JSON.parse(topAppsRow.apps_json);
-      if (Array.isArray(parsed)) topAppsToday = parsed.slice(0, 5);
-    } catch {}
+  let activeMinutesToday: number | null = null;
+  if (!hiddenSet.has('now') && topAppsRow) {
+    if (topAppsRow.apps_json) {
+      try {
+        const parsed = JSON.parse(topAppsRow.apps_json);
+        if (Array.isArray(parsed)) topAppsToday = parsed.slice(0, 6);
+      } catch {}
+    }
+    if (Number.isFinite(Number(topAppsRow.active_minutes)) && Number(topAppsRow.active_minutes) > 0) {
+      activeMinutesToday = Math.round(Number(topAppsRow.active_minutes));
+    }
   }
 
   const overview: StatusOverviewPayload = {
@@ -927,6 +935,7 @@ export async function handleStatusPublicRoute(request: Request, env: StatusEnv, 
         }
       : null,
     topAppsToday,
+    activeMinutesToday,
     hasAnyHealth: Boolean(hasAnyHealthRow),
   };
 

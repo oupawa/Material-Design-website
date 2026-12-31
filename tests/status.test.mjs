@@ -99,17 +99,33 @@ test('StatusPresenceDO enforces monotonic sequence, strips windowTitle, and clea
   const okRes = await ingest({
     sequence: 10,
     online: true,
-    appId: 'code',
+    appId: 'antigravity',
     windowTitle: 'SUPER_SECRET_FILE.env',
     url: 'https://private.internal/secret',
     media: { title: 'Test Song', artist: 'Artist', playing: true },
-    load: { cpuPercent: 32.4, memoryPercent: 58.2 },
+    load: {
+      cpuPercent: 32.4,
+      memoryPercent: 58.2,
+      memoryUsedGb: 9.2,
+      memoryTotalGb: 15.8,
+      uptimeMinutes: 272,
+      batteryPercent: 86,
+      batteryCharging: true,
+      osName: 'Windows 11',
+    },
   });
   assert.equal(okRes.status, 200);
   const okBody = await okRes.json();
-  assert.equal(okBody.presence.appName, 'VS Code');
+  assert.equal(okBody.presence.appName, 'Antigravity');
+  assert.equal(okBody.presence.load.uptimeMinutes, 272);
+  assert.equal(okBody.presence.load.batteryPercent, 86);
+  assert.equal(okBody.presence.load.osName, 'Windows 11');
   assert.equal(okBody.presence.windowTitle, undefined);
   assert.equal(JSON.stringify(okBody).includes('SUPER_SECRET_FILE'), false);
+
+  const ovOnline = await (await mf.dispatchFetch('https://sonetto.wiki/api/status')).json();
+  assert.equal(ovOnline.activeMinutesToday, 1);
+  assert.equal(ovOnline.topAppsToday[0].appName, 'Antigravity');
 
   // Stale sequence rejected with 409
   const staleRes = await ingest({ sequence: 9, online: true, appId: 'chrome' });

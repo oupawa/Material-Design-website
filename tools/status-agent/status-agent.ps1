@@ -33,6 +33,14 @@ $intervalSec = if ($cfg.intervalSeconds -ge 10) { [int]$cfg.intervalSeconds } el
 $idleClearMin = if ($cfg.idleClearMinutes -ge 1) { [int]$cfg.idleClearMinutes } else { 10 }
 $includeMedia = ($cfg.includeMedia -ne $false)
 
+# Case-insensitive allowlist lookup map
+$script:appMap = @{}
+if ($null -ne $cfg.apps) {
+  foreach ($prop in $cfg.apps.PSObject.Properties) {
+    $script:appMap[$prop.Name.ToLowerInvariant()] = $prop.Value
+  }
+}
+
 Add-Type -TypeDefinition @"
 using System;
 using System.Runtime.InteropServices;
@@ -75,13 +83,13 @@ function Get-AllowlistedApp {
     if ($name -eq 'LockApp' -or $name -eq 'LogonUI') {
       return @{ locked = $true }
     }
-    $entry = $cfg.apps.PSObject.Properties[$name]
-    if ($null -ne $entry) {
+    $hit = $script:appMap[$name.ToLowerInvariant()]
+    if ($null -ne $hit) {
       return @{
         locked = $false
-        appId = [string]$entry.Value.appId
-        appName = [string]$entry.Value.appName
-        category = [string]$entry.Value.category
+        appId = [string]$hit.appId
+        appName = [string]$hit.appName
+        category = [string]$hit.category
       }
     }
     return @{ locked = $false; appId = $null; appName = $null; category = 'other' }
@@ -99,12 +107,39 @@ function Get-SystemLoad {
     $memPct = if ($totalGb -gt 0) { [math]::Round(($usedGb / $totalGb) * 100, 1) } else { 0 }
     $cpuSample = (Get-CimInstance -ClassName Win32_Processor -ErrorAction Stop | Measure-Object -Property LoadPercentage -Average).Average
     $cpuPct = if ($null -ne $cpuSample) { [math]::Round([double]$cpuSample, 1) } else { 0 }
-    return @{
+
+    $uptimeMin = $null
+    if ($null -ne $os.LastBootUpTime) {
+      $uptimeMin = [math]::Max(1, [int][math]::Round(((Get-Date) - $os.LastBootUpTime).TotalMinutes))
+    }
+
+    $osLabel = $null
+    if ($os.Caption) {
+      if ($os.Caption -match 'Windows\s+11') { $osLabel = 'Windows 11' }
+      elseif ($os.Caption -match 'Windows\s+10') { $osLabel = 'Windows 10' }
+      else { $osLabel = 'Windows' }
+    }
+
+    $res = @{
       cpuPercent = $cpuPct
       memoryPercent = $memPct
       memoryUsedGb = $usedGb
       memoryTotalGb = $totalGb
     }
+    if ($null -ne $uptimeMin) { $res['uptimeMinutes'] = $uptimeMin }
+    if ($osLabel) { $res['osName'] = $osLabel }
+
+    try {
+      $bat = Get-CimInstance -ClassName Win32_Battery -ErrorAction SilentlyContinue | Select-Object -First 1
+      if ($null -ne $bat -and $null -ne $bat.EstimatedChargeRemaining) {
+        $res['batteryPercent'] = [math]::Min(100, [math]::Max(0, [int]$bat.EstimatedChargeRemaining))
+        # Win32_Battery.BatteryStatus: 2 = AC/Online, 6/7/8/9 = Charging
+        $charging = ($bat.BatteryStatus -in @(2, 6, 7, 8, 9))
+        $res['batteryCharging'] = [bool]$charging
+      }
+    } catch {}
+
+    return $res
   } catch {
     return $null
   }
@@ -120,11 +155,22 @@ function Get-SmtcMedia {
       Select-Object -First 1
     if ($null -eq $asTask) { return $null }
     $mgr = $asTask.MakeGenericMethod([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]).Invoke($null, @($op)).GetAwaiter().GetResult()
-    $session = $mgr.GetCurrentSession()
-    if ($null -eq $session) { return $null }
-    $info = $session.GetPlaybackInfo()
+    $sessions = $mgr.GetSessions()
+    $chosen = $null
+    if ($null -ne $sessions) {
+      foreach ($s in $sessions) {
+        $st = $s.GetPlaybackInfo()
+        if ($st.PlaybackStatus -eq [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionPlaybackStatus]::Playing) {
+          $chosen = $s
+          break
+        }
+      }
+    }
+    if ($null -eq $chosen) { $chosen = $mgr.GetCurrentSession() }
+    if ($null -eq $chosen) { return $null }
+    $info = $chosen.GetPlaybackInfo()
     $playing = ($info.PlaybackStatus -eq [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionPlaybackStatus]::Playing)
-    $propsOp = $session.TryGetMediaPropertiesAsync()
+    $propsOp = $chosen.TryGetMediaPropertiesAsync()
     $props = $asTask.MakeGenericMethod([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties]).Invoke($null, @($propsOp)).GetAwaiter().GetResult()
     if (-not $props.Title) { return $null }
     return @{

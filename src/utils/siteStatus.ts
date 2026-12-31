@@ -21,6 +21,10 @@ export interface StatusSystemLoad {
   memoryPercent: number;
   memoryUsedGb?: number;
   memoryTotalGb?: number;
+  uptimeMinutes?: number;
+  batteryPercent?: number;
+  batteryCharging?: boolean;
+  osName?: string;
 }
 
 export interface PresenceSnapshot {
@@ -95,6 +99,7 @@ export interface StatusOverviewPayload {
   place: PlaceState | null;
   healthToday: HealthDailyPoint | null;
   topAppsToday: TopAppStat[] | null;
+  activeMinutesToday?: number | null;
   hasAnyHealth: boolean;
 }
 
@@ -149,10 +154,25 @@ export interface StatusAppMeta {
   icon: string;
 }
 
+export const STATUS_CATEGORY_META: Record<StatusAppCategory, { label: string; icon: string }> = {
+  coding: { label: '编程开发', icon: 'code' },
+  browser: { label: '浏览网页', icon: 'globe' },
+  music: { label: '聆听音乐', icon: 'music_note' },
+  creative: { label: '影音创作', icon: 'palette' },
+  chat: { label: '聊天交流', icon: 'forum' },
+  game: { label: '游戏放松', icon: 'bolt' },
+  writing: { label: '写作笔记', icon: 'book' },
+  system: { label: '系统工具', icon: 'inventory' },
+  other: { label: '日常使用', icon: 'devices' },
+};
+
 export const STATUS_APP_CATALOG: Record<string, StatusAppMeta> = {
+  antigravity: { name: 'Antigravity', category: 'coding', icon: 'auto_awesome' },
+  codex: { name: 'Codex', category: 'coding', icon: 'code' },
   code: { name: 'VS Code', category: 'coding', icon: 'code' },
   cursor: { name: 'Cursor', category: 'coding', icon: 'code' },
   windsurf: { name: 'Windsurf', category: 'coding', icon: 'code' },
+  githubdesktop: { name: 'GitHub Desktop', category: 'coding', icon: 'github' },
   webstorm: { name: 'WebStorm', category: 'coding', icon: 'code' },
   idea: { name: 'IntelliJ IDEA', category: 'coding', icon: 'code' },
   pycharm: { name: 'PyCharm', category: 'coding', icon: 'code' },
@@ -169,16 +189,27 @@ export const STATUS_APP_CATALOG: Record<string, StatusAppMeta> = {
   blender: { name: 'Blender', category: 'creative', icon: 'auto_awesome' },
   photoshop: { name: 'Photoshop', category: 'creative', icon: 'palette' },
   figma: { name: 'Figma', category: 'creative', icon: 'palette' },
+  jianying: { name: '剪映', category: 'creative', icon: 'movie' },
+  bilibili: { name: '哔哩哔哩', category: 'creative', icon: 'bilibili' },
+  potplayer: { name: 'PotPlayer', category: 'creative', icon: 'movie' },
+  vlc: { name: 'VLC', category: 'creative', icon: 'movie' },
   obsidian: { name: 'Obsidian', category: 'writing', icon: 'book' },
   notion: { name: 'Notion', category: 'writing', icon: 'article' },
   typora: { name: 'Typora', category: 'writing', icon: 'edit' },
+  wps: { name: 'WPS Office', category: 'writing', icon: 'article' },
+  word: { name: 'Word', category: 'writing', icon: 'article' },
+  chatgpt: { name: 'ChatGPT', category: 'writing', icon: 'auto_awesome' },
+  claude: { name: 'Claude', category: 'writing', icon: 'auto_awesome' },
   discord: { name: 'Discord', category: 'chat', icon: 'forum' },
   telegram: { name: 'Telegram', category: 'chat', icon: 'send' },
   wechat: { name: '微信', category: 'chat', icon: 'forum' },
   qq: { name: 'QQ', category: 'chat', icon: 'forum' },
   steam: { name: 'Steam', category: 'game', icon: 'bolt' },
   reverse1999: { name: '重返未来：1999', category: 'game', icon: 'auto_awesome' },
+  genshin: { name: '原神', category: 'game', icon: 'auto_awesome' },
+  starrail: { name: '崩坏：星穹铁道', category: 'game', icon: 'auto_awesome' },
   explorer: { name: '文件资源管理器', category: 'system', icon: 'inventory' },
+  moonlight: { name: 'Moonlight', category: 'system', icon: 'devices' },
 };
 
 const VALID_CATEGORIES = new Set<StatusAppCategory>([
@@ -298,6 +329,9 @@ export function sanitizePresencePayload(raw: unknown, nowMs: number): { ok: true
     const cpu = Number(l.cpuPercent);
     const mem = Number(l.memoryPercent);
     if (Number.isFinite(cpu) || Number.isFinite(mem)) {
+      const uptime = Number(l.uptimeMinutes);
+      const batPct = Number(l.batteryPercent);
+      const osName = cleanText(l.osName, 24);
       load = {
         cpuPercent: Number.isFinite(cpu) ? Math.max(0, Math.min(100, Math.round(cpu * 10) / 10)) : 0,
         memoryPercent: Number.isFinite(mem) ? Math.max(0, Math.min(100, Math.round(mem * 10) / 10)) : 0,
@@ -307,6 +341,10 @@ export function sanitizePresencePayload(raw: unknown, nowMs: number): { ok: true
         memoryTotalGb: Number.isFinite(Number(l.memoryTotalGb)) && Number(l.memoryTotalGb) > 0
           ? Math.round(Number(l.memoryTotalGb) * 10) / 10
           : undefined,
+        uptimeMinutes: Number.isFinite(uptime) && uptime > 0 && uptime <= 525_600 ? Math.round(uptime) : undefined,
+        batteryPercent: Number.isFinite(batPct) && batPct >= 0 && batPct <= 100 ? Math.round(batPct) : undefined,
+        batteryCharging: typeof l.batteryCharging === 'boolean' ? l.batteryCharging : undefined,
+        osName: osName || undefined,
       };
     }
   }

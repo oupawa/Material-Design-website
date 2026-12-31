@@ -12,21 +12,21 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
 >
   <div id="status-page-root" class="mx-auto max-w-5xl px-3.5 py-5 sm:px-6 sm:py-8">
     <!-- Hero Header -->
-    <header class="md3-card-filled relative mb-5 overflow-hidden p-4 sm:mb-6 sm:p-8">
+    <header class="md3-card-filled relative mb-5 overflow-hidden p-4 sm:mb-6 sm:p-7">
       <ExpressiveShape
         variant="cookie-9"
         size={156}
         class="pointer-events-none absolute -right-10 -top-10 text-primary opacity-[0.08]"
       />
       <div class="relative z-10 flex flex-wrap items-center justify-between gap-4">
-        <div>
+        <div class="min-w-0">
           <div class="m3e-label-emphasized inline-flex items-center gap-1.5 rounded-full bg-primary-container px-3 py-1 text-xs text-on-primary-container">
             <Icon name="monitoring" size={14} />
             <span>Live Status</span>
           </div>
           <h1 class="m3e-headline-emphasized mt-2.5 text-on-surface sm:mt-3">实时状态</h1>
           <p id="status-updated-label" class="mt-1 text-xs text-on-surface-variant sm:text-sm">
-            仅公开白名单摘要与聚合数据
+            仅公开白名单应用与脱敏聚合数据
           </p>
         </div>
 
@@ -99,23 +99,23 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
         </div>
       </section>
 
-      <!-- Row 1: Now (Presence) + Place (Fuzzy Map) -->
-      <div class="grid gap-5 lg:grid-cols-5">
+      <!-- Row 1: Now (PC Presence) + Place (Fuzzy Map; collapses compactly when unsynced) -->
+      <div id="status-top-grid" class="grid gap-4 sm:gap-5 lg:grid-cols-5">
         <!-- Now Card -->
-        <section id="status-now-card" class="md3-card-elevated flex flex-col gap-4 p-5 sm:p-6 lg:col-span-3">
+        <section id="status-now-card" class="md3-card-elevated flex flex-col gap-4 p-4 sm:p-6 lg:col-span-3">
           <div class="flex items-center justify-between gap-3">
-            <div class="flex items-center gap-2.5">
-              <span class="m3e-icon-badge tone-primary h-10 w-10">
+            <div class="flex min-w-0 items-center gap-2.5">
+              <span class="m3e-icon-badge tone-primary h-10 w-10 shrink-0">
                 <Icon name="devices" size={18} />
               </span>
-              <div>
-                <h2 class="text-sm font-extrabold text-on-surface">此刻动态</h2>
-                <p id="status-now-device" class="text-[11px] text-on-surface-variant">Windows 主力机</p>
+              <div class="min-w-0">
+                <h2 class="text-sm font-extrabold text-on-surface">电脑实时状态</h2>
+                <p id="status-now-device" class="truncate text-[11px] text-on-surface-variant">Windows 主力机</p>
               </div>
             </div>
             <span
               id="status-online-pill"
-              class="inline-flex items-center gap-1.5 rounded-full bg-surface-container px-3 py-1 text-xs font-bold text-on-surface-variant"
+              class="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-surface-container px-3 py-1 text-xs font-bold text-on-surface-variant"
             >
               <span id="status-online-dot" class="h-2 w-2 rounded-full bg-outline"></span>
               <span id="status-online-label">离线</span>
@@ -126,18 +126,18 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
         </section>
 
         <!-- Place Card -->
-        <section id="status-place-card" class="md3-card-elevated flex flex-col gap-3 p-5 sm:p-6 lg:col-span-2">
+        <section id="status-place-card" class="md3-card-elevated flex flex-col gap-3 p-4 sm:p-6 lg:col-span-2">
           <div class="flex items-center justify-between gap-2">
-            <div class="flex items-center gap-2.5">
-              <span class="m3e-icon-badge tone-secondary h-10 w-10">
+            <div class="flex min-w-0 items-center gap-2.5">
+              <span class="m3e-icon-badge tone-secondary h-9 w-9 shrink-0 sm:h-10 sm:w-10">
                 <Icon name="my_location" size={18} />
               </span>
-              <div>
-                <h2 class="text-sm font-extrabold text-on-surface">模糊区域</h2>
-                <p id="status-place-label" class="text-[11px] text-on-surface-variant">等待同步</p>
+              <div class="min-w-0">
+                <h2 class="text-sm font-extrabold text-on-surface">所在模糊区域</h2>
+                <p id="status-place-label" class="truncate text-[11px] text-on-surface-variant">暂未开启位置同步</p>
               </div>
             </div>
-            <span class="rounded-full bg-surface-container px-2.5 py-0.5 font-mono text-[10px] font-bold text-on-surface-variant">
+            <span class="shrink-0 rounded-full bg-surface-container px-2.5 py-0.5 font-mono text-[10px] font-bold text-on-surface-variant">
               ~10 km
             </span>
           </div>
@@ -145,26 +145,24 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
           <div
             id="status-map-frame"
             class="relative aspect-[11/6] w-full overflow-hidden rounded-[20px] bg-surface-container"
-          >
-            <div class="flex h-full items-center justify-center text-xs text-on-surface-variant">
-              暂无位置信息
-            </div>
-          </div>
+          ></div>
 
-          <p id="status-place-coords" class="m3e-tabular font-mono text-[11px] text-on-surface-variant"></p>
+          <p id="status-place-coords" class="m3e-tabular hidden font-mono text-[11px] text-on-surface-variant"></p>
         </section>
       </div>
 
       <!-- Row 2: Health (CMF Watch Pro 2 via Nothing X -> Health Connect) -->
-      <section id="status-health-card" class="md3-card-elevated space-y-5 p-5 sm:p-6">
+      <section id="status-health-card" class="md3-card-elevated space-y-5 p-4 sm:p-6">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div class="flex items-center gap-2.5">
             <span class="m3e-icon-badge tone-tertiary h-10 w-10">
               <Icon name="monitor_heart" size={18} />
             </span>
             <div>
-              <h2 class="text-sm font-extrabold text-on-surface">健康与活动</h2>
-              <p class="text-[11px] text-on-surface-variant">CMF Watch Pro 2 · Health Connect</p>
+              <h2 class="text-sm font-extrabold text-on-surface">手表健康与活动</h2>
+              <p id="status-health-subtitle" class="text-[11px] text-on-surface-variant">
+                CMF Watch Pro 2 · Health Connect
+              </p>
             </div>
           </div>
 
@@ -182,67 +180,114 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
           尚未收到手表健康同步数据
         </div>
 
-        <div id="status-health-body" class="space-y-5">
-          <!-- KPI Strip -->
-          <div class="grid gap-3 sm:grid-cols-3">
-            <div class="rounded-[20px] bg-surface-container p-4">
+        <div id="status-health-body" class="space-y-4 sm:space-y-5">
+          <!-- 4-Card KPI Strip -->
+          <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <div class="rounded-[20px] bg-surface-container p-3.5 sm:p-4">
               <div class="flex items-center gap-1.5 text-xs font-semibold text-on-surface-variant">
-                <Icon name="directions_walk" size={16} class="text-primary" />
+                <Icon name="directions_walk" size={15} class="text-primary" />
                 <span>今日步数</span>
               </div>
-              <p id="status-kpi-steps" class="m3e-tabular mt-2 text-2xl font-extrabold text-on-surface">—</p>
+              <p id="status-kpi-steps" class="m3e-tabular mt-1.5 text-xl font-extrabold text-on-surface sm:text-2xl">—</p>
+              <p id="status-kpi-steps-sub" class="mt-1 truncate text-[11px] text-on-surface-variant">等待手表同步</p>
             </div>
 
-            <div class="rounded-[20px] bg-surface-container p-4">
+            <div class="rounded-[20px] bg-surface-container p-3.5 sm:p-4">
               <div class="flex items-center gap-1.5 text-xs font-semibold text-on-surface-variant">
-                <Icon name="bedtime" size={16} class="text-secondary" />
+                <Icon name="bedtime" size={15} class="text-secondary" />
                 <span>昨晚睡眠</span>
               </div>
-              <p id="status-kpi-sleep" class="m3e-tabular mt-2 text-2xl font-extrabold text-on-surface">—</p>
+              <p id="status-kpi-sleep" class="m3e-tabular mt-1.5 text-xl font-extrabold text-on-surface sm:text-2xl">—</p>
+              <p id="status-kpi-sleep-sub" class="mt-1 truncate text-[11px] text-on-surface-variant">总睡眠时长</p>
             </div>
 
-            <div class="rounded-[20px] bg-surface-container p-4">
+            <div class="rounded-[20px] bg-surface-container p-3.5 sm:p-4">
               <div class="flex items-center gap-1.5 text-xs font-semibold text-on-surface-variant">
-                <Icon name="monitor_heart" size={16} class="text-tertiary" />
-                <span>今日运动 / 静息心率</span>
+                <Icon name="bolt" size={15} class="text-tertiary" />
+                <span>今日运动</span>
               </div>
-              <p id="status-kpi-exercise" class="m3e-tabular mt-2 text-2xl font-extrabold text-on-surface">—</p>
+              <p id="status-kpi-exercise" class="m3e-tabular mt-1.5 text-xl font-extrabold text-on-surface sm:text-2xl">—</p>
+              <p id="status-kpi-exercise-sub" class="mt-1 truncate text-[11px] text-on-surface-variant">当日训练时长</p>
+            </div>
+
+            <div class="rounded-[20px] bg-surface-container p-3.5 sm:p-4">
+              <div class="flex items-center gap-1.5 text-xs font-semibold text-on-surface-variant">
+                <Icon name="monitor_heart" size={15} class="text-primary" />
+                <span>静息心率</span>
+              </div>
+              <p id="status-kpi-rhr" class="m3e-tabular mt-1.5 text-xl font-extrabold text-on-surface sm:text-2xl">—</p>
+              <p id="status-kpi-rhr-sub" class="mt-1 truncate text-[11px] text-on-surface-variant">当日静息均值</p>
             </div>
           </div>
 
           <!-- Charts Row -->
           <div class="grid gap-4 lg:grid-cols-2">
             <!-- Today Heart Rate Curve -->
-            <div class="rounded-[22px] bg-surface-container p-4">
-              <div class="mb-2 flex items-center justify-between">
-                <h3 class="text-xs font-bold text-on-surface">今日心率区间</h3>
-                <span id="status-hr-range" class="m3e-tabular font-mono text-[11px] text-on-surface-variant">—</span>
+            <div class="flex flex-col rounded-[22px] bg-surface-container p-4">
+              <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 class="text-xs font-bold text-on-surface">今日心率变化（每 30 分钟）</h3>
+                  <p class="text-[10px] text-on-surface-variant">竖条为该时段最低—最高区间，折线为均值</p>
+                </div>
+                <span id="status-hr-range" class="m3e-tabular rounded-full bg-surface-container-high px-2.5 py-0.5 font-mono text-[11px] font-bold text-on-surface">—</span>
               </div>
-              <div id="status-hr-chart" class="h-36 w-full"></div>
+              <div id="status-hr-chart" class="h-40 w-full"></div>
+              <div
+                id="status-hr-detail"
+                class="m3e-tabular mt-2 rounded-xl bg-surface-container-high/80 px-3 py-2 text-[11px] font-medium text-on-surface-variant"
+              >
+                点击或悬停柱条查看具体时段心率
+              </div>
             </div>
 
             <!-- Last 14 Nights Sleep Stages -->
-            <div class="rounded-[22px] bg-surface-container p-4">
+            <div class="flex flex-col rounded-[22px] bg-surface-container p-4">
               <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
-                <h3 class="text-xs font-bold text-on-surface">近 14 晚睡眠阶段</h3>
-                <div class="flex items-center gap-2 text-[10px] font-semibold text-on-surface-variant">
+                <div>
+                  <h3 id="status-sleep-title" class="text-xs font-bold text-on-surface">近期睡眠阶段构成</h3>
+                  <p id="status-sleep-avg" class="text-[10px] text-on-surface-variant">仅展示各阶段时长比例，不公开入睡钟点</p>
+                </div>
+                <div class="flex flex-wrap items-center gap-2 text-[10px] font-semibold text-on-surface-variant">
                   <span class="inline-flex items-center gap-1"><span class="h-2 w-2 rounded-full bg-primary"></span>深睡</span>
                   <span class="inline-flex items-center gap-1"><span class="h-2 w-2 rounded-full bg-secondary"></span>浅睡</span>
                   <span class="inline-flex items-center gap-1"><span class="h-2 w-2 rounded-full bg-tertiary"></span>REM</span>
                   <span class="inline-flex items-center gap-1"><span class="h-2 w-2 rounded-full bg-outline-variant"></span>清醒</span>
                 </div>
               </div>
-              <div id="status-sleep-bars" class="space-y-1.5"></div>
+              <div id="status-sleep-bars" class="max-h-56 space-y-1 overflow-y-auto pr-0.5"></div>
+              <div
+                id="status-sleep-detail"
+                class="m3e-tabular mt-2.5 rounded-xl bg-surface-container-high/80 px-3 py-2 text-[11px] font-medium text-on-surface-variant"
+              >
+                点击任意一晚查看深睡 / 浅睡 / REM 分钟数
+              </div>
             </div>
           </div>
 
           <!-- Activity Heatmap -->
           <div class="rounded-[22px] bg-surface-container p-4">
-            <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <h3 id="status-heatmap-title" class="text-xs font-bold text-on-surface">步数活跃记录（近 30 天）</h3>
-              <span id="status-heatmap-meta" class="m3e-tabular text-[11px] font-semibold text-on-surface-variant"></span>
+            <div class="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 id="status-heatmap-title" class="text-xs font-bold text-on-surface">步数活跃热力图（近 30 天）</h3>
+                <p id="status-heatmap-meta" class="m3e-tabular mt-0.5 text-[11px] font-semibold text-on-surface-variant"></p>
+              </div>
+              <div class="flex items-center gap-1.5 text-[10px] font-semibold text-on-surface-variant" aria-label="步数深浅图例">
+                <span>少</span>
+                <span class="heat-legend-dot" data-level="0" title="无数据"></span>
+                <span class="heat-legend-dot" data-level="1" title="< 3,000 步"></span>
+                <span class="heat-legend-dot" data-level="2" title="3,000–6,499 步"></span>
+                <span class="heat-legend-dot" data-level="3" title="6,500–9,999 步"></span>
+                <span class="heat-legend-dot" data-level="4" title="10,000+ 步"></span>
+                <span>1万+</span>
+              </div>
             </div>
             <div id="status-heatmap-grid" class="no-scrollbar overflow-x-auto pb-1"></div>
+            <div
+              id="status-heatmap-detail"
+              class="m3e-tabular mt-2.5 rounded-xl bg-surface-container-high/80 px-3 py-2 text-[11px] font-medium text-on-surface-variant"
+            >
+              点击任意日期方块查看当天步数、睡眠与运动明细
+            </div>
           </div>
         </div>
       </section>
@@ -283,22 +328,72 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
     background-color: var(--md-sys-color-secondary-container);
     color: var(--md-sys-color-on-secondary-container);
   }
-  .status-meter-track {
-    height: 6px;
+
+  /* M3 LinearProgressIndicator (4px track + 4px stop dot; global for JS-rendered DOM) */
+  :global(.status-meter-track) {
+    position: relative;
+    height: 5px;
     width: 100%;
     overflow: hidden;
     border-radius: 9999px;
     background-color: var(--md-sys-color-surface-container-highest);
   }
-  .status-meter-fill {
+  :global(.status-meter-fill) {
     height: 100%;
+    min-width: 4px;
     border-radius: 9999px;
     background-color: var(--md-sys-color-primary);
     transition: width 320ms var(--md-sys-motion-emphasized);
   }
-  .status-meter-fill.is-secondary {
+  :global(.status-meter-fill.is-secondary) {
     background-color: var(--md-sys-color-secondary);
   }
+  :global(.status-meter-fill.is-tertiary) {
+    background-color: var(--md-sys-color-tertiary);
+  }
+  :global(.status-meter-stop) {
+    position: absolute;
+    right: 1px;
+    top: 50%;
+    width: 4px;
+    height: 4px;
+    border-radius: 9999px;
+    transform: translateY(-50%);
+    background-color: var(--md-sys-color-primary);
+    opacity: 0.65;
+  }
+  :global(.status-meter-stop.is-secondary) {
+    background-color: var(--md-sys-color-secondary);
+  }
+
+  /* App usage distribution palette (strictly Monet semantic tokens) */
+  :global(.status-app-tone-0) { background-color: var(--md-sys-color-primary); }
+  :global(.status-app-tone-1) { background-color: var(--md-sys-color-secondary); }
+  :global(.status-app-tone-2) { background-color: var(--md-sys-color-tertiary); }
+  :global(.status-app-tone-3) { background-color: color-mix(in srgb, var(--md-sys-color-primary) 55%, var(--md-sys-color-surface-container-highest)); }
+  :global(.status-app-tone-4) { background-color: color-mix(in srgb, var(--md-sys-color-secondary) 55%, var(--md-sys-color-surface-container-highest)); }
+  :global(.status-app-tone-5) { background-color: var(--md-sys-color-outline-variant); }
+
+  /* Interactive chart rows & cells */
+  :global(.status-sleep-row) {
+    display: flex;
+    width: 100%;
+    align-items: center;
+    gap: 0.6rem;
+    border-radius: 10px;
+    padding: 0.32rem 0.45rem;
+    font-size: 11px;
+    text-align: left;
+    cursor: pointer;
+    transition: background-color 150ms var(--md-sys-motion-emphasized);
+  }
+  :global(.status-sleep-row:hover) {
+    background-color: color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent);
+  }
+  :global(.status-sleep-row[aria-pressed="true"]) {
+    background-color: color-mix(in srgb, var(--md-sys-color-primary) 14%, transparent);
+  }
+
   :global(.status-map-svg .map-water) {
     fill: color-mix(in srgb, var(--md-sys-color-primary-container) 78%, var(--md-sys-color-surface-container));
   }
@@ -331,31 +426,61 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
     stroke-width: 1.6;
     stroke-dasharray: 5 4;
   }
+
+  .heat-legend-dot,
   :global(.heat-cell) {
     border-radius: 4px;
     background-color: var(--md-sys-color-surface-container-highest);
   }
+  .heat-legend-dot {
+    display: inline-block;
+    width: 11px;
+    height: 11px;
+  }
+  :global(.heat-cell) {
+    cursor: pointer;
+    border: 0;
+    padding: 0;
+    transition: transform 140ms var(--md-sys-motion-emphasized), outline-color 140ms var(--md-sys-motion-emphasized);
+  }
+  :global(.heat-cell:hover),
+  :global(.heat-cell[aria-pressed="true"]) {
+    outline: 2px solid var(--md-sys-color-primary);
+    outline-offset: 1px;
+  }
+  .heat-legend-dot[data-level="1"],
   :global(.heat-cell[data-level="1"]) {
     background-color: color-mix(in srgb, var(--md-sys-color-primary) 26%, var(--md-sys-color-surface-container-highest));
   }
+  .heat-legend-dot[data-level="2"],
   :global(.heat-cell[data-level="2"]) {
     background-color: color-mix(in srgb, var(--md-sys-color-primary) 48%, var(--md-sys-color-surface-container-highest));
   }
+  .heat-legend-dot[data-level="3"],
   :global(.heat-cell[data-level="3"]) {
     background-color: color-mix(in srgb, var(--md-sys-color-primary) 72%, var(--md-sys-color-surface-container-highest));
   }
+  .heat-legend-dot[data-level="4"],
   :global(.heat-cell[data-level="4"]) {
     background-color: var(--md-sys-color-primary);
+  }
+  :global(.hr-bar-hit) {
+    cursor: pointer;
   }
 </style>
 
 <script>
   import {
     STATUS_APP_CATALOG,
+    STATUS_CATEGORY_META,
     addDaysToDateKey,
+    type HeartRateBucket,
+    type SleepNight,
+    type StatusAppCategory,
     type StatusHealthPayload,
     type StatusMapPayload,
     type StatusOverviewPayload,
+    type TopAppStat,
   } from '../utils/siteStatus';
 
   function esc(str: string): string {
@@ -366,11 +491,23 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
       .replace(/"/g, '&quot;');
   }
 
-  function fmtSleep(mins: number | null | undefined): string {
+  function fmtDuration(mins: number | null | undefined): string {
     if (!mins || mins <= 0) return '—';
-    const h = Math.floor(mins / 60);
-    const m = Math.round(mins % 60);
-    return h > 0 ? `${h}h ${m}m` : `${m}m`;
+    const rounded = Math.round(mins);
+    const h = Math.floor(rounded / 60);
+    const m = rounded % 60;
+    if (h > 0 && m > 0) return `${h}h ${m}m`;
+    if (h > 0) return `${h}h`;
+    return `${m}m`;
+  }
+
+  function fmtUptime(mins: number): string {
+    if (mins < 60) return `${mins}m`;
+    const days = Math.floor(mins / 1440);
+    const hrs = Math.floor((mins % 1440) / 60);
+    const rem = mins % 60;
+    if (days > 0) return `${days}天 ${hrs}h`;
+    return rem > 0 ? `${hrs}h ${rem}m` : `${hrs}h`;
   }
 
   function fmtTimeAgo(tsMs: number, nowMs: number): string {
@@ -381,6 +518,95 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
     const hrs = Math.floor(mins / 60);
     if (hrs < 24) return `${hrs} 小时前`;
     return `${Math.floor(hrs / 24)} 天前`;
+  }
+
+  function fmtBucketSlot(bucketMs: number): string {
+    const start = new Date(bucketMs + 8 * 3600_000);
+    const end = new Date(bucketMs + 1_800_000 + 8 * 3600_000);
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${pad(start.getUTCHours())}:${pad(start.getUTCMinutes())}–${pad(end.getUTCHours())}:${pad(end.getUTCMinutes())}`;
+  }
+
+  function loadTierLabel(cpu: number): string {
+    if (cpu >= 75) return '高负载';
+    if (cpu >= 35) return '中等负载';
+    return '轻负载';
+  }
+
+  function getCategoryMeta(cat?: StatusAppCategory) {
+    return STATUS_CATEGORY_META[cat || 'other'] || STATUS_CATEGORY_META.other;
+  }
+
+  function summarizeSleepStages(night: SleepNight) {
+    const totals = { deep: 0, light: 0, rem: 0, awake: 0 };
+    for (const sp of night.stages) {
+      if (sp.stage in totals) totals[sp.stage] += sp.minutes;
+    }
+    return totals;
+  }
+
+  function renderAppsBreakdown(apps: TopAppStat[], activeMinutesToday: number | null | undefined): string {
+    const list = apps.slice(0, 6);
+    const sumNamed = list.reduce((acc, a) => acc + a.minutes, 0);
+    const total = Math.max(sumNamed, activeMinutesToday || 0);
+    if (total <= 0 && !list.length) return '';
+
+    const otherMin = Math.max(0, total - sumNamed);
+    const segments: Array<{ label: string; minutes: number; tone: number }> = list.map((a, i) => ({
+      label: a.appName,
+      minutes: a.minutes,
+      tone: Math.min(4, i),
+    }));
+    if (otherMin > 0) {
+      segments.push({ label: '其他桌面活动', minutes: otherMin, tone: 5 });
+    }
+
+    return `
+      <div class="space-y-2.5 rounded-[20px] bg-surface-container p-3.5 sm:p-4">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs font-bold text-on-surface">今日电脑使用分布</span>
+          <span class="m3e-tabular rounded-full bg-surface-container-high px-2.5 py-0.5 font-mono text-[11px] font-bold text-on-surface">
+            累计 ${esc(fmtDuration(total))}
+          </span>
+        </div>
+
+        ${segments.length ? `
+          <div class="flex h-2.5 w-full gap-[2px] overflow-hidden rounded-full bg-surface-container-highest" role="img" aria-label="今日应用使用时长占比">
+            ${segments
+              .map((seg) => {
+                const pct = Math.max(3, (seg.minutes / Math.max(1, total)) * 100);
+                return `<span class="h-full rounded-[2px] status-app-tone-${seg.tone}" style="width:${pct.toFixed(1)}%" title="${esc(seg.label)} · ${esc(fmtDuration(seg.minutes))}"></span>`;
+              })
+              .join('')}
+          </div>
+        ` : ''}
+
+        ${list.length ? `
+          <div class="grid gap-1.5 pt-0.5 sm:grid-cols-2">
+            ${list
+              .map((a, i) => {
+                const pct = Math.round((a.minutes / Math.max(1, total)) * 100);
+                const catLabel = getCategoryMeta(a.category).label;
+                return `
+                  <div class="flex items-center justify-between gap-2 rounded-xl bg-surface-container-high/65 px-2.5 py-1.5 text-xs">
+                    <div class="flex min-w-0 items-center gap-2">
+                      <span class="h-2.5 w-2.5 shrink-0 rounded-full status-app-tone-${Math.min(4, i)}"></span>
+                      <span class="truncate font-bold text-on-surface">${esc(a.appName)}</span>
+                      <span class="hidden shrink-0 text-[10px] text-on-surface-variant sm:inline">${esc(catLabel)}</span>
+                    </div>
+                    <span class="m3e-tabular shrink-0 font-mono text-[11px] font-semibold text-on-surface-variant">
+                      ${esc(fmtDuration(a.minutes))} <span class="opacity-70">(${pct}%)</span>
+                    </span>
+                  </div>
+                `;
+              })
+              .join('')}
+          </div>
+        ` : `
+          <p class="text-[11px] text-on-surface-variant">今日活跃 ${esc(fmtDuration(total))}（当前活动应用未在公开白名单中，仅统计总时长）</p>
+        `}
+      </div>
+    `;
   }
 
   function setupStatusPage() {
@@ -414,17 +640,28 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
     const mapFrame = document.getElementById('status-map-frame');
 
     const healthCard = document.getElementById('status-health-card');
+    const healthSubtitle = document.getElementById('status-health-subtitle');
     const healthEmpty = document.getElementById('status-health-empty');
     const healthBody = document.getElementById('status-health-body');
     const kpiSteps = document.getElementById('status-kpi-steps');
+    const kpiStepsSub = document.getElementById('status-kpi-steps-sub');
     const kpiSleep = document.getElementById('status-kpi-sleep');
+    const kpiSleepSub = document.getElementById('status-kpi-sleep-sub');
     const kpiExercise = document.getElementById('status-kpi-exercise');
+    const kpiExerciseSub = document.getElementById('status-kpi-exercise-sub');
+    const kpiRhr = document.getElementById('status-kpi-rhr');
+    const kpiRhrSub = document.getElementById('status-kpi-rhr-sub');
     const hrRange = document.getElementById('status-hr-range');
     const hrChart = document.getElementById('status-hr-chart');
+    const hrDetail = document.getElementById('status-hr-detail');
+    const sleepTitle = document.getElementById('status-sleep-title');
+    const sleepAvg = document.getElementById('status-sleep-avg');
     const sleepBars = document.getElementById('status-sleep-bars');
+    const sleepDetail = document.getElementById('status-sleep-detail');
     const heatmapTitle = document.getElementById('status-heatmap-title');
     const heatmapMeta = document.getElementById('status-heatmap-meta');
     const heatmapGrid = document.getElementById('status-heatmap-grid');
+    const heatmapDetail = document.getElementById('status-heatmap-detail');
     const allHiddenCard = document.getElementById('status-all-hidden');
 
     const ac = new AbortController();
@@ -479,7 +716,8 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
       if (updatedLabel) {
         const dt = new Date(data.serverNow);
         const hm = `${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
-        updatedLabel.textContent = `最近刷新 ${hm} · 仅公开白名单摘要与聚合数据`;
+        const statusSummary = data.presence?.online ? '电脑在线' : '电脑离线';
+        updatedLabel.textContent = `最近刷新 ${hm} · ${statusSummary} · 仅公开白名单应用与脱敏聚合数据`;
       }
       if (receiptBtn) {
         receiptBtn.disabled = hidden.has('receipt');
@@ -502,6 +740,17 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
         }
       }
 
+      // Adaptive grid when Place is hidden or unsynced so PC card expands cleanly and Health stays visible above the fold
+      const hasPlace = !hidden.has('place') && Boolean(data.place);
+      if (nowCard) {
+        nowCard.classList.toggle('lg:col-span-3', hasPlace);
+        nowCard.classList.toggle('lg:col-span-5', !hasPlace);
+      }
+      if (placeCard) {
+        placeCard.classList.toggle('lg:col-span-2', hasPlace);
+        placeCard.classList.toggle('lg:col-span-5', !hasPlace);
+      }
+
       // Now / Presence
       if (nowCard && nowBody && onlinePill && onlineDot && onlineLabel) {
         if (hidden.has('now')) {
@@ -509,75 +758,147 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
         } else {
           nowCard.classList.remove('hidden');
           const p = data.presence;
+          const topApps = data.topAppsToday || [];
+          const activeMin = data.activeMinutesToday ?? null;
+
           if (p?.online) {
-            onlinePill.className = 'inline-flex items-center gap-1.5 rounded-full bg-primary-container px-3 py-1 text-xs font-bold text-on-primary-container';
+            onlinePill.className = 'inline-flex shrink-0 items-center gap-1.5 rounded-full bg-primary-container px-3 py-1 text-xs font-bold text-on-primary-container';
             onlineDot.className = 'h-2 w-2 rounded-full bg-primary';
             onlineLabel.textContent = '在线';
-            if (nowDevice) nowDevice.textContent = `${p.device || 'Windows'} · ${fmtTimeAgo(p.updatedAt, data.serverNow)}`;
+
+            const devParts = [p.device || 'Windows PC'];
+            if (p.load?.osName) devParts.push(p.load.osName);
+            devParts.push(fmtTimeAgo(p.updatedAt, data.serverNow));
+            if (nowDevice) nowDevice.textContent = devParts.join(' · ');
 
             const appMeta = p.appId ? STATUS_APP_CATALOG[p.appId] : undefined;
-            const iconName = appMeta?.icon || 'code';
-            const topChips = (data.topAppsToday || []).slice(0, 4);
+            const catMeta = getCategoryMeta(p.category || appMeta?.category);
+            const iconName = appMeta?.icon || catMeta.icon || 'devices';
+            const displayName = p.appName || '桌面活动中';
+            const subDesc = p.appName
+              ? `当前前景应用 · ${catMeta.label}`
+              : `${catMeta.label} · 非白名单应用不公开具体名称`;
+
+            const cpuPct = p.load ? Math.min(100, Math.max(0, p.load.cpuPercent)) : 0;
+            const memPct = p.load ? Math.min(100, Math.max(0, p.load.memoryPercent)) : 0;
+            const memDetail =
+              p.load?.memoryUsedGb != null && p.load?.memoryTotalGb != null
+                ? `${p.load.memoryUsedGb.toFixed(1)} / ${p.load.memoryTotalGb.toFixed(1)} GB`
+                : '';
+
+            const sysChips: string[] = [];
+            if (p.load?.uptimeMinutes) sysChips.push(`已开机 ${fmtUptime(p.load.uptimeMinutes)}`);
+            if (p.load?.batteryPercent != null) {
+              sysChips.push(`电量 ${p.load.batteryPercent}%${p.load.batteryCharging ? ' · 充电中' : ''}`);
+            }
+            if (p.load?.osName) sysChips.push(p.load.osName);
 
             nowBody.innerHTML = `
-              <div class="flex items-center gap-3 rounded-[20px] bg-surface-container p-3.5">
-                <span class="m3e-icon-badge tone-secondary h-11 w-11 shrink-0">
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><use href="#ic-${esc(iconName)}" /></svg>
-                </span>
-                <div class="min-w-0 flex-1">
-                  <p class="truncate text-sm font-extrabold text-on-surface">${esc(p.appName || '正在使用电脑')}</p>
-                  <p class="text-[11px] font-semibold uppercase tracking-wide text-on-surface-variant">${esc(p.category || 'active')}</p>
+              <!-- Primary Foreground App Hero -->
+              <div class="flex flex-wrap items-center justify-between gap-3 rounded-[20px] bg-surface-container p-3.5 sm:p-4">
+                <div class="flex min-w-0 items-center gap-3">
+                  <span class="m3e-icon-badge tone-secondary h-11 w-11 shrink-0">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><use href="#ic-${esc(iconName)}" /></svg>
+                  </span>
+                  <div class="min-w-0">
+                    <div class="flex flex-wrap items-center gap-2">
+                      <p class="truncate text-sm font-extrabold text-on-surface sm:text-base">${esc(displayName)}</p>
+                      <span class="rounded-full bg-secondary-container/75 px-2 py-0.5 text-[10px] font-bold text-on-secondary-container">
+                        ${esc(catMeta.label)}
+                      </span>
+                    </div>
+                    <p class="mt-0.5 truncate text-[11px] text-on-surface-variant">${esc(subDesc)}</p>
+                  </div>
                 </div>
+                ${activeMin ? `
+                  <div class="rounded-2xl bg-surface-container-high px-3 py-1.5 text-right">
+                    <p class="text-[10px] font-semibold text-on-surface-variant">今日活跃</p>
+                    <p class="m3e-tabular font-mono text-xs font-extrabold text-primary">${esc(fmtDuration(activeMin))}</p>
+                  </div>
+                ` : ''}
               </div>
+
               ${p.media?.title ? `
-                <div class="flex items-center gap-3 rounded-[18px] bg-surface-container px-3.5 py-2.5">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" class="shrink-0 text-primary" aria-hidden="true"><use href="#ic-music_note" /></svg>
-                  <div class="min-w-0 flex-1">
-                    <p class="truncate text-xs font-bold text-on-surface">${esc(p.media.title)}</p>
-                    <p class="truncate text-[11px] text-on-surface-variant">${esc(p.media.artist || (p.media.playing ? '播放中' : '已暂停'))}</p>
+                <div class="flex items-center justify-between gap-3 rounded-[18px] bg-surface-container px-3.5 py-2.5">
+                  <div class="flex min-w-0 items-center gap-2.5">
+                    <span class="m3e-icon-badge tone-tertiary h-8 w-8 shrink-0">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><use href="#ic-music_note" /></svg>
+                    </span>
+                    <div class="min-w-0">
+                      <p class="truncate text-xs font-bold text-on-surface">${esc(p.media.title)}</p>
+                      <p class="truncate text-[11px] text-on-surface-variant">${esc(p.media.artist || '正在播放媒体')}</p>
+                    </div>
                   </div>
+                  <span class="shrink-0 rounded-full bg-surface-container-high px-2 py-0.5 text-[10px] font-bold text-on-surface-variant">
+                    ${p.media.playing ? '播放中' : '已暂停'}
+                  </span>
                 </div>
               ` : ''}
+
               ${p.load ? `
-                <div class="grid gap-3 rounded-[18px] bg-surface-container p-3.5 sm:grid-cols-2">
-                  <div class="space-y-1.5">
-                    <div class="flex justify-between text-[11px] font-bold">
-                      <span class="text-on-surface-variant">CPU</span>
-                      <span class="m3e-tabular font-mono text-on-surface">${p.load.cpuPercent.toFixed(0)}%</span>
+                <div class="space-y-3 rounded-[20px] bg-surface-container p-3.5 sm:p-4">
+                  <div class="grid gap-3.5 sm:grid-cols-2">
+                    <div class="space-y-1.5">
+                      <div class="flex items-baseline justify-between gap-2 text-xs">
+                        <span class="font-bold text-on-surface-variant">CPU 负载</span>
+                        <span class="m3e-tabular flex items-baseline gap-1.5">
+                          <span class="text-[10px] font-semibold text-on-surface-variant">${loadTierLabel(cpuPct)}</span>
+                          <strong class="font-mono text-sm font-extrabold text-on-surface">${cpuPct.toFixed(0)}%</strong>
+                        </span>
+                      </div>
+                      <div class="status-meter-track" role="progressbar" aria-label="CPU 使用率" aria-valuenow="${cpuPct.toFixed(0)}" aria-valuemin="0" aria-valuemax="100">
+                        <div class="status-meter-fill" style="width:${cpuPct}%"></div>
+                        <span class="status-meter-stop"></span>
+                      </div>
                     </div>
-                    <div class="status-meter-track"><div class="status-meter-fill" style="width:${Math.min(100, Math.max(0, p.load.cpuPercent))}%"></div></div>
-                  </div>
-                  <div class="space-y-1.5">
-                    <div class="flex justify-between text-[11px] font-bold">
-                      <span class="text-on-surface-variant">内存</span>
-                      <span class="m3e-tabular font-mono text-on-surface">${p.load.memoryPercent.toFixed(0)}%</span>
+
+                    <div class="space-y-1.5">
+                      <div class="flex items-baseline justify-between gap-2 text-xs">
+                        <span class="font-bold text-on-surface-variant">内存占用</span>
+                        <span class="m3e-tabular flex items-baseline gap-1.5">
+                          ${memDetail ? `<span class="font-mono text-[10px] font-semibold text-on-surface-variant">${esc(memDetail)}</span>` : ''}
+                          <strong class="font-mono text-sm font-extrabold text-on-surface">${memPct.toFixed(0)}%</strong>
+                        </span>
+                      </div>
+                      <div class="status-meter-track" role="progressbar" aria-label="内存使用率" aria-valuenow="${memPct.toFixed(0)}" aria-valuemin="0" aria-valuemax="100">
+                        <div class="status-meter-fill is-secondary" style="width:${memPct}%"></div>
+                        <span class="status-meter-stop is-secondary"></span>
+                      </div>
                     </div>
-                    <div class="status-meter-track"><div class="status-meter-fill is-secondary" style="width:${Math.min(100, Math.max(0, p.load.memoryPercent))}%"></div></div>
                   </div>
+
+                  ${sysChips.length ? `
+                    <div class="flex flex-wrap items-center gap-1.5 border-t border-outline-variant/35 pt-2.5">
+                      ${sysChips.map((chip) => `<span class="rounded-full bg-surface-container-high px-2.5 py-0.5 text-[11px] font-semibold text-on-surface-variant">${esc(chip)}</span>`).join('')}
+                    </div>
+                  ` : ''}
                 </div>
               ` : ''}
-              ${topChips.length ? `
-                <div class="flex flex-wrap items-center gap-1.5 pt-0.5">
-                  <span class="text-[11px] font-semibold text-on-surface-variant">今日常用</span>
-                  ${topChips.map((a) => `<span class="rounded-full bg-surface-container px-2.5 py-0.5 text-[11px] font-bold text-on-surface-variant">${esc(a.appName)} · ${a.minutes}m</span>`).join('')}
-                </div>
-              ` : ''}
+
+              ${renderAppsBreakdown(topApps, activeMin)}
             `;
           } else {
-            onlinePill.className = 'inline-flex items-center gap-1.5 rounded-full bg-surface-container px-3 py-1 text-xs font-bold text-on-surface-variant';
+            onlinePill.className = 'inline-flex shrink-0 items-center gap-1.5 rounded-full bg-surface-container px-3 py-1 text-xs font-bold text-on-surface-variant';
             onlineDot.className = 'h-2 w-2 rounded-full bg-outline';
-            onlineLabel.textContent = '离线 / 休息中';
-            if (nowDevice) nowDevice.textContent = '暂未收到实时心跳';
+            onlineLabel.textContent = '离线 · 休息中';
+            if (nowDevice) nowDevice.textContent = '暂未收到实时心跳（锁屏或离开 10 分钟后自动清除）';
             nowBody.innerHTML = `
-              <div class="flex flex-1 items-center justify-center rounded-[20px] bg-surface-container px-4 py-8 text-center text-xs text-on-surface-variant">
-                电脑当前离线、锁屏或空闲中
+              <div class="flex items-center gap-3 rounded-[20px] bg-surface-container px-4 py-5 text-xs text-on-surface-variant">
+                <span class="m3e-icon-badge tone-secondary h-9 w-9 shrink-0">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><use href="#ic-bedtime" /></svg>
+                </span>
+                <div>
+                  <p class="font-bold text-on-surface">电脑当前处于离线、锁屏或空闲状态</p>
+                  <p class="mt-0.5 text-[11px]">恢复使用后约 25 秒内自动同步实时状态</p>
+                </div>
               </div>
+              ${renderAppsBreakdown(topApps, activeMin)}
             `;
           }
         }
       }
 
-      // Place
+      // Place (compact single-row bar when unsynced; full map card when synced)
       if (placeCard && placeLabel && placeCoords && mapFrame) {
         if (hidden.has('place')) {
           placeCard.classList.add('hidden');
@@ -586,12 +907,16 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
           if (data.place) {
             const locText = [data.place.city, data.place.region].filter(Boolean).join(' · ') || '已模糊定位';
             placeLabel.textContent = locText;
-            placeCoords.textContent = `CELL ${data.place.latCell.toFixed(1)}°, ${data.place.lonCell.toFixed(1)}°`;
+            placeCoords.textContent = `模糊网格 ${data.place.latCell.toFixed(1)}°, ${data.place.lonCell.toFixed(1)}°（仅展示约 10 km 范围）`;
+            placeCoords.classList.remove('hidden');
+            mapFrame.classList.remove('hidden');
             void renderMap(data.place.latCell, data.place.lonCell);
           } else {
-            placeLabel.textContent = '等待同步';
+            placeLabel.textContent = '暂未同步位置 · 仅在手机上报后展示约 10 km 脱敏城市范围';
             placeCoords.textContent = '';
-            mapFrame.innerHTML = '<div class="flex h-full items-center justify-center text-xs text-on-surface-variant">暂无位置信息</div>';
+            placeCoords.classList.add('hidden');
+            mapFrame.classList.add('hidden');
+            mapFrame.innerHTML = '';
           }
         }
       }
@@ -617,117 +942,309 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
       const hasData = data.daily.length > 0 || data.sleepNights.length > 0 || data.heartRateToday.length > 0;
       healthEmpty.classList.toggle('hidden', hasData);
       healthBody.classList.toggle('hidden', !hasData);
+      if (healthSubtitle) {
+        healthSubtitle.textContent = hasData
+          ? `CMF Watch Pro 2 · Health Connect · 已记录 ${data.daily.length} 天`
+          : 'CMF Watch Pro 2 · Health Connect';
+      }
       if (!hasData) return;
 
-      const todayPoint = data.daily.find((d) => d.date === data.today) || data.daily[data.daily.length - 1] || null;
-      if (kpiSteps) kpiSteps.textContent = todayPoint?.steps != null ? todayPoint.steps.toLocaleString('en-US') : '—';
-      if (kpiSleep) kpiSleep.textContent = fmtSleep(todayPoint?.sleepMinutes);
-      if (kpiExercise) {
-        const ex = todayPoint?.exerciseMinutes != null ? `${todayPoint.exerciseMinutes} min` : '—';
-        const rhr = todayPoint?.restingHr != null ? ` · ${Math.round(todayPoint.restingHr)} bpm` : '';
-        kpiExercise.textContent = `${ex}${rhr}`;
+      const byDate = new Map(data.daily.map((d) => [d.date, d]));
+      const todayPoint = byDate.get(data.today) || null;
+      const latestWithSteps = [...data.daily].reverse().find((d) => d.steps != null && d.steps > 0) || null;
+      const latestWithSleep = [...data.daily].reverse().find((d) => d.sleepMinutes != null && d.sleepMinutes > 0) || null;
+      const latestWithRhr = [...data.daily].reverse().find((d) => d.restingHr != null) || null;
+      const latestSleepNight = data.sleepNights.length ? data.sleepNights[data.sleepNights.length - 1] : null;
+      const last7Exercise = data.daily.slice(-7).reduce((a, b) => a + (b.exerciseMinutes || 0), 0);
+
+      // KPI 1: Steps
+      if (kpiSteps && kpiStepsSub) {
+        if (todayPoint?.steps != null) {
+          kpiSteps.textContent = todayPoint.steps.toLocaleString('en-US');
+          kpiStepsSub.textContent = `${data.today.slice(5)} 今日累计`;
+        } else {
+          kpiSteps.textContent = '—';
+          kpiStepsSub.textContent = latestWithSteps
+            ? `昨日 ${latestWithSteps.steps!.toLocaleString('en-US')} 步`
+            : '今日步数待同步';
+        }
       }
 
-      // Heart rate SVG range chart
-      if (hrChart && hrRange) {
+      // KPI 2: Sleep
+      if (kpiSleep && kpiSleepSub) {
+        const sleepMins = todayPoint?.sleepMinutes ?? latestWithSleep?.sleepMinutes ?? null;
+        kpiSleep.textContent = fmtDuration(sleepMins);
+        if (latestSleepNight && latestSleepNight.stages.length > 0) {
+          const st = summarizeSleepStages(latestSleepNight);
+          const parts: string[] = [];
+          if (st.deep > 0) parts.push(`深 ${fmtDuration(st.deep).replace(' ', '')}`);
+          if (st.rem > 0) parts.push(`REM ${fmtDuration(st.rem).replace(' ', '')}`);
+          kpiSleepSub.textContent = parts.length
+            ? parts.join(' · ')
+            : `${latestSleepNight.date.slice(5)} 睡眠记录`;
+        } else if (latestWithSleep) {
+          kpiSleepSub.textContent = `${latestWithSleep.date.slice(5)} 睡眠总时长`;
+        } else {
+          kpiSleepSub.textContent = '暂无睡眠记录';
+        }
+      }
+
+      // KPI 3: Exercise
+      if (kpiExercise && kpiExerciseSub) {
+        if (todayPoint?.exerciseMinutes != null) {
+          kpiExercise.textContent = `${todayPoint.exerciseMinutes} min`;
+          kpiExerciseSub.textContent = last7Exercise > 0 ? `近 7 天 ${last7Exercise} min` : `${data.today.slice(5)} 运动时长`;
+        } else {
+          kpiExercise.textContent = '0 min';
+          kpiExerciseSub.textContent = last7Exercise > 0 ? `近 7 天 ${last7Exercise} min` : '今日暂无运动';
+        }
+      }
+
+      // KPI 4: Resting HR
+      if (kpiRhr && kpiRhrSub) {
+        const rhrPoint = todayPoint?.restingHr != null ? todayPoint : latestWithRhr;
+        if (rhrPoint?.restingHr != null) {
+          kpiRhr.textContent = `${Math.round(rhrPoint.restingHr)} bpm`;
+          if (data.heartRateToday.length > 0) {
+            const lo = Math.round(Math.min(...data.heartRateToday.map((b) => b.minBpm)));
+            const hi = Math.round(Math.max(...data.heartRateToday.map((b) => b.maxBpm)));
+            kpiRhrSub.textContent = `今日区间 ${lo}–${hi}`;
+          } else {
+            kpiRhrSub.textContent = `${rhrPoint.date.slice(5)} 静息心率`;
+          }
+        } else {
+          kpiRhr.textContent = '—';
+          kpiRhrSub.textContent = '暂无静息心率';
+        }
+      }
+
+      // Heart rate SVG range chart (with Y-axis labels + tap/hover inspector)
+      if (hrChart && hrRange && hrDetail) {
         const buckets = data.heartRateToday;
         if (!buckets.length) {
-          hrRange.textContent = '暂无当日心率';
-          hrChart.innerHTML = '<div class="flex h-full items-center justify-center text-xs text-on-surface-variant">今日暂无心率曲线</div>';
+          hrRange.textContent = '暂无今日心率';
+          hrChart.innerHTML = '<div class="flex h-full items-center justify-center text-xs text-on-surface-variant">今日暂无心率曲线（手表同步后自动显示）</div>';
+          hrDetail.textContent = '等待今日心率数据同步';
         } else {
-          const minVal = Math.max(35, Math.min(...buckets.map((b) => b.minBpm)) - 5);
-          const maxVal = Math.min(210, Math.max(...buckets.map((b) => b.maxBpm)) + 5);
-          const span = Math.max(20, maxVal - minVal);
-          hrRange.textContent = `${Math.round(Math.min(...buckets.map((b) => b.minBpm)))}–${Math.round(Math.max(...buckets.map((b) => b.maxBpm)))} bpm`;
-          const W = 400;
-          const H = 132;
-          const pad = 16;
+          const rawMin = Math.min(...buckets.map((b) => b.minBpm));
+          const rawMax = Math.max(...buckets.map((b) => b.maxBpm));
+          const avgAll = Math.round(buckets.reduce((a, b) => a + b.avgBpm, 0) / buckets.length);
+          const minTick = Math.max(35, Math.floor((rawMin - 6) / 10) * 10);
+          const maxTick = Math.min(210, Math.ceil((rawMax + 6) / 10) * 10);
+          const midTick = Math.round((minTick + maxTick) / 2);
+          const span = Math.max(20, maxTick - minTick);
+
+          hrRange.textContent = `${Math.round(rawMin)}–${Math.round(rawMax)} bpm · 均 ${avgAll}`;
+
+          const W = 420;
+          const H = 152;
+          const padL = 34;
+          const padR = 12;
+          const padT = 12;
+          const padB = 24;
+          const plotW = W - padL - padR;
+          const plotH = H - padT - padB;
+
           const toX = (bucketMs: number) => {
             const shifted = new Date(bucketMs + 8 * 3600_000);
             const mins = shifted.getUTCHours() * 60 + shifted.getUTCMinutes();
-            return pad + (mins / 1440) * (W - pad * 2);
+            return padL + (mins / 1440) * plotW;
           };
-          const toY = (bpm: number) => H - 22 - ((bpm - minVal) / span) * (H - 34);
-          const avgLine = buckets.map((b, i) => `${i === 0 ? 'M' : 'L'}${toX(b.bucketStart).toFixed(1)} ${toY(b.avgBpm).toFixed(1)}`).join(' ');
-          const bars = buckets
-            .map((b) => {
-              const x = toX(b.bucketStart);
-              const y1 = toY(b.maxBpm);
-              const y2 = toY(b.minBpm);
-              return `<line x1="${x.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="var(--md-sys-color-tertiary)" stroke-opacity="0.45" stroke-width="3.5" stroke-linecap="round"><title>${Math.round(b.minBpm)}–${Math.round(b.maxBpm)} bpm (均 ${Math.round(b.avgBpm)})</title></line>`;
-            })
-            .join('');
-          hrChart.innerHTML = `
-            <svg viewBox="0 0 ${W} ${H}" class="block h-full w-full" preserveAspectRatio="none">
-              <line x1="${pad}" y1="${H - 22}" x2="${W - pad}" y2="${H - 22}" stroke="var(--md-sys-color-outline-variant)" stroke-opacity="0.6" stroke-width="1" />
-              ${bars}
-              <path d="${avgLine}" fill="none" stroke="var(--md-sys-color-primary)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
-              <text x="${pad}" y="${H - 6}" font-size="10" fill="var(--md-sys-color-on-surface-variant)">00:00</text>
-              <text x="${W / 2}" y="${H - 6}" font-size="10" text-anchor="middle" fill="var(--md-sys-color-on-surface-variant)">12:00</text>
-              <text x="${W - pad}" y="${H - 6}" font-size="10" text-anchor="end" fill="var(--md-sys-color-on-surface-variant)">24:00</text>
-            </svg>
-          `;
-        }
-      }
+          const toY = (bpm: number) => padT + plotH - ((bpm - minTick) / span) * plotH;
 
-      // 14-night sleep stage stacked bars (no exact wall-clock bedtimes exposed!)
-      if (sleepBars) {
-        if (!data.sleepNights.length) {
-          sleepBars.innerHTML = '<div class="py-10 text-center text-xs text-on-surface-variant">暂无睡眠分期记录</div>';
-        } else {
-          const maxTotal = Math.max(360, ...data.sleepNights.map((n) => n.totalMinutes));
-          const stageClass = (s: string) =>
-            s === 'deep' ? 'bg-primary' : s === 'rem' ? 'bg-tertiary' : s === 'light' ? 'bg-secondary' : 'bg-outline-variant';
-          sleepBars.innerHTML = data.sleepNights
-            .slice(-7)
-            .map((n) => {
-              const segs = n.stages
-                .map((sp) => {
-                  const pct = Math.max(1.5, (sp.minutes / maxTotal) * 100);
-                  return `<span class="h-full ${stageClass(sp.stage)}" style="width:${pct.toFixed(1)}%" title="${esc(sp.stage)} ${sp.minutes}m"></span>`;
-                })
-                .join('');
+          const yTicks = [maxTick, midTick, minTick];
+          const gridSvg = yTicks
+            .map((val) => {
+              const y = toY(val).toFixed(1);
               return `
-                <div class="flex items-center gap-2.5 text-[11px]">
-                  <span class="m3e-tabular w-11 shrink-0 font-mono text-on-surface-variant">${esc(n.date.slice(5))}</span>
-                  <div class="flex h-3 flex-1 overflow-hidden rounded-full bg-surface-container-highest">${segs}</div>
-                  <span class="m3e-tabular w-12 shrink-0 text-right font-mono font-semibold text-on-surface">${fmtSleep(n.totalMinutes)}</span>
-                </div>
+                <line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="var(--md-sys-color-outline-variant)" stroke-opacity="0.4" stroke-dasharray="3 3" stroke-width="1" />
+                <text x="${padL - 5}" y="${(Number(y) + 3.5).toFixed(1)}" font-size="9.5" text-anchor="end" fill="var(--md-sys-color-on-surface-variant)">${val}</text>
               `;
             })
             .join('');
+
+          const avgLine = buckets
+            .map((b, i) => `${i === 0 ? 'M' : 'L'}${toX(b.bucketStart).toFixed(1)} ${toY(b.avgBpm).toFixed(1)}`)
+            .join(' ');
+
+          const barsSvg = buckets
+            .map((b, i) => {
+              const x = toX(b.bucketStart);
+              const yTop = toY(b.maxBpm);
+              const yBot = toY(b.minBpm);
+              const yAvg = toY(b.avgBpm);
+              const barH = Math.max(4, yBot - yTop);
+              return `
+                <g data-hr-idx="${i}" class="hr-bar-hit" role="button" tabindex="0" aria-label="${esc(fmtBucketSlot(b.bucketStart))} 均值 ${Math.round(b.avgBpm)} bpm">
+                  <rect x="${(x - 8).toFixed(1)}" y="${padT}" width="16" height="${plotH}" fill="transparent" />
+                  <line x1="${x.toFixed(1)}" y1="${yTop.toFixed(1)}" x2="${x.toFixed(1)}" y2="${(yTop + barH).toFixed(1)}" stroke="var(--md-sys-color-tertiary)" stroke-opacity="0.55" stroke-width="4.5" stroke-linecap="round" />
+                  <circle cx="${x.toFixed(1)}" cy="${yAvg.toFixed(1)}" r="3" fill="var(--md-sys-color-primary)" />
+                </g>
+              `;
+            })
+            .join('');
+
+          const xLabels = [
+            { label: '00:00', ratio: 0, anchor: 'start' },
+            { label: '06:00', ratio: 0.25, anchor: 'middle' },
+            { label: '12:00', ratio: 0.5, anchor: 'middle' },
+            { label: '18:00', ratio: 0.75, anchor: 'middle' },
+            { label: '24:00', ratio: 1, anchor: 'end' },
+          ];
+
+          hrChart.innerHTML = `
+            <svg viewBox="0 0 ${W} ${H}" class="block h-full w-full" preserveAspectRatio="xMidYMid meet">
+              ${gridSvg}
+              <line x1="${padL}" y1="${padT + plotH}" x2="${W - padR}" y2="${padT + plotH}" stroke="var(--md-sys-color-outline-variant)" stroke-opacity="0.65" stroke-width="1" />
+              ${buckets.length > 1 ? `<path d="${avgLine}" fill="none" stroke="var(--md-sys-color-primary)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />` : ''}
+              ${barsSvg}
+              ${xLabels
+                .map(
+                  (t) =>
+                    `<text x="${(padL + plotW * t.ratio).toFixed(1)}" y="${H - 6}" font-size="9.5" text-anchor="${t.anchor}" fill="var(--md-sys-color-on-surface-variant)">${t.label}</text>`
+                )
+                .join('')}
+            </svg>
+          `;
+
+          const selectHr = (idx: number) => {
+            const b: HeartRateBucket | undefined = buckets[idx];
+            if (!b) return;
+            const rangeText =
+              Math.round(b.minBpm) === Math.round(b.maxBpm)
+                ? `${Math.round(b.avgBpm)} bpm`
+                : `均值 ${Math.round(b.avgBpm)} bpm（区间 ${Math.round(b.minBpm)}–${Math.round(b.maxBpm)} bpm）`;
+            hrDetail.innerHTML = `<strong class="text-on-surface">${esc(fmtBucketSlot(b.bucketStart))}</strong> · ${esc(rangeText)}`;
+          };
+          selectHr(buckets.length - 1);
+
+          hrChart.querySelectorAll<SVGGElement>('[data-hr-idx]').forEach((g) => {
+            const idx = Number(g.dataset.hrIdx);
+            g.addEventListener('click', () => selectHr(idx), { signal });
+            g.addEventListener('pointerenter', () => selectHr(idx), { signal });
+            g.addEventListener('focus', () => selectHr(idx), { signal });
+          });
         }
       }
 
-      // Heatmap
-      if (heatmapGrid && heatmapTitle && heatmapMeta) {
+      // Sleep stages (show all up to 14 nights, newest first, interactive detail bar)
+      if (sleepBars && sleepDetail) {
+        if (!data.sleepNights.length) {
+          if (sleepTitle) sleepTitle.textContent = '近期睡眠阶段构成';
+          if (sleepAvg) sleepAvg.textContent = '暂无睡眠分期数据';
+          sleepBars.innerHTML = '<div class="py-10 text-center text-xs text-on-surface-variant">暂无睡眠分期记录</div>';
+          sleepDetail.textContent = '等待手表同步睡眠分期数据';
+        } else {
+          const ordered = [...data.sleepNights].slice(-14).reverse(); // newest night on top
+          const avgSleepMin = Math.round(ordered.reduce((a, n) => a + n.totalMinutes, 0) / ordered.length);
+          if (sleepTitle) sleepTitle.textContent = `近 ${ordered.length} 晚睡眠阶段构成`;
+          if (sleepAvg) sleepAvg.textContent = `日均 ${fmtDuration(avgSleepMin)} · 点击任意一晚查看各阶段时长`;
+
+          const maxTotal = Math.max(360, ...ordered.map((n) => n.totalMinutes));
+          const stageClass = (s: string) =>
+            s === 'deep' ? 'bg-primary' : s === 'rem' ? 'bg-tertiary' : s === 'light' ? 'bg-secondary' : 'bg-outline-variant';
+
+          sleepBars.innerHTML = ordered
+            .map((n, i) => {
+              const segs = n.stages
+                .map((sp) => {
+                  const pct = Math.max(1.2, (sp.minutes / maxTotal) * 100);
+                  return `<span class="h-full ${stageClass(sp.stage)}" style="width:${pct.toFixed(1)}%"></span>`;
+                })
+                .join('');
+              return `
+                <button type="button" class="status-sleep-row" data-sleep-idx="${i}" aria-pressed="${i === 0 ? 'true' : 'false'}">
+                  <span class="m3e-tabular w-11 shrink-0 font-mono text-on-surface-variant">${esc(n.date.slice(5))}</span>
+                  <div class="flex h-3 flex-1 overflow-hidden rounded-full bg-surface-container-highest">${segs}</div>
+                  <span class="m3e-tabular w-12 shrink-0 text-right font-mono font-bold text-on-surface">${esc(fmtDuration(n.totalMinutes))}</span>
+                </button>
+              `;
+            })
+            .join('');
+
+          const selectSleep = (idx: number) => {
+            const night = ordered[idx];
+            if (!night) return;
+            sleepBars.querySelectorAll<HTMLButtonElement>('[data-sleep-idx]').forEach((btn) => {
+              btn.setAttribute('aria-pressed', Number(btn.dataset.sleepIdx) === idx ? 'true' : 'false');
+            });
+            const st = summarizeSleepStages(night);
+            const asleep = Math.max(1, st.deep + st.light + st.rem);
+            const parts: string[] = [];
+            if (st.deep > 0) parts.push(`深睡 ${fmtDuration(st.deep)} (${Math.round((st.deep / asleep) * 100)}%)`);
+            if (st.light > 0) parts.push(`浅睡 ${fmtDuration(st.light)} (${Math.round((st.light / asleep) * 100)}%)`);
+            if (st.rem > 0) parts.push(`REM ${fmtDuration(st.rem)} (${Math.round((st.rem / asleep) * 100)}%)`);
+            if (st.awake > 0) parts.push(`清醒 ${fmtDuration(st.awake)}`);
+            sleepDetail.innerHTML = `<strong class="text-on-surface">${esc(night.date.slice(5))} 睡眠 ${esc(fmtDuration(night.totalMinutes))}</strong> · ${esc(parts.join(' · ') || '基础睡眠记录')}`;
+          };
+          selectSleep(0);
+
+          sleepBars.querySelectorAll<HTMLButtonElement>('[data-sleep-idx]').forEach((btn) => {
+            const idx = Number(btn.dataset.sleepIdx);
+            btn.addEventListener('click', () => selectSleep(idx), { signal });
+            btn.addEventListener('pointerenter', () => selectSleep(idx), { signal });
+          });
+        }
+      }
+
+      // Activity Heatmap (with legend + tap/hover day inspector)
+      if (heatmapGrid && heatmapTitle && heatmapMeta && heatmapDetail) {
         const count = data.days;
-        heatmapTitle.textContent = count > 60 ? '步数活跃记录（近 371 天）' : '步数活跃记录（近 30 天）';
-        const byDate = new Map(data.daily.map((d) => [d.date, d.steps ?? 0]));
+        heatmapTitle.textContent = count > 60 ? '步数活跃热力图（近 371 天）' : '步数活跃热力图（近 30 天）';
         const dates: string[] = [];
         for (let i = count - 1; i >= 0; i--) dates.push(addDaysToDateKey(data.today, -i));
-        const activeSteps = dates.map((dk) => byDate.get(dk) || 0).filter((v) => v > 0);
+        const activeSteps = dates.map((dk) => byDate.get(dk)?.steps || 0).filter((v) => v > 0);
         const totalSteps = activeSteps.reduce((a, b) => a + b, 0);
         heatmapMeta.textContent = activeSteps.length
-          ? `共 ${totalSteps.toLocaleString('en-US')} 步 · 日均 ${Math.round(totalSteps / activeSteps.length).toLocaleString('en-US')}`
-          : '暂无记录';
+          ? `${activeSteps.length} 天有步数记录 · 累计 ${totalSteps.toLocaleString('en-US')} 步 · 日均 ${Math.round(totalSteps / activeSteps.length).toLocaleString('en-US')} 步`
+          : '暂无步数记录';
 
         const levelFor = (steps: number) => (steps <= 0 ? 0 : steps < 3000 ? 1 : steps < 6500 ? 2 : steps < 10000 ? 3 : 4);
+        const defaultDate =
+          [...dates].reverse().find((dk) => {
+            const pt = byDate.get(dk);
+            return pt && ((pt.steps ?? 0) > 0 || (pt.sleepMinutes ?? 0) > 0);
+          }) || data.today;
+
         if (count > 60) {
           heatmapGrid.innerHTML = `<div class="grid grid-flow-col grid-rows-7 gap-1 w-max">${dates
             .map((dk) => {
-              const s = byDate.get(dk) || 0;
-              return `<span class="heat-cell h-3 w-3" data-level="${levelFor(s)}" title="${esc(dk)} · ${s.toLocaleString('en-US')} 步"></span>`;
+              const s = byDate.get(dk)?.steps || 0;
+              return `<button type="button" class="heat-cell h-3.5 w-3.5" data-heat-date="${esc(dk)}" data-level="${levelFor(s)}" aria-pressed="${dk === defaultDate ? 'true' : 'false'}" aria-label="${esc(dk)} ${s.toLocaleString('en-US')} 步"></button>`;
             })
             .join('')}</div>`;
         } else {
           heatmapGrid.innerHTML = `<div class="grid grid-cols-10 gap-1.5 sm:grid-cols-15">${dates
             .map((dk) => {
-              const s = byDate.get(dk) || 0;
-              return `<span class="heat-cell aspect-square w-full min-w-[20px] rounded-md" data-level="${levelFor(s)}" title="${esc(dk)} · ${s.toLocaleString('en-US')} 步"></span>`;
+              const s = byDate.get(dk)?.steps || 0;
+              return `<button type="button" class="heat-cell aspect-square w-full min-w-[22px] rounded-md" data-heat-date="${esc(dk)}" data-level="${levelFor(s)}" aria-pressed="${dk === defaultDate ? 'true' : 'false'}" aria-label="${esc(dk)} ${s.toLocaleString('en-US')} 步"></button>`;
             })
             .join('')}</div>`;
         }
+
+        const selectHeatDate = (dk: string) => {
+          heatmapGrid.querySelectorAll<HTMLButtonElement>('[data-heat-date]').forEach((btn) => {
+            btn.setAttribute('aria-pressed', btn.dataset.heatDate === dk ? 'true' : 'false');
+          });
+          const pt = byDate.get(dk);
+          if (!pt) {
+            heatmapDetail.innerHTML = `<strong class="text-on-surface">${esc(dk)}</strong> · 暂无手表同步记录`;
+            return;
+          }
+          const parts: string[] = [];
+          parts.push(`步数 ${pt.steps != null ? pt.steps.toLocaleString('en-US') : '未同步'}`);
+          if (pt.sleepMinutes != null) parts.push(`睡眠 ${fmtDuration(pt.sleepMinutes)}`);
+          if (pt.exerciseMinutes != null) parts.push(`运动 ${pt.exerciseMinutes} min`);
+          if (pt.restingHr != null) parts.push(`静息心率 ${Math.round(pt.restingHr)} bpm`);
+          heatmapDetail.innerHTML = `<strong class="text-on-surface">${esc(dk)}</strong> · ${esc(parts.join(' · '))}`;
+        };
+        selectHeatDate(defaultDate);
+
+        heatmapGrid.querySelectorAll<HTMLButtonElement>('[data-heat-date]').forEach((btn) => {
+          const dk = btn.dataset.heatDate || '';
+          btn.addEventListener('click', () => selectHeatDate(dk), { signal });
+          btn.addEventListener('pointerenter', () => selectHeatDate(dk), { signal });
+        });
       }
     };
 
