@@ -75,12 +75,12 @@ import { siteConfig } from '../config';
 
 <script>
   import { createFocusTrapController } from '../utils/focusTrap';
-  import type { StatusHealthPayload, StatusOverviewPayload } from '../utils/siteStatus';
+  import { formatLocalDateKey, inDateWindow, type StatusHealthPayload, type StatusOverviewPayload } from '../utils/siteStatus';
 
   type ReceiptPeriod = 'day' | 'week' | 'month';
 
   function fmtHours(minutes: number | null | undefined): string {
-    if (!minutes || minutes <= 0) return '—';
+    if (minutes == null || minutes < 0) return '—';
     const h = Math.floor(minutes / 60);
     const m = Math.round(minutes % 60);
     return h > 0 ? `${h}h ${m}m` : `${m}m`;
@@ -92,8 +92,14 @@ import { siteConfig } from '../config';
     for (const ch of Array.from(text)) {
       const next = cur + ch;
       if (ctx.measureText(next).width > maxW && cur.length > 0) {
-        out.push(cur);
-        cur = ch;
+        const chars = Array.from(cur);
+        if (/^[，。！？、；：）】》]$/u.test(ch) && chars.length > 1) {
+          cur = chars.pop()! + ch;
+          out.push(chars.join(''));
+        } else {
+          out.push(cur);
+          cur = ch;
+        }
       } else {
         cur = next;
       }
@@ -128,7 +134,8 @@ import { siteConfig } from '../config';
     let lastOverview: StatusOverviewPayload | null = null;
     let lastHealth: StatusHealthPayload | null = null;
 
-    const drawReceipt = () => {
+    const drawReceipt = (height = 1220): void => {
+      canvas.height = height;
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
 
@@ -190,7 +197,7 @@ import { siteConfig } from '../config';
       const siteTitle = backdrop.dataset.siteTitle || 'Sonetto_Library';
       const siteAuthor = backdrop.dataset.siteAuthor || 'oupawa';
       const periodLabel = currentPeriod === 'day' ? 'DAILY RECEIPT · 今日' : currentPeriod === 'week' ? 'WEEKLY RECEIPT · 近 7 天' : 'MONTHLY RECEIPT · 近 30 天';
-      const todayStr = lastHealth?.today || new Date().toISOString().slice(0, 10);
+      const todayStr = lastHealth?.today || formatLocalDateKey(lastOverview?.serverNow ?? Date.now());
 
       let y = paperTop + 76;
       ctx.textAlign = 'center';
@@ -230,10 +237,11 @@ import { siteConfig } from '../config';
         ctx.fillStyle = cMuted;
         ctx.font = '600 22px "Google Sans Flex", "Noto Sans SC", sans-serif';
         ctx.fillText(label, innerLeft, y);
+        const available = innerW - ctx.measureText(label).width - 20;
         ctx.textAlign = 'right';
         ctx.fillStyle = accent ? cPrimary : cOnSurface;
         ctx.font = '800 24px ui-monospace, SFMono-Regular, Menlo, monospace';
-        ctx.fillText(value, innerRight, y);
+        ctx.fillText(value, innerRight, y, available);
         y += 44;
       };
 
@@ -268,11 +276,11 @@ import { siteConfig } from '../config';
         if (p?.online && p.appName) drawRow('前景应用', p.appName);
         if (p?.online && p.media?.title) {
           const shortTitle = Array.from(p.media.title).slice(0, 14).join('');
-          drawRow('正在播放', shortTitle + (Array.from(p.media.title).length > 14 ? '…' : ''));
+          drawRow(p.media.playing ? '正在播放' : '已暂停', shortTitle + (Array.from(p.media.title).length > 14 ? '…' : ''));
         }
         if (currentPeriod !== 'day' && lastHealth?.presenceDays?.length) {
           const sliceDays = currentPeriod === 'week' ? 7 : 30;
-          const cut = lastHealth.presenceDays.slice(0, sliceDays);
+          const cut = inDateWindow(lastHealth.presenceDays, todayStr, sliceDays);
           const totalMin = cut.reduce((a, b) => a + b.activeMinutes, 0);
           if (totalMin > 0) drawRow('活跃时长', fmtHours(totalMin));
           const appTotals = new Map<string, number>();
@@ -321,7 +329,7 @@ import { siteConfig } from '../config';
           if (td?.restingHr != null) drawRow('静息心率', `${Math.round(td.restingHr)} bpm`);
         } else {
           const winDays = currentPeriod === 'week' ? 7 : 30;
-          const cut = allDaily.slice(-winDays);
+          const cut = inDateWindow(allDaily, todayStr, winDays);
           const stepDays = cut.filter((d) => d.steps != null);
           const totalSteps = stepDays.reduce((a, b) => a + (b.steps || 0), 0);
           const avgSteps = stepDays.length ? Math.round(totalSteps / stepDays.length) : 0;
@@ -329,9 +337,9 @@ import { siteConfig } from '../config';
           const avgSleep = sleepDays.length ? Math.round(sleepDays.reduce((a, b) => a + (b.sleepMinutes || 0), 0) / sleepDays.length) : 0;
           const exTotal = cut.reduce((a, b) => a + (b.exerciseMinutes || 0), 0);
           drawRow(`总步数 (${stepDays.length}天)`, stepDays.length ? totalSteps.toLocaleString('en-US') : '—', stepDays.length > 0);
-          drawRow('日均步数', avgSteps ? avgSteps.toLocaleString('en-US') : '—');
-          drawRow('日均睡眠', fmtHours(avgSleep));
-          drawRow('累计运动', exTotal ? `${exTotal} min` : '—');
+          drawRow('日均步数', stepDays.length ? avgSteps.toLocaleString('en-US') : '—');
+          drawRow('日均睡眠', sleepDays.length ? fmtHours(avgSleep) : '—');
+          drawRow('累计运动', cut.some(d => d.exerciseMinutes != null) ? `${exTotal} min` : '—');
         }
         y += 10;
         drawDashedDivider(ctx, innerLeft, innerRight, y, cOutline);
@@ -339,7 +347,10 @@ import { siteConfig } from '../config';
       }
 
       // Decorative barcode strip
-      const barY = Math.min(paperBottom - 135, Math.max(y + 12, paperBottom - 145));
+      // Measure the final divider before placing the footer, including wrapped notices.
+      const required = Math.ceil(y + 12 + 145 + 54);
+      if (required > h) return drawReceipt(required);
+      const barY = paperBottom - 145;
       ctx.fillStyle = cOnSurface;
       let bx = innerLeft + 30;
       const barMax = innerRight - 30;
@@ -382,7 +393,14 @@ import { siteConfig } from '../config';
       backdrop.setAttribute('data-open', 'false');
       backdrop.setAttribute('aria-hidden', 'true');
       trap.deactivate();
+      lastOverview = null;
+      lastHealth = null;
+      canvas.getContext('2d')?.clearRect(0, 0, canvas.width, canvas.height);
     };
+
+    window.addEventListener('sonetto:invalidate-status-receipt', () => {
+      if (backdrop.getAttribute('data-open') === 'true') close();
+    }, { signal });
 
     window.addEventListener(
       'sonetto:open-status-receipt',
@@ -416,7 +434,7 @@ import { siteConfig } from '../config';
     });
 
     downloadBtn?.addEventListener('click', () => {
-      const todayStr = lastHealth?.today || new Date().toISOString().slice(0, 10);
+      const todayStr = lastHealth?.today || formatLocalDateKey(lastOverview?.serverNow ?? Date.now());
       const a = document.createElement('a');
       a.download = `sonetto-status-${currentPeriod}-${todayStr}.png`;
       a.href = canvas.toDataURL('image/png');

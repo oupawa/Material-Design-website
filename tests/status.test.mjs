@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { build } from 'esbuild';
 import { Miniflare } from 'miniflare';
 import ts from 'typescript';
-import { addDaysToDateKey } from '../src/utils/siteStatus.ts';
+import { addDaysToDateKey, inDateWindow } from '../src/utils/siteStatus.ts';
 
 async function fixtureDates(mf) {
   const { today } = await (await mf.dispatchFetch('https://sonetto.wiki/api/status/health')).json();
@@ -154,12 +154,22 @@ test('StatusPresenceDO enforces monotonic sequence, strips windowTitle, and clea
   assert.equal(ovOnline.activeMinutesToday, null);
   assert.equal(ovOnline.topAppsToday, null);
 
+  const response = await mf.dispatchFetch('https://sonetto.wiki/api/status/summary');
+  assert.equal(response.headers.get('Cache-Control'), 'no-store');
+  const summary = await response.json();
+  assert.deepEqual(Object.keys(summary).sort(), ['notice', 'presence', 'serverNow']);
+  assert.deepEqual(summary.presence, { appName: 'Antigravity', expiresAt: okBody.presence.expiresAt, title: 'Test Song' });
+  const paused = await ingest({ sequence: 11, online: true, appId: 'chrome', media: { title: 'Paused', playing: false } });
+  assert.equal(paused.status, 200);
+  const compact = await (await mf.dispatchFetch('https://sonetto.wiki/api/status/summary')).json();
+  assert.equal(compact.presence.title, undefined);
+
   // Stale sequence rejected with 409
   const staleRes = await ingest({ sequence: 9, online: true, appId: 'chrome' });
   assert.equal(staleRes.status, 409);
 
   // Clear with higher sequence succeeds
-  const clearRes = await ingest({ sequence: 11, clear: true });
+  const clearRes = await ingest({ sequence: 12, clear: true });
   assert.equal(clearRes.status, 200);
   const ov = await (await mf.dispatchFetch('https://sonetto.wiki/api/status')).json();
   assert.equal(ov.presence, null);
@@ -265,9 +275,13 @@ test('place quantizes to 0.1 degree cell and health ingests both compact & Healt
     body: body ? JSON.stringify(body) : undefined,
   });
   assert.equal((await settings({ action: 'set_visibility' })).status, 400);
+  assert.equal((await settings({ action: 'set_visibility', hidden: ['now', 'notice'] })).status, 200);
+  const summary = await (await mf.dispatchFetch('https://sonetto.wiki/api/status/summary')).json();
+  assert.equal(summary.presence, null);
+  assert.equal(summary.notice, null);
   const db = await mf.getD1Database('STATUS_DB', 'status-test');
   await db.prepare('ALTER TABLE status_visibility RENAME TO unavailable_settings').run();
-  for (const path of ['', '/health']) {
+  for (const path of ['', '/health', '/summary']) {
     const res = await mf.dispatchFetch('https://sonetto.wiki/api/status' + path);
     assert.equal(res.status, 503);
     assert.equal(res.headers.get('Cache-Control'), 'no-store');
@@ -516,4 +530,11 @@ test('partial health batches merge once, snapshots supersede partial data, and r
   assert.equal((await bucket()).avg_bpm, 80);
   await post({ heart_rate: [{ time: yesterday + 'T07:00:00+08:00', bpm: 60 }] });
   assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM health_heart_rate').first()).n, 1);
+});
+
+test('date windows count calendar days across gaps, leap days and future rows', () => {
+  const rows = ['2028-01-31', '2028-02-01', '2028-02-15', '2028-02-23', '2028-02-24', '2028-03-01', '2028-03-02'].map(date => ({ date }));
+  assert.deepEqual(inDateWindow(rows, '2028-03-01', 7), rows.slice(4, 6));
+  assert.deepEqual(inDateWindow(rows, '2028-03-01', 30), rows.slice(1, 6));
+  assert.deepEqual(inDateWindow(rows.toReversed(), '2028-03-01', 7), rows.slice(4, 6).reverse());
 });

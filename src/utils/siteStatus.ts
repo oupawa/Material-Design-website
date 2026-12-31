@@ -101,6 +101,17 @@ export interface TopAppStat {
   minutes: number;
 }
 
+export interface StatusSummaryPayload {
+  serverNow: number;
+  presence: { appName: string; expiresAt: number; title?: string } | null;
+  notice: { text: string; untilMs: number | null } | null;
+}
+
+export function inDateWindow<T extends { date: string }>(rows: T[], today: string, days: number): T[] {
+  const first = addDaysToDateKey(today, 1 - days);
+  return rows.filter(row => row.date >= first && row.date <= today);
+}
+
 export interface StatusOverviewPayload {
   ok: true;
   configured: boolean;

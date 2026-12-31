@@ -160,7 +160,7 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
             </span>
             <div>
               <h2 class="text-sm font-extrabold text-on-surface">手表健康与活动</h2>
-              <p id="status-health-subtitle" class="text-[11px] text-on-surface-variant">
+              <p id="status-health-subtitle" aria-live="polite" class="text-[11px] text-on-surface-variant">
                 CMF Watch Pro 2 · Health Connect
               </p>
             </div>
@@ -281,9 +281,9 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
                 <span>1万+</span>
               </div>
             </div>
-            <div id="status-heatmap-grid" class="no-scrollbar overflow-x-auto pb-1"></div>
+            <div id="status-heatmap-grid" class="overflow-x-auto p-1"></div>
             <div
-              id="status-heatmap-detail"
+              id="status-heatmap-detail" aria-live="polite"
               class="m3e-tabular mt-2.5 rounded-xl bg-surface-container-high/80 px-3 py-2 text-[11px] font-medium text-on-surface-variant"
             >
               点击任意日期方块查看当天步数、睡眠与运动明细
@@ -446,7 +446,12 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
     padding: 0;
     transition: transform 140ms var(--md-sys-motion-emphasized), outline-color 140ms var(--md-sys-motion-emphasized);
   }
-  :global(.heat-cell:hover),
+  @media (hover: hover) {
+    :global(.heat-cell:hover) {
+      box-shadow: inset 0 0 0 2rem color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent);
+    }
+  }
+  :global(.heat-cell:focus-visible),
   :global(.heat-cell[aria-pressed="true"]) {
     outline: 2px solid var(--md-sys-color-primary);
     outline-offset: 1px;
@@ -477,6 +482,8 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
     STATUS_APP_CATALOG,
     STATUS_CATEGORY_META,
     addDaysToDateKey,
+    formatLocalDateKey,
+    inDateWindow,
     type HeartRateBucket,
     type SleepNight,
     type StatusAppCategory,
@@ -495,7 +502,7 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
   }
 
   function fmtDuration(mins: number | null | undefined): string {
-    if (!mins || mins <= 0) return '—';
+    if (mins == null || mins < 0) return '—';
     const rounded = Math.round(mins);
     const h = Math.floor(rounded / 60);
     const m = rounded % 60;
@@ -670,6 +677,10 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
     let activeDays: 30 | 371 = 30;
     let currentOverview: StatusOverviewPayload | null = null;
     let currentHealth: StatusHealthPayload | null = null;
+    let selectedHeatDate = '';
+    let selectedSleep = '';
+    let selectedBucket = 0;
+    let chartEvents: AbortController | undefined;
     let lastMapCell = '';
     let pollTimer: number | null = null;
 
@@ -682,6 +693,7 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
         const res = await fetch(`/api/status/map?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}`, { signal });
         if (!res.ok) throw new Error('map');
         const map = (await res.json()) as StatusMapPayload;
+        if (signal.aborted || lastMapCell !== cellKey) return;
         const gridLines = map.source === 'fallback'
           ? Array.from({ length: 7 }, (_, i) => {
               const x = Math.round(((i + 1) * map.width) / 8);
@@ -706,7 +718,7 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
           </svg>
         `;
       } catch {
-        lastMapCell = '';
+        if (lastMapCell === cellKey) lastMapCell = '';
       }
     };
 
@@ -717,11 +729,11 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
       if (updatedLabel) {
         const dt = new Date(data.serverNow);
         const hm = `${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
-        const statusSummary = data.presence?.online ? '电脑在线' : '电脑离线';
+        const statusSummary = hidden.has('now') ? '电脑状态未公开' : data.presence?.online ? '电脑在线' : '电脑离线';
         updatedLabel.textContent = `最近刷新 ${hm} · ${statusSummary} · 仅公开白名单应用与脱敏聚合数据`;
       }
       if (receiptBtn) {
-        receiptBtn.disabled = hidden.has('receipt');
+        receiptBtn.disabled = hidden.has('receipt') || Boolean(!hidden.has('health') && !currentHealth && healthRequest);
         receiptBtn.classList.toggle('hidden', hidden.has('receipt'));
       }
 
@@ -737,6 +749,8 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
             noticeUntil.textContent = '常驻';
           }
         } else {
+          noticeText.textContent = '';
+          noticeUntil.textContent = '';
           noticeCard.classList.add('hidden');
         }
       }
@@ -755,6 +769,8 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
       // Now / Presence
       if (nowCard && nowBody && onlinePill && onlineDot && onlineLabel) {
         if (hidden.has('now')) {
+          nowBody.replaceChildren();
+          if (nowDevice) nowDevice.textContent = '';
           nowCard.classList.add('hidden');
         } else {
           nowCard.classList.remove('hidden');
@@ -862,7 +878,7 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
                     </span>
                     <div class="min-w-0">
                       <p class="truncate text-xs font-bold text-on-surface">${esc(p.media.title)}</p>
-                      <p class="truncate text-[11px] text-on-surface-variant">${esc(p.media.artist || '正在播放媒体')}</p>
+                      <p class="truncate text-[11px] text-on-surface-variant">${esc(p.media.artist || (p.media.playing ? '正在播放媒体' : '媒体已暂停'))}</p>
                     </div>
                   </div>
                   <span class="shrink-0 rounded-full bg-surface-container-high px-2 py-0.5 text-[10px] font-bold text-on-surface-variant">
@@ -953,6 +969,8 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
       // Place (compact single-row bar when unsynced; full map card when synced)
       if (placeCard && placeLabel && placeCoords && mapFrame) {
         if (hidden.has('place')) {
+          placeLabel.textContent = '';
+          placeCoords.textContent = '';
           placeCard.classList.add('hidden');
         } else {
           placeCard.classList.remove('hidden');
@@ -973,6 +991,10 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
         }
       }
 
+      if (!hasPlace) {
+        lastMapCell = '';
+        mapFrame?.replaceChildren();
+      }
       // Health visibility
       if (healthCard) {
         healthCard.classList.toggle('hidden', hidden.has('health'));
@@ -984,6 +1006,12 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
     };
 
     const renderHealth = (data: StatusHealthPayload) => {
+      chartEvents?.abort();
+      chartEvents = new AbortController();
+      const signal = chartEvents.signal;
+      const restoreHeatFocus = heatmapGrid?.contains(document.activeElement);
+      const restoreHrFocus = hrChart?.contains(document.activeElement);
+      const restoreSleepFocus = sleepBars?.contains(document.activeElement);
       currentHealth = data;
       if (!healthEmpty || !healthBody) return;
       if (data.hidden) {
@@ -1003,11 +1031,11 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
 
       const byDate = new Map(data.daily.map((d) => [d.date, d]));
       const todayPoint = byDate.get(data.today) || null;
-      const latestWithSteps = [...data.daily].reverse().find((d) => d.steps != null && d.steps > 0) || null;
-      const latestWithSleep = [...data.daily].reverse().find((d) => d.sleepMinutes != null && d.sleepMinutes > 0) || null;
+      const latestWithSteps = [...data.daily].reverse().find((d) => d.steps != null) || null;
+      const latestWithSleep = [...data.daily].reverse().find((d) => d.sleepMinutes != null) || null;
       const latestWithRhr = [...data.daily].reverse().find((d) => d.restingHr != null) || null;
-      const latestSleepNight = data.sleepNights.length ? data.sleepNights[data.sleepNights.length - 1] : null;
-      const last7Exercise = data.daily.slice(-7).reduce((a, b) => a + (b.exerciseMinutes || 0), 0);
+      const latestSleepNight = data.sleepNights.find(n => n.date === latestWithSleep?.date);
+      const last7Exercise = inDateWindow(data.daily, data.today, 7).reduce((a, b) => a + (b.exerciseMinutes || 0), 0);
 
       // KPI 1: Steps
       if (kpiSteps && kpiStepsSub) {
@@ -1017,7 +1045,7 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
         } else {
           kpiSteps.textContent = '—';
           kpiStepsSub.textContent = latestWithSteps
-            ? `昨日 ${latestWithSteps.steps!.toLocaleString('en-US')} 步`
+            ? `${latestWithSteps.date === addDaysToDateKey(data.today, -1) ? '昨日' : latestWithSteps.date} ${latestWithSteps.steps!.toLocaleString('en-US')} 步`
             : '今日步数待同步';
         }
       }
@@ -1047,8 +1075,8 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
           kpiExercise.textContent = `${todayPoint.exerciseMinutes} min`;
           kpiExerciseSub.textContent = last7Exercise > 0 ? `近 7 天 ${last7Exercise} min` : `${data.today.slice(5)} 运动时长`;
         } else {
-          kpiExercise.textContent = '0 min';
-          kpiExerciseSub.textContent = last7Exercise > 0 ? `近 7 天 ${last7Exercise} min` : '今日暂无运动';
+          kpiExercise.textContent = '—';
+          kpiExerciseSub.textContent = last7Exercise > 0 ? `近 7 天 ${last7Exercise} min` : '今日运动待同步';
         }
       }
 
@@ -1166,13 +1194,17 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
           const selectHr = (idx: number) => {
             const b: HeartRateBucket | undefined = buckets[idx];
             if (!b) return;
+            selectedBucket = b.bucketStart;
             const rangeText =
               Math.round(b.minBpm) === Math.round(b.maxBpm)
                 ? `${Math.round(b.avgBpm)} bpm`
                 : `均值 ${Math.round(b.avgBpm)} bpm（区间 ${Math.round(b.minBpm)}–${Math.round(b.maxBpm)} bpm）`;
             hrDetail.innerHTML = `<strong class="text-on-surface">${esc(fmtBucketSlot(b.bucketStart))}</strong> · ${esc(rangeText)}`;
           };
-          selectHr(buckets.length - 1);
+          const hrIndex = buckets.findIndex(b => b.bucketStart === selectedBucket);
+          const activeBucket = hrIndex >= 0 ? hrIndex : buckets.length - 1;
+          selectHr(activeBucket);
+          if (restoreHrFocus) hrChart.querySelectorAll<SVGGElement>('[data-hr-idx]')[activeBucket]?.focus({ preventScroll: true });
 
           hrChart.querySelectorAll<SVGGElement>('[data-hr-idx]').forEach((g) => {
             const idx = Number(g.dataset.hrIdx);
@@ -1221,6 +1253,7 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
           const selectSleep = (idx: number) => {
             const night = ordered[idx];
             if (!night) return;
+            selectedSleep = night.date;
             sleepBars.querySelectorAll<HTMLButtonElement>('[data-sleep-idx]').forEach((btn) => {
               btn.setAttribute('aria-pressed', Number(btn.dataset.sleepIdx) === idx ? 'true' : 'false');
             });
@@ -1233,7 +1266,9 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
             if (st.awake > 0) parts.push(`清醒 ${fmtDuration(st.awake)}`);
             sleepDetail.innerHTML = `<strong class="text-on-surface">${esc(night.date.slice(5))} 睡眠 ${esc(fmtDuration(night.totalMinutes))}</strong> · ${esc(parts.join(' · ') || '基础睡眠记录')}`;
           };
-          selectSleep(0);
+          const activeNight = Math.max(0, ordered.findIndex(n => n.date === selectedSleep));
+          selectSleep(activeNight);
+          if (restoreSleepFocus) sleepBars.querySelectorAll<HTMLButtonElement>('[data-sleep-idx]')[activeNight]?.focus({ preventScroll: true });
 
           sleepBars.querySelectorAll<HTMLButtonElement>('[data-sleep-idx]').forEach((btn) => {
             const idx = Number(btn.dataset.sleepIdx);
@@ -1249,7 +1284,7 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
         heatmapTitle.textContent = count > 60 ? '步数活跃热力图（近 371 天）' : '步数活跃热力图（近 30 天）';
         const dates: string[] = [];
         for (let i = count - 1; i >= 0; i--) dates.push(addDaysToDateKey(data.today, -i));
-        const activeSteps = dates.map((dk) => byDate.get(dk)?.steps || 0).filter((v) => v > 0);
+        const activeSteps = dates.map((dk) => byDate.get(dk)?.steps).filter((v): v is number => v != null);
         const totalSteps = activeSteps.reduce((a, b) => a + b, 0);
         heatmapMeta.textContent = activeSteps.length
           ? `${activeSteps.length} 天有步数记录 · 累计 ${totalSteps.toLocaleString('en-US')} 步 · 日均 ${Math.round(totalSteps / activeSteps.length).toLocaleString('en-US')} 步`
@@ -1262,26 +1297,26 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
             return pt && ((pt.steps ?? 0) > 0 || (pt.sleepMinutes ?? 0) > 0);
           }) || data.today;
 
-        if (count > 60) {
-          heatmapGrid.innerHTML = `<div class="grid grid-flow-col grid-rows-7 gap-1 w-max">${dates
-            .map((dk) => {
-              const s = byDate.get(dk)?.steps || 0;
-              return `<button type="button" class="heat-cell h-3.5 w-3.5" data-heat-date="${esc(dk)}" data-level="${levelFor(s)}" aria-pressed="${dk === defaultDate ? 'true' : 'false'}" aria-label="${esc(dk)} ${s.toLocaleString('en-US')} 步"></button>`;
-            })
-            .join('')}</div>`;
-        } else {
-          heatmapGrid.innerHTML = `<div class="grid grid-cols-10 gap-1.5 sm:grid-cols-15">${dates
-            .map((dk) => {
-              const s = byDate.get(dk)?.steps || 0;
-              return `<button type="button" class="heat-cell aspect-square w-full min-w-[22px] rounded-md" data-heat-date="${esc(dk)}" data-level="${levelFor(s)}" aria-pressed="${dk === defaultDate ? 'true' : 'false'}" aria-label="${esc(dk)} ${s.toLocaleString('en-US')} 步"></button>`;
-            })
-            .join('')}</div>`;
-        }
-
+        const annual = count > 60;
+        const initialDate = selectedHeatDate && dates.includes(selectedHeatDate) ? selectedHeatDate : defaultDate;
+        const gridClass = annual
+          ? 'grid grid-flow-col grid-rows-7 gap-1 w-max'
+          : 'grid grid-cols-10 gap-1.5 sm:grid-cols-15';
+        heatmapGrid.innerHTML = `<div class="${gridClass}">${dates.map(dk => {
+          const steps = byDate.get(dk)?.steps;
+          const label = steps != null ? steps.toLocaleString('en-US') + ' 步' : '未同步步数';
+          const size = annual ? 'h-8 w-8' : 'aspect-square w-full min-w-[24px] rounded-md';
+          return `<button type="button" class="heat-cell ${size}" data-heat-date="${esc(dk)}" data-level="${levelFor(steps ?? 0)}" tabindex="-1" aria-pressed="false" aria-label="${esc(dk)} ${label}"></button>`;
+        }).join('')}</div>`;
+        const buttons = Array.from(heatmapGrid.querySelectorAll<HTMLButtonElement>('[data-heat-date]'));
+        let selected: HTMLButtonElement | undefined;
         const selectHeatDate = (dk: string) => {
-          heatmapGrid.querySelectorAll<HTMLButtonElement>('[data-heat-date]').forEach((btn) => {
-            btn.setAttribute('aria-pressed', btn.dataset.heatDate === dk ? 'true' : 'false');
-          });
+          selected?.setAttribute('aria-pressed', 'false');
+          if (selected) selected.tabIndex = -1;
+          selected = buttons[dates.indexOf(dk)];
+          selected.tabIndex = 0;
+          selected.setAttribute('aria-pressed', 'true');
+          selectedHeatDate = dk;
           const pt = byDate.get(dk);
           if (!pt) {
             heatmapDetail.innerHTML = `<strong class="text-on-surface">${esc(dk)}</strong> · 暂无手表同步记录`;
@@ -1294,59 +1329,200 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
           if (pt.restingHr != null) parts.push(`静息心率 ${Math.round(pt.restingHr)} bpm`);
           heatmapDetail.innerHTML = `<strong class="text-on-surface">${esc(dk)}</strong> · ${esc(parts.join(' · '))}`;
         };
-        selectHeatDate(defaultDate);
-
-        heatmapGrid.querySelectorAll<HTMLButtonElement>('[data-heat-date]').forEach((btn) => {
-          const dk = btn.dataset.heatDate || '';
-          btn.addEventListener('click', () => selectHeatDate(dk), { signal });
-          btn.addEventListener('pointerenter', () => selectHeatDate(dk), { signal });
-        });
+        selectHeatDate(initialDate);
+        if (annual) heatmapGrid.scrollLeft = Math.max(0, selected!.offsetLeft - buttons[0].offsetLeft - heatmapGrid.clientWidth / 2);
+        if (restoreHeatFocus) selected!.focus({ preventScroll: true });
+        heatmapGrid.addEventListener('click', (e) => {
+          const dk = (e.target as HTMLElement).dataset.heatDate;
+          if (dk) selectHeatDate(dk);
+        }, { signal });
+        heatmapGrid.addEventListener('keydown', (e) => {
+          const target = e.target as HTMLButtonElement;
+          const index = buttons.indexOf(target);
+          if (index === -1) return;
+          const cols = getComputedStyle(buttons[0].parentElement!).gridTemplateColumns.split(' ').length;
+          const horizontal = annual ? 7 : 1;
+          const vertical = annual ? 1 : cols;
+          const offsets: Record<string, number> = {
+            ArrowLeft: -horizontal, ArrowRight: horizontal, ArrowUp: -vertical, ArrowDown: vertical,
+            Home: -index, End: buttons.length - index - 1,
+          };
+          if (!Object.hasOwn(offsets, e.key)) return;
+          e.preventDefault();
+          const next = Math.max(0, Math.min(buttons.length - 1, index + offsets[e.key]));
+          selectHeatDate(dates[next]);
+          buttons[next].focus();
+        }, { signal });
       }
     };
 
-    const loadAll = async (silent = false) => {
-      if (!silent) {
-        loadingEl?.classList.remove('hidden');
-        contentEl?.classList.add('hidden');
-        errorEl?.classList.add('hidden');
+    let overviewRequest: AbortController | undefined;
+    let healthRequest: AbortController | undefined;
+    let expiresTimer: number | undefined;
+    let lastHealthAt = 0;
+    let healthSignature = '';
+    let offline = false;
+
+    const invalidateReceipt = () => window.dispatchEvent(new Event('sonetto:invalidate-status-receipt'));
+    const discardHealth = (message?: string) => {
+      healthRequest?.abort();
+      healthRequest = undefined;
+      chartEvents?.abort();
+      for (const el of [heatmapGrid, heatmapMeta, heatmapDetail, hrRange, hrChart, hrDetail, sleepAvg,
+        sleepBars, sleepDetail, kpiSteps, kpiStepsSub, kpiSleep, kpiSleepSub, kpiExercise,
+        kpiExerciseSub, kpiRhr, kpiRhrSub]) el?.replaceChildren();
+      currentHealth = null;
+      lastHealthAt = 0;
+      healthSignature = '';
+      healthBody?.classList.add('hidden');
+      healthEmpty?.classList.add('hidden');
+      if (healthSubtitle) healthSubtitle.textContent = message ?? '';
+      invalidateReceipt();
+    };
+    const loadHealth = async () => {
+      if (!currentOverview || currentOverview.hidden.includes('health')) return;
+      healthRequest?.abort();
+      if (receiptBtn && !currentHealth) receiptBtn.disabled = true;
+      const request = healthRequest = new AbortController();
+      const days = activeDays;
+      const timer = window.setTimeout(() => request.abort(), 12_000);
+      if (currentHealth?.days !== days) {
+        healthBody?.classList.add('hidden');
+        healthEmpty?.classList.add('hidden');
+        if (healthSubtitle) healthSubtitle.textContent = '正在同步健康数据…';
       }
       try {
-        const [ovRes, hRes] = await Promise.all([
-          fetch('/api/status', { signal, cache: 'no-store' }),
-          fetch(`/api/status/health?days=${activeDays}`, { signal }),
-        ]);
-        if (!ovRes.ok) throw new Error(`状态接口返回 HTTP ${ovRes.status}`);
-        const ov = (await ovRes.json()) as StatusOverviewPayload;
-        const h = hRes.ok ? ((await hRes.json()) as StatusHealthPayload) : null;
-        loadingEl?.classList.add('hidden');
-        errorEl?.classList.add('hidden');
-        contentEl?.classList.remove('hidden');
-        renderOverview(ov);
-        if (h) renderHealth(h);
-      } catch (err) {
-        if ((err as Error)?.name === 'AbortError') return;
-        if (!silent) {
-          loadingEl?.classList.add('hidden');
-          contentEl?.classList.add('hidden');
-          errorEl?.classList.remove('hidden');
-          errorEl?.classList.add('flex');
-          if (errorMsgEl) errorMsgEl.textContent = err instanceof Error ? err.message : '网络异常，请稍后重试';
+        const res = await fetch('/api/status/health?days=' + days, { signal: request.signal, cache: 'no-store' });
+        if (!res.ok) throw new Error('health');
+        const h: StatusHealthPayload = await res.json();
+        if (healthRequest !== request || signal.aborted || days !== activeDays) return;
+        if (!h.ok || h.days !== days || h.today !== formatLocalDateKey(currentOverview.serverNow)) throw new Error('range');
+        if (h.hidden) {
+          discardHealth();
+          healthCard?.classList.add('hidden');
+          return;
+        }
+        const signature = JSON.stringify([h.days, h.today, h.daily, h.sleepNights, h.heartRateToday]);
+        if (signature !== healthSignature) {
+          renderHealth(h);
+          healthSignature = signature;
+        } else {
+          currentHealth = h;
+          const hasData = Boolean(h.daily.length || h.sleepNights.length || h.heartRateToday.length);
+          healthBody?.classList.toggle('hidden', !hasData);
+          healthEmpty?.classList.toggle('hidden', hasData);
+          if (healthSubtitle) healthSubtitle.textContent = 'CMF Watch Pro 2 · Health Connect' + (hasData ? ' · 已记录 ' + h.daily.length + ' 天' : '');
+        }
+        lastHealthAt = Date.now();
+      } catch {
+        if (healthRequest === request && !signal.aborted) discardHealth('健康数据更新失败，请稍后刷新');
+      } finally {
+        window.clearTimeout(timer);
+        if (!healthRequest || healthRequest === request) {
+          healthRequest = undefined;
+          if (receiptBtn) receiptBtn.disabled = !currentOverview || currentOverview.hidden.includes('receipt');
         }
       }
     };
 
-    retryBtn?.addEventListener('click', () => void loadAll(false), { signal });
-    refreshBtn?.addEventListener('click', () => void loadAll(true), { signal });
+    const markStale = () => {
+      if (updatedLabel) updatedLabel.textContent = '更新失败 · 上次同步的数据可能已过期';
+    };
+    // Use remaining server TTL, accounting for transit time and suspended tabs.
+    const scheduleExpiry = (data: StatusOverviewPayload, started: number) => {
+      window.clearTimeout(expiresTimer);
+      const now = data.serverNow + Math.max(0, Date.now() - started);
+      const stale = data.presence && data.presence.expiresAt <= now;
+      const expiredNotice = data.notice?.untilMs && data.notice.untilMs <= now;
+      if (stale || expiredNotice) {
+        data = { ...data, presence: stale ? null : data.presence, notice: expiredNotice ? null : data.notice };
+        renderOverview(data);
+        if (stale && onlineLabel) onlineLabel.textContent = '状态已过期';
+        if (offline) markStale();
+        invalidateReceipt();
+      }
+      const next = Math.min(data.presence?.expiresAt ?? Infinity, data.notice?.untilMs || Infinity);
+      if (Number.isFinite(next)) {
+        expiresTimer = window.setTimeout(() => scheduleExpiry(data, started), Math.min(next - now, 2_000_000_000));
+      }
+    };
+
+    const loadOverview = async (force = false) => {
+      if (!currentOverview) {
+        loadingEl?.classList.remove('hidden');
+        errorEl?.classList.add('hidden');
+        errorEl?.classList.remove('flex');
+      }
+      overviewRequest?.abort();
+      const request = overviewRequest = new AbortController();
+      const timer = window.setTimeout(() => request.abort(), 12_000);
+      const started = Date.now();
+      let unavailable = false;
+      try {
+        const res = await fetch('/api/status', { signal: request.signal, cache: 'no-store' });
+        unavailable = !res.ok;
+        if (!res.ok) throw new Error('状态暂不可用，请稍后重试');
+        const ov: StatusOverviewPayload = await res.json();
+        if (request !== overviewRequest || signal.aborted) return;
+        if (!ov.ok) throw new Error('状态暂不可用');
+        const prev = currentOverview;
+        const visibilityChanged = prev && JSON.stringify(prev.hidden) !== JSON.stringify(ov.hidden);
+        const changed = !prev || offline || visibilityChanged || JSON.stringify(prev.healthToday) !== JSON.stringify(ov.healthToday)
+          || prev.hasAnyHealth !== ov.hasAnyHealth || formatLocalDateKey(ov.serverNow) !== formatLocalDateKey(prev.serverNow);
+        if (visibilityChanged || (prev?.presence && !ov.presence) || (prev?.notice && !ov.notice)) invalidateReceipt();
+        if (visibilityChanged) discardHealth();
+        offline = false;
+        loadingEl?.classList.add('hidden');
+        errorEl?.classList.add('hidden');
+        errorEl?.classList.remove('flex');
+        contentEl?.classList.remove('hidden');
+        renderOverview(ov);
+        scheduleExpiry(ov, started);
+        if (ov.hidden.includes('health')) {
+          if (currentHealth || healthRequest) discardHealth();
+        } else if (force || changed || (!healthRequest && Date.now() - lastHealthAt >= 300_000)) {
+          void loadHealth();
+        }
+      } catch {
+        if (request !== overviewRequest || signal.aborted) return;
+        offline = true;
+        if (currentOverview && !unavailable) {
+          markStale();
+          if (healthSubtitle) healthSubtitle.textContent = '同步中断 · 健康数据可能已过期';
+        } else {
+          window.clearTimeout(expiresTimer);
+          discardHealth();
+          currentOverview = null;
+          for (const el of [noticeText, nowDevice, nowBody, placeLabel, placeCoords, mapFrame]) el?.replaceChildren();
+          lastMapCell = '';
+          loadingEl?.classList.add('hidden');
+          contentEl?.classList.add('hidden');
+          errorEl?.classList.remove('hidden');
+          errorEl?.classList.add('flex');
+          if (errorMsgEl) errorMsgEl.textContent = '状态暂不可用，请稍后重试';
+        }
+      } finally {
+        window.clearTimeout(timer);
+        if (request === overviewRequest) overviewRequest = undefined;
+      }
+    };
+
+    retryBtn?.addEventListener('click', () => void loadOverview(true), { signal });
+    refreshBtn?.addEventListener('click', () => void loadOverview(true), { signal });
     receiptBtn?.addEventListener('click', () => {
+      if (!currentOverview || currentOverview.hidden.includes('receipt')) return;
+      const overview = currentHealth || currentOverview.hidden.includes('health') ? currentOverview : {
+        ...currentOverview, healthToday: null, hidden: [...currentOverview.hidden, 'health'],
+      };
       window.dispatchEvent(
         new CustomEvent('sonetto:open-status-receipt', {
-          detail: { overview: currentOverview, health: currentHealth },
+          detail: { overview, health: currentHealth },
         })
       );
     }, { signal });
 
     root.querySelectorAll<HTMLButtonElement>('[data-health-days]').forEach((btn) => {
-      btn.addEventListener('click', async () => {
+      btn.addEventListener('click', () => {
         const next = Number(btn.dataset.healthDays) === 371 ? 371 : 30;
         if (next === activeDays) return;
         activeDays = next;
@@ -1355,24 +1531,28 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
           el.classList.toggle('is-active', active);
           el.setAttribute('aria-selected', active ? 'true' : 'false');
         });
-        try {
-          const res = await fetch(`/api/status/health?days=${activeDays}`, { signal });
-          if (res.ok) renderHealth((await res.json()) as StatusHealthPayload);
-        } catch {}
+        void loadHealth();
       }, { signal });
     });
 
-    void loadAll(false);
-
+    void loadOverview();
     pollTimer = window.setInterval(() => {
-      if (document.hidden) return;
-      void loadAll(true);
+      if (!document.hidden && !overviewRequest) void loadOverview();
     }, 25_000);
+    const resume = () => {
+      if (!document.hidden) void loadOverview(true);
+    };
+    document.addEventListener('visibilitychange', resume, { signal });
+    window.addEventListener('online', resume, { signal });
 
     document.addEventListener(
       'astro:before-swap',
       () => {
         ac.abort();
+        chartEvents?.abort();
+        overviewRequest?.abort();
+        healthRequest?.abort();
+        window.clearTimeout(expiresTimer);
         if (pollTimer !== null) {
           window.clearInterval(pollTimer);
           pollTimer = null;

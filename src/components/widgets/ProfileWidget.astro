@@ -1,7 +1,7 @@
 ---
 import Icon from '../Icon.astro';
 import ExpressiveShape from '../ExpressiveShape.astro';
-import { profileConfig } from '../../config';
+import { profileConfig, siteConfig } from '../../config';
 
 interface Props {
   postCount: number;
@@ -163,21 +163,24 @@ const initialHeaderPosY = profileConfig.headerPosY ?? 50;
       ))}
     </div>
 
-    <!-- Deferred Live Status Pill (zero LCP impact, auto-hides when unconfigured/offline with no notice) -->
-    <a
-      id="profile-live-status-pill"
-      href="/status"
-      class="mt-3 hidden items-center gap-2 rounded-2xl bg-surface-container px-3 py-2 text-[11px] font-bold text-on-surface transition-colors hover:bg-secondary-container hover:text-on-secondary-container"
-      aria-label="查看实时状态"
-    >
-      <span id="profile-live-status-dot" class="h-2 w-2 shrink-0 rounded-full bg-outline"></span>
-      <span id="profile-live-status-text" class="min-w-0 flex-1 truncate"></span>
-      <Icon name="chevron_right" size={14} class="shrink-0 opacity-60" />
-    </a>
+    {siteConfig.features.status && (
+      <a
+        id="profile-live-status-pill"
+        href="/status"
+        class="mt-3 hidden items-center gap-2 rounded-2xl bg-surface-container px-3 py-2 text-[11px] font-bold text-on-surface transition-colors hover:bg-secondary-container hover:text-on-secondary-container"
+        aria-label="查看实时状态"
+      >
+        <span id="profile-live-status-dot" class="h-2 w-2 shrink-0 rounded-full bg-outline"></span>
+        <span id="profile-live-status-text" class="min-w-0 flex-1 truncate"></span>
+        <Icon name="chevron_right" size={14} class="shrink-0 opacity-60" />
+      </a>
+    )}
   </div>
 </section>
 
 <script>
+  import type { StatusSummaryPayload } from '../../utils/siteStatus';
+
   function hydrateProfileStatusPill() {
     const pill = document.getElementById('profile-live-status-pill');
     const dot = document.getElementById('profile-live-status-dot');
@@ -185,48 +188,84 @@ const initialHeaderPosY = profileConfig.headerPosY ?? 50;
     if (!pill || !dot || !text || pill.dataset.bound === 'true') return;
     pill.dataset.bound = 'true';
 
-    const ac = new AbortController();
-    const run = async () => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    let near = false;
+    let pending: AbortController | undefined;
+    let timer: number | undefined;
+    let expiry: number | undefined;
+
+    const hide = () => {
+      pill.classList.add('hidden');
+      pill.classList.remove('flex');
+      text.textContent = '';
+    };
+    const show = (data: StatusSummaryPayload, started: number) => {
+      window.clearTimeout(expiry);
+      const now = data.serverNow + Date.now() - started;
+      const p = data.presence;
+      const n = data.notice;
+      let until: number | null;
+      if (p && p.expiresAt > now) {
+        dot.className = 'h-2 w-2 shrink-0 rounded-full bg-primary';
+        text.textContent = [p.appName, p.title && '♫ ' + p.title].filter(Boolean).join(' · ');
+        until = p.expiresAt;
+      } else if (n?.text && (!n.untilMs || n.untilMs > now)) {
+        dot.className = 'h-2 w-2 shrink-0 rounded-full bg-tertiary';
+        text.textContent = n.text;
+        until = n.untilMs;
+      } else {
+        hide();
+        return;
+      }
+      pill.classList.remove('hidden');
+      pill.classList.add('flex');
+      if (until) expiry = window.setTimeout(() => show(data, started), Math.min(until - now, 2_000_000_000));
+    };
+    const refresh = async () => {
+      pending?.abort();
+      window.clearTimeout(timer);
+      if (!near || document.hidden || signal.aborted) {
+        window.clearTimeout(expiry);
+        hide();
+        return;
+      }
+      const request = pending = new AbortController();
+      const started = Date.now();
+      const timeout = window.setTimeout(() => request.abort(), 10_000);
       try {
-        const res = await fetch('/api/status', { signal: ac.signal, cache: 'no-store' });
-        if (!res.ok) return;
-        const ct = res.headers.get('content-type') || '';
-        if (!ct.includes('application/json')) return;
-        const data = (await res.json()) as {
-          presence?: { online?: boolean; appName?: string; media?: { title?: string } | null } | null;
-          notice?: { text?: string } | null;
-        };
-        if (data.presence?.online) {
-          dot.className = 'h-2 w-2 shrink-0 rounded-full bg-primary';
-          const parts = [data.presence.appName || '在线'];
-          if (data.presence.media?.title) parts.push(`♫ ${data.presence.media.title}`);
-          text.textContent = parts.join(' · ');
-          pill.classList.remove('hidden');
-          pill.classList.add('flex');
-        } else if (data.notice?.text) {
-          dot.className = 'h-2 w-2 shrink-0 rounded-full bg-tertiary';
-          text.textContent = data.notice.text;
-          pill.classList.remove('hidden');
-          pill.classList.add('flex');
-        }
+        const res = await fetch('/api/status/summary', { signal: request.signal, cache: 'no-store' });
+        if (!res.ok) throw new Error('summary');
+        const data: StatusSummaryPayload = await res.json();
+        if (pending === request && !request.signal.aborted) show(data, started);
       } catch {
-        // Silent fallback on offline / unconfigured preview
+        if (pending === request) {
+          window.clearTimeout(expiry);
+          hide();
+        }
+      } finally {
+        window.clearTimeout(timeout);
+        if (pending === request && near && !document.hidden && !signal.aborted) {
+          timer = window.setTimeout(refresh, 60_000);
+        }
       }
     };
 
-    if (typeof window.requestIdleCallback === 'function') {
-      const id = window.requestIdleCallback(() => void run(), { timeout: 2200 });
-      document.addEventListener('astro:before-swap', () => {
-        ac.abort();
-        window.cancelIdleCallback?.(id);
-      }, { once: true });
-    } else {
-      const timer = setTimeout(() => void run(), 900);
-      document.addEventListener('astro:before-swap', () => {
-        ac.abort();
-        clearTimeout(timer);
-      }, { once: true });
-    }
+    // The pill starts hidden and has no layout box. Observe its visible parent.
+    const observer = new IntersectionObserver(([entry]) => {
+      near = entry.isIntersecting;
+      void refresh();
+    }, { rootMargin: '160px 0px' });
+    observer.observe(pill.parentElement!);
+    document.addEventListener('visibilitychange', refresh, { signal });
+    window.addEventListener('online', refresh, { signal });
+    document.addEventListener('astro:before-swap', () => {
+      controller.abort();
+      pending?.abort();
+      observer.disconnect();
+      window.clearTimeout(timer);
+      window.clearTimeout(expiry);
+    }, { once: true });
   }
 
   document.addEventListener('astro:page-load', hydrateProfileStatusPill);
