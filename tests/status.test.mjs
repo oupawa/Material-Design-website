@@ -114,6 +114,11 @@ test('StatusPresenceDO enforces monotonic sequence, strips windowTitle, and clea
       memoryPercent: 58.2,
       memoryUsedGb: 9.2,
       memoryTotalGb: 15.8,
+      gpuPercent: 18,
+      gpuMemoryUsedGb: 2.3,
+      gpuMemoryTotalGb: 8,
+      gpuTempC: 50,
+      gpuName: 'RTX 5060',
       uptimeMinutes: 272,
       batteryPercent: 86,
       batteryCharging: true,
@@ -128,6 +133,11 @@ test('StatusPresenceDO enforces monotonic sequence, strips windowTitle, and clea
     okBody.presence.runningApps.map((a) => a.appName),
     ['Chrome', 'QQ']
   );
+  assert.equal(okBody.presence.load.gpuPercent, 18);
+  assert.equal(okBody.presence.load.gpuMemoryUsedGb, 2.3);
+  assert.equal(okBody.presence.load.gpuMemoryTotalGb, 8);
+  assert.equal(okBody.presence.load.gpuTempC, 50);
+  assert.equal(okBody.presence.load.gpuName, 'RTX 5060');
   assert.equal(okBody.presence.load.uptimeMinutes, 272);
   assert.equal(okBody.presence.load.batteryPercent, 86);
   assert.equal(okBody.presence.load.osName, 'Windows 11');

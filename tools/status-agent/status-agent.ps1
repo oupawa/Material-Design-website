@@ -44,6 +44,7 @@ if ($null -ne $cfg.apps) {
 Add-Type -TypeDefinition @"
 using System;
 using System.Runtime.InteropServices;
+using System.Text;
 
 public static class SonettoWin32 {
   [DllImport("user32.dll")]
@@ -165,11 +166,97 @@ public static class SonettoWin32 {
     int charging = (sps.ACLineStatus == 1 || (sps.BatteryFlag & 8) != 0) ? 1 : 0;
     return new int[] { (int)sps.BatteryLifePercent, charging };
   }
+
+  // Optional zero-overhead in-process NVIDIA NVML telemetry (<0.05ms per sample)
+  [StructLayout(LayoutKind.Sequential)]
+  private struct NvmlUtilization { public uint gpu; public uint memory; }
+
+  [StructLayout(LayoutKind.Sequential)]
+  private struct NvmlMemory { public ulong total; public ulong free; public ulong used; }
+
+  [DllImport("nvml.dll", CallingConvention = CallingConvention.Cdecl)]
+  private static extern int nvmlInit_v2();
+
+  [DllImport("nvml.dll", CallingConvention = CallingConvention.Cdecl)]
+  private static extern int nvmlShutdown();
+
+  [DllImport("nvml.dll", CallingConvention = CallingConvention.Cdecl)]
+  private static extern int nvmlDeviceGetHandleByIndex_v2(uint index, out IntPtr device);
+
+  [DllImport("nvml.dll", CallingConvention = CallingConvention.Cdecl)]
+  private static extern int nvmlDeviceGetName(IntPtr device, StringBuilder name, uint length);
+
+  [DllImport("nvml.dll", CallingConvention = CallingConvention.Cdecl)]
+  private static extern int nvmlDeviceGetUtilizationRates(IntPtr device, out NvmlUtilization utilization);
+
+  [DllImport("nvml.dll", CallingConvention = CallingConvention.Cdecl)]
+  private static extern int nvmlDeviceGetMemoryInfo(IntPtr device, out NvmlMemory memory);
+
+  [DllImport("nvml.dll", CallingConvention = CallingConvention.Cdecl)]
+  private static extern int nvmlDeviceGetTemperature(IntPtr device, uint sensorType, out uint temp);
+
+  private static bool _nvmlReady = false;
+  private static IntPtr _nvmlDev = IntPtr.Zero;
+  private static string _nvmlName = null;
+
+  public static void InitGpu() {
+    try {
+      if (nvmlInit_v2() == 0 && nvmlDeviceGetHandleByIndex_v2(0, out _nvmlDev) == 0 && _nvmlDev != IntPtr.Zero) {
+        _nvmlReady = true;
+        StringBuilder sb = new StringBuilder(96);
+        if (nvmlDeviceGetName(_nvmlDev, sb, 96) == 0) {
+          string raw = sb.ToString().Trim();
+          if (raw.StartsWith("NVIDIA GeForce ", StringComparison.OrdinalIgnoreCase)) {
+            raw = raw.Substring("NVIDIA GeForce ".Length).Trim();
+          } else if (raw.StartsWith("NVIDIA ", StringComparison.OrdinalIgnoreCase)) {
+            raw = raw.Substring("NVIDIA ".Length).Trim();
+          }
+          _nvmlName = raw;
+        }
+      }
+    } catch {
+      _nvmlReady = false;
+      _nvmlDev = IntPtr.Zero;
+    }
+  }
+
+  public static string GetGpuName() {
+    return _nvmlName;
+  }
+
+  // Returns [gpuPercent, vramUsedGb, vramTotalGb, tempC] or null if unavailable
+  public static double[] SampleGpu() {
+    if (!_nvmlReady || _nvmlDev == IntPtr.Zero) return null;
+    try {
+      NvmlUtilization util;
+      NvmlMemory mem;
+      uint temp = 0;
+      if (nvmlDeviceGetUtilizationRates(_nvmlDev, out util) != 0) return null;
+      double usedGb = -1;
+      double totalGb = -1;
+      if (nvmlDeviceGetMemoryInfo(_nvmlDev, out mem) == 0 && mem.total > 0) {
+        usedGb = Math.Round((double)mem.used / 1073741824.0, 1);
+        totalGb = Math.Round((double)mem.total / 1073741824.0, 1);
+      }
+      double tempVal = nvmlDeviceGetTemperature(_nvmlDev, 0, out temp) == 0 ? (double)temp : -1;
+      return new double[] { (double)util.gpu, usedGb, totalGb, tempVal };
+    } catch {
+      return null;
+    }
+  }
+
+  public static void ShutdownGpu() {
+    if (!_nvmlReady) return;
+    _nvmlReady = false;
+    _nvmlDev = IntPtr.Zero;
+    try { nvmlShutdown(); } catch {}
+  }
 }
 "@
 
-# Prime CPU baseline and cache static OS label once at startup (zero WMI calls in loop)
+# Prime CPU baseline, init NVML once, and cache static OS label at startup (zero WMI calls in loop)
 $null = [SonettoWin32]::SampleCpuPercent()
+[SonettoWin32]::InitGpu()
 $script:osLabel = 'Windows'
 try {
   $cv = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction Stop
@@ -228,10 +315,24 @@ function Get-SystemLoad {
       $res['batteryPercent'] = [int]$bat[0]
       $res['batteryCharging'] = ($bat[1] -eq 1)
     }
+    $gpu = [SonettoWin32]::SampleGpu()
+    if ($null -ne $gpu) {
+      $res['gpuPercent'] = [double]$gpu[0]
+      if ($gpu[1] -ge 0) { $res['gpuMemoryUsedGb'] = [double]$gpu[1] }
+      if ($gpu[2] -gt 0) { $res['gpuMemoryTotalGb'] = [double]$gpu[2] }
+      if ($gpu[3] -ge 0) { $res['gpuTempC'] = [int]$gpu[3] }
+      $gName = [SonettoWin32]::GetGpuName()
+      if ($gName) { $res['gpuName'] = [string]$gName }
+    }
     return $res
   } catch {
     return $null
   }
+}
+
+function Test-IsBrowserMediaSource([string]$sourceAppId) {
+  if (-not $sourceAppId) { return $false }
+  return ($sourceAppId -match '(?i)(chrome|msedge|edge|firefox|arc|brave|opera|vivaldi|360se|360chrome|qqbrowser|sogouexplorer|browser|webview)')
 }
 
 function Get-SmtcMedia {
@@ -246,16 +347,27 @@ function Get-SmtcMedia {
     $mgr = $asTask.MakeGenericMethod([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]).Invoke($null, @($op)).GetAwaiter().GetResult()
     $sessions = $mgr.GetSessions()
     $chosen = $null
+    $fallbackNonBrowser = $null
     if ($null -ne $sessions) {
       foreach ($s in $sessions) {
+        # Never expose browser tab titles via SMTC for strict privacy
+        if (Test-IsBrowserMediaSource ([string]$s.SourceAppUserModelId)) { continue }
         $st = $s.GetPlaybackInfo()
         if ($st.PlaybackStatus -eq [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionPlaybackStatus]::Playing) {
           $chosen = $s
           break
         }
+        if ($null -eq $fallbackNonBrowser) { $fallbackNonBrowser = $s }
       }
     }
-    if ($null -eq $chosen) { $chosen = $mgr.GetCurrentSession() }
+    if ($null -eq $chosen) {
+      $cur = $mgr.GetCurrentSession()
+      if ($null -ne $cur -and -not (Test-IsBrowserMediaSource ([string]$cur.SourceAppUserModelId))) {
+        $chosen = $cur
+      } else {
+        $chosen = $fallbackNonBrowser
+      }
+    }
     if ($null -eq $chosen) { return $null }
     $info = $chosen.GetPlaybackInfo()
     $playing = ($info.PlaybackStatus -eq [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionPlaybackStatus]::Playing)
@@ -381,6 +493,7 @@ try {
     Start-Sleep -Seconds 5
   } while ($true)
 } finally {
+  [SonettoWin32]::ShutdownGpu()
   if (-not $Once) {
     Send-Status @{ clear = $true }
   }

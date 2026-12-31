@@ -21,6 +21,11 @@ export interface StatusSystemLoad {
   memoryPercent: number;
   memoryUsedGb?: number;
   memoryTotalGb?: number;
+  gpuPercent?: number;
+  gpuMemoryUsedGb?: number;
+  gpuMemoryTotalGb?: number;
+  gpuTempC?: number;
+  gpuName?: string;
   uptimeMinutes?: number;
   batteryPercent?: number;
   batteryCharging?: boolean;
@@ -339,6 +344,11 @@ export function sanitizePresencePayload(raw: unknown, nowMs: number): { ok: true
       const uptime = Number(l.uptimeMinutes);
       const batPct = Number(l.batteryPercent);
       const osName = cleanText(l.osName, 24);
+      const gpuPct = Number(l.gpuPercent);
+      const gpuMemUsed = Number(l.gpuMemoryUsedGb);
+      const gpuMemTotal = Number(l.gpuMemoryTotalGb);
+      const gpuTemp = Number(l.gpuTempC);
+      const gpuName = cleanText(l.gpuName, 40);
       load = {
         cpuPercent: Number.isFinite(cpu) ? Math.max(0, Math.min(100, Math.round(cpu * 10) / 10)) : 0,
         memoryPercent: Number.isFinite(mem) ? Math.max(0, Math.min(100, Math.round(mem * 10) / 10)) : 0,
@@ -348,6 +358,19 @@ export function sanitizePresencePayload(raw: unknown, nowMs: number): { ok: true
         memoryTotalGb: Number.isFinite(Number(l.memoryTotalGb)) && Number(l.memoryTotalGb) > 0
           ? Math.round(Number(l.memoryTotalGb) * 10) / 10
           : undefined,
+        gpuPercent: l.gpuPercent !== undefined && l.gpuPercent !== null && Number.isFinite(gpuPct)
+          ? Math.max(0, Math.min(100, Math.round(gpuPct * 10) / 10))
+          : undefined,
+        gpuMemoryUsedGb: l.gpuMemoryUsedGb !== undefined && l.gpuMemoryUsedGb !== null && Number.isFinite(gpuMemUsed) && gpuMemUsed >= 0
+          ? Math.round(gpuMemUsed * 10) / 10
+          : undefined,
+        gpuMemoryTotalGb: l.gpuMemoryTotalGb !== undefined && l.gpuMemoryTotalGb !== null && Number.isFinite(gpuMemTotal) && gpuMemTotal > 0
+          ? Math.round(gpuMemTotal * 10) / 10
+          : undefined,
+        gpuTempC: l.gpuTempC !== undefined && l.gpuTempC !== null && Number.isFinite(gpuTemp) && gpuTemp >= 0 && gpuTemp <= 125
+          ? Math.round(gpuTemp)
+          : undefined,
+        gpuName: gpuName || undefined,
         uptimeMinutes: Number.isFinite(uptime) && uptime > 0 && uptime <= 525_600 ? Math.round(uptime) : undefined,
         batteryPercent: Number.isFinite(batPct) && batPct >= 0 && batPct <= 100 ? Math.round(batPct) : undefined,
         batteryCharging: typeof l.batteryCharging === 'boolean' ? l.batteryCharging : undefined,
