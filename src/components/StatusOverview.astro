@@ -1,0 +1,83 @@
+---
+import Icon from './Icon.astro';
+import ExpressiveShape from './ExpressiveShape.astro';
+---
+
+<section id="status-overview" aria-labelledby="status-headline" class="overview hidden relative isolate overflow-hidden rounded-[28px] px-5 py-5 sm:rounded-[36px] sm:px-8 sm:py-7">
+  <div class="flex items-center justify-between gap-3 sm:gap-6">
+    <div class="min-w-0 flex-1">
+      <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-semibold">
+        <span class="inline-flex items-center gap-2">
+          <span class="activity-dot h-2 w-2 rounded-full bg-current" aria-hidden="true"></span>
+          <span id="status-state"></span>
+        </span>
+        <span id="status-notice-until"></span>
+      </div>
+      <h2 id="status-headline" class="mt-2 text-[1.55rem] leading-tight font-extrabold tracking-tight text-balance [overflow-wrap:anywhere] sm:text-[2rem]"></h2>
+      <p id="status-foreground" class="mt-2 text-sm font-medium text-pretty [word-break:keep-all] [overflow-wrap:anywhere] empty:hidden"></p>
+    </div>
+    <div class="motif relative grid h-[4.5rem] w-[4.5rem] shrink-0 place-items-center sm:h-28 sm:w-28" aria-hidden="true">
+      <ExpressiveShape variant="cookie-9" size={112} class="absolute inset-0 h-full w-full" />
+      <svg class="relative h-8 w-8 sm:h-12 sm:w-12" viewBox="0 0 24 24" fill="currentColor">
+        <use id="status-activity-icon" href="#ic-devices" />
+      </svg>
+    </div>
+  </div>
+  <div id="status-highlights" class="mt-4 flex flex-wrap items-center gap-2 sm:mt-5">
+    <span id="status-active" class="highlight m3e-tabular">
+      <Icon name="monitoring" size={16} /><span></span>
+    </span>
+    <span id="status-playing" class="highlight">
+      <Icon name="music_note" size={16} /><span class="truncate"></span>
+    </span>
+  </div>
+</section>
+
+<style>
+  .overview {
+    --tone: var(--md-sys-color-primary-container);
+    --ink: var(--md-sys-color-on-primary-container);
+    --accent: var(--md-sys-color-primary);
+    background: linear-gradient(115deg, var(--tone), color-mix(in srgb, var(--tone) 62%, var(--md-sys-color-surface)));
+    color: var(--ink);
+  }
+  .overview[data-tone="creative"] {
+    --tone: var(--md-sys-color-tertiary-container);
+    --ink: var(--md-sys-color-on-tertiary-container);
+    --accent: var(--md-sys-color-tertiary);
+  }
+  .overview[data-tone="quiet"] {
+    --tone: var(--md-sys-color-secondary-container);
+    --ink: var(--md-sys-color-on-secondary-container);
+    --accent: var(--md-sys-color-secondary);
+  }
+  .motif {
+    color: color-mix(in srgb, var(--md-sys-color-surface) 72%, transparent);
+  }
+  .motif > svg:last-child, .activity-dot {
+    color: var(--accent);
+  }
+  .highlight {
+    display: inline-flex;
+    align-items: center;
+    max-width: 100%;
+    gap: 0.4rem;
+    border-radius: 9999px;
+    background: color-mix(in srgb, var(--md-sys-color-surface) 65%, transparent);
+    color: var(--md-sys-color-on-surface);
+    padding: 0.45rem 0.8rem;
+    font-size: 0.75rem;
+    font-weight: 650;
+  }
+  .overview [hidden] { display: none; }
+  @media (prefers-reduced-motion: no-preference) {
+    .overview { transition: color 220ms var(--md-sys-motion-emphasized); }
+    .overview[data-live="true"] .activity-dot {
+      animation: online-pulse 2.8s ease-out infinite;
+    }
+    @keyframes online-pulse {
+      0% { box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 32%, transparent); }
+      65%, 100% { box-shadow: 0 0 0 6px transparent; }
+    }
+  }
+</style>

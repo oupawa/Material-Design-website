@@ -64,6 +64,9 @@ import { siteConfig } from '../config';
     transition: background-color 180ms var(--md-sys-motion-emphasized),
                 color 180ms var(--md-sys-motion-emphasized);
   }
+  @media (max-width: 639px), (pointer: coarse) {
+    .receipt-period-btn { height: 48px; }
+  }
   .receipt-period-btn:hover {
     background-color: color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent);
     color: var(--md-sys-color-on-surface);

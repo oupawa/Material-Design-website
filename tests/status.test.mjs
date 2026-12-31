@@ -134,6 +134,7 @@ test('StatusPresenceDO enforces monotonic sequence, strips windowTitle, and clea
   assert.equal(okRes.status, 200);
   const okBody = await okRes.json();
   assert.equal(okBody.presence.appName, 'Antigravity');
+  assert.equal(okBody.presence.foregroundMinutes, 0);
   assert.equal(okBody.presence.runningApps.length, 2);
   assert.deepEqual(
     okBody.presence.runningApps.map((a) => a.appName),
@@ -468,9 +469,13 @@ test('HC Webhook & TaskerHealthConnect schemas parse sleep session_end_time, HR 
   assert.equal(yesterdayNight.stages.length, 3); // DEEP 90m, merged LIGHT 180m, REM 90m
 });
 
-test('foreground time follows the previous app, expires and splits at local midnight', async () => {
+async function loadActivity() {
   const bundled = await build({ entryPoints: ['src/worker/statusActivity.ts'], bundle: true, format: 'esm', write: false });
-  const { recordInterval } = await import('data:text/javascript;base64,' + Buffer.from(bundled.outputFiles[0].contents).toString('base64'));
+  return import('data:text/javascript;base64,' + Buffer.from(bundled.outputFiles[0].contents).toString('base64'));
+}
+
+test('foreground time follows the previous app, expires and splits at local midnight', async () => {
+  const { recordInterval } = await loadActivity();
   const base = Date.parse('2028-02-29T10:00:00+08:00');
   const app = (appName, updatedAt) => ({ appName, online: true, updatedAt, expiresAt: updatedAt + 120000 });
   const days = [];
@@ -578,4 +583,16 @@ test('public location expires within a day without revealing the exact report ti
   await db.prepare('UPDATE status_place SET updated_at = ?').bind(now - 86400000).run();
   assert.equal((await get()).place, null);
   assert.equal((await db.prepare('SELECT count(*) AS n FROM status_place').first()).n, 1);
+});
+
+test('foreground time follows one public app, never a gap, idle period or different device', async () => {
+  const { foregroundStart } = await loadActivity();
+  const app = { online: true, device: 'PC', appName: 'Editor', updatedAt: 90000, expiresAt: 210000 };
+  assert.equal(foregroundStart(null, app, undefined, 90000), 90000);
+  assert.equal(foregroundStart(app, app, 5000, 180000), 5000);
+  assert.equal(foregroundStart(app, app, 5000, 210000), 210000);
+  assert.equal(foregroundStart(app, { ...app, device: 'Laptop' }, 5000, 171000), 171000);
+  assert.equal(foregroundStart(app, { ...app, appName: 'Browser' }, 5000, 172000), 172000);
+  assert.equal(foregroundStart(app, { ...app, appName: undefined }, 5000, 173000), undefined);
+  assert.equal(foregroundStart(app, null, 5000, 174000), undefined);
 });

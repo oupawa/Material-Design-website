@@ -1512,6 +1512,7 @@ import { POST_PASSWORD_MAX } from '../utils/postPolicy';
               <span id="adm-status-notice-current" class="text-[11px] text-on-surface-variant">当前无留言</span>
             </div>
             <input
+              aria-describedby="adm-status-notice-help"
               id="adm-status-notice-input"
               type="text"
               maxlength="60"
@@ -1519,6 +1520,7 @@ import { POST_PASSWORD_MAX } from '../utils/postPolicy';
               class="admin-input w-full"
             />
             <div class="flex flex-wrap items-center gap-2">
+              <p id="adm-status-notice-help" class="w-full text-xs text-on-surface-variant">公开的留言将优先显示为状态页标题，撤下或到期后自动恢复活动概览。</p>
               <button type="button" data-notice-ttl="1h" class="md3-btn md3-btn-tonal h-9 px-3.5 text-xs">发布 1 小时</button>
               <button type="button" data-notice-ttl="today" class="md3-btn md3-btn-filled h-9 px-3.5 text-xs">发布今天</button>
               <button type="button" data-notice-ttl="forever" class="md3-btn md3-btn-outlined h-9 px-3.5 text-xs">常驻显示</button>
