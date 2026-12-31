@@ -1,0 +1,652 @@
+export const STATUS_SECTIONS = ['now', 'notice', 'place', 'health', 'receipt'] as const;
+export type StatusSection = (typeof STATUS_SECTIONS)[number];
+
+export const PRESENCE_TTL_MS = 120_000;
+export const MAX_NOTICE_CHARS = 60;
+export const MAX_PRESENCE_BYTES = 16 * 1024;
+export const MAX_PLACE_BYTES = 4 * 1024;
+export const MAX_HEALTH_BYTES = 1024 * 1024;
+export const DEFAULT_STATUS_TZ_OFFSET_MIN = 480; // UTC+8 (Asia/Shanghai)
+
+export type StatusAppCategory = 'coding' | 'browser' | 'music' | 'creative' | 'chat' | 'game' | 'writing' | 'system' | 'other';
+
+export interface StatusMediaState {
+  title: string;
+  artist?: string;
+  playing: boolean;
+}
+
+export interface StatusSystemLoad {
+  cpuPercent: number;
+  memoryPercent: number;
+  memoryUsedGb?: number;
+  memoryTotalGb?: number;
+}
+
+export interface PresenceSnapshot {
+  sequence: number;
+  online: boolean;
+  appId?: string;
+  appName?: string;
+  category?: StatusAppCategory;
+  device?: string;
+  media?: StatusMediaState | null;
+  load?: StatusSystemLoad | null;
+  updatedAt: number;
+  expiresAt: number;
+}
+
+export interface NoticeState {
+  text: string;
+  untilMs: number | null;
+  updatedAt: number;
+}
+
+export interface PlaceState {
+  latCell: number;
+  lonCell: number;
+  city: string;
+  region: string;
+  updatedAt?: number;
+}
+
+export type SleepStageKind = 'deep' | 'light' | 'rem' | 'awake';
+
+export interface SleepStageSpan {
+  stage: SleepStageKind;
+  minutes: number;
+}
+
+export interface SleepNight {
+  date: string;
+  totalMinutes: number;
+  stages: SleepStageSpan[];
+}
+
+export interface HealthDailyPoint {
+  date: string;
+  steps: number | null;
+  sleepMinutes: number | null;
+  exerciseMinutes: number | null;
+  restingHr: number | null;
+}
+
+export interface HeartRateBucket {
+  bucketStart: number;
+  date: string;
+  avgBpm: number;
+  minBpm: number;
+  maxBpm: number;
+}
+
+export interface TopAppStat {
+  appName: string;
+  category: StatusAppCategory;
+  minutes: number;
+}
+
+export interface StatusOverviewPayload {
+  ok: true;
+  configured: boolean;
+  serverNow: number;
+  hidden: StatusSection[];
+  presence: PresenceSnapshot | null;
+  notice: NoticeState | null;
+  place: PlaceState | null;
+  healthToday: HealthDailyPoint | null;
+  topAppsToday: TopAppStat[] | null;
+  hasAnyHealth: boolean;
+}
+
+export interface StatusHealthPayload {
+  ok: true;
+  configured: boolean;
+  hidden: boolean;
+  days: number;
+  today: string;
+  daily: HealthDailyPoint[];
+  sleepNights: SleepNight[];
+  heartRateToday: HeartRateBucket[];
+  presenceDays: Array<{ date: string; activeMinutes: number; topApps: TopAppStat[] }>;
+}
+
+export interface StatusMapPayload {
+  ok: true;
+  latCell: number;
+  lonCell: number;
+  source: 'openfreemap' | 'fallback';
+  width: number;
+  height: number;
+  centerX: number;
+  centerY: number;
+  radiusPx: number;
+  water: string[];
+  parks: string[];
+  waterways: string[];
+  roads: string[];
+  labels: Array<{ name: string; x: number; y: number }>;
+}
+
+export interface StatusAdminPayload {
+  ok: true;
+  dbConfigured: boolean;
+  doConfigured: boolean;
+  tokenConfigured: boolean;
+  notice: NoticeState | null;
+  place: PlaceState | null;
+  presence: PresenceSnapshot | null;
+  hidden: StatusSection[];
+  meta: {
+    lastPresenceAt: number | null;
+    lastHealthAt: number | null;
+    lastPlaceAt: number | null;
+  };
+}
+
+export interface StatusAppMeta {
+  name: string;
+  category: StatusAppCategory;
+  icon: string;
+}
+
+export const STATUS_APP_CATALOG: Record<string, StatusAppMeta> = {
+  code: { name: 'VS Code', category: 'coding', icon: 'code' },
+  cursor: { name: 'Cursor', category: 'coding', icon: 'code' },
+  windsurf: { name: 'Windsurf', category: 'coding', icon: 'code' },
+  webstorm: { name: 'WebStorm', category: 'coding', icon: 'code' },
+  idea: { name: 'IntelliJ IDEA', category: 'coding', icon: 'code' },
+  pycharm: { name: 'PyCharm', category: 'coding', icon: 'code' },
+  zed: { name: 'Zed', category: 'coding', icon: 'code' },
+  terminal: { name: 'Windows Terminal', category: 'coding', icon: 'code' },
+  powershell: { name: 'PowerShell', category: 'coding', icon: 'code' },
+  chrome: { name: 'Chrome', category: 'browser', icon: 'globe' },
+  edge: { name: 'Edge', category: 'browser', icon: 'globe' },
+  firefox: { name: 'Firefox', category: 'browser', icon: 'globe' },
+  arc: { name: 'Arc', category: 'browser', icon: 'globe' },
+  cloudmusic: { name: '网易云音乐', category: 'music', icon: 'music_note' },
+  qqmusic: { name: 'QQ 音乐', category: 'music', icon: 'music_note' },
+  spotify: { name: 'Spotify', category: 'music', icon: 'music_note' },
+  blender: { name: 'Blender', category: 'creative', icon: 'auto_awesome' },
+  photoshop: { name: 'Photoshop', category: 'creative', icon: 'palette' },
+  figma: { name: 'Figma', category: 'creative', icon: 'palette' },
+  obsidian: { name: 'Obsidian', category: 'writing', icon: 'book' },
+  notion: { name: 'Notion', category: 'writing', icon: 'article' },
+  typora: { name: 'Typora', category: 'writing', icon: 'edit' },
+  discord: { name: 'Discord', category: 'chat', icon: 'forum' },
+  telegram: { name: 'Telegram', category: 'chat', icon: 'send' },
+  wechat: { name: '微信', category: 'chat', icon: 'forum' },
+  qq: { name: 'QQ', category: 'chat', icon: 'forum' },
+  steam: { name: 'Steam', category: 'game', icon: 'bolt' },
+  reverse1999: { name: '重返未来：1999', category: 'game', icon: 'auto_awesome' },
+  explorer: { name: '文件资源管理器', category: 'system', icon: 'inventory' },
+};
+
+const VALID_CATEGORIES = new Set<StatusAppCategory>([
+  'coding', 'browser', 'music', 'creative', 'chat', 'game', 'writing', 'system', 'other',
+]);
+
+export const VALID_SECTION_SET = new Set<string>(STATUS_SECTIONS);
+const DATE_KEY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+export function cleanText(raw: unknown, maxLen: number): string {
+  if (typeof raw !== 'string') return '';
+  return raw
+    .replace(/[\u0000-\u001f\u007f]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, maxLen);
+}
+
+/** Quantizes a latitude/longitude to a fixed 0.1 degree grid (~11 km lat / ~7-10 km lon). */
+export function quantizeCoord(val: number): number {
+  return Math.round(val * 10) / 10;
+}
+
+export function isValidLatLon(lat: number, lon: number): boolean {
+  return Number.isFinite(lat) && Number.isFinite(lon) && lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180;
+}
+
+export function formatLocalDateKey(tsMs: number, tzOffsetMinutes = DEFAULT_STATUS_TZ_OFFSET_MIN): string {
+  const shifted = new Date(tsMs + tzOffsetMinutes * 60_000);
+  const y = shifted.getUTCFullYear();
+  const m = String(shifted.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(shifted.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function addDaysToDateKey(dateKey: string, deltaDays: number): string {
+  const [y, m, d] = dateKey.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, (m || 1) - 1, (d || 1) + deltaDays));
+  return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(dt.getUTCDate()).padStart(2, '0')}`;
+}
+
+export function isValidDateKey(val: unknown): val is string {
+  if (typeof val !== 'string' || !DATE_KEY_RE.test(val)) return false;
+  const [y, m, d] = val.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+}
+
+export function endOfLocalDayMs(nowMs: number, tzOffsetMinutes = DEFAULT_STATUS_TZ_OFFSET_MIN): number {
+  const shiftedMs = nowMs + tzOffsetMinutes * 60_000;
+  const dayMs = 86_400_000;
+  const endShifted = (Math.floor(shiftedMs / dayMs) + 1) * dayMs - 1;
+  return endShifted - tzOffsetMinutes * 60_000;
+}
+
+export interface ParsedPresenceIngest {
+  sequence: number;
+  clear: boolean;
+  snapshot: PresenceSnapshot;
+}
+
+export function sanitizePresencePayload(raw: unknown, nowMs: number): { ok: true; value: ParsedPresenceIngest } | { ok: false; error: string } {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { ok: false, error: 'Invalid JSON payload' };
+  }
+  const obj = raw as Record<string, unknown>;
+  const rawSeq = Number(obj.sequence);
+  if (!Number.isSafeInteger(rawSeq) || rawSeq < 1) {
+    return { ok: false, error: 'sequence must be a positive integer' };
+  }
+
+  const clear = obj.clear === true || obj.online === false;
+  if (clear) {
+    return {
+      ok: true,
+      value: {
+        sequence: rawSeq,
+        clear: true,
+        snapshot: {
+          sequence: rawSeq,
+          online: false,
+          media: null,
+          load: null,
+          updatedAt: nowMs,
+          expiresAt: nowMs,
+        },
+      },
+    };
+  }
+
+  // Strictly ignore any windowTitle / title / url / path fields so sensitive data is never stored.
+  const rawAppId = cleanText(obj.appId, 40).toLowerCase().replace(/[^a-z0-9._-]/g, '');
+  const catalogHit = rawAppId ? STATUS_APP_CATALOG[rawAppId] : undefined;
+  const appName = cleanText(obj.appName, 40) || catalogHit?.name || (rawAppId ? rawAppId : '');
+  const rawCat = typeof obj.category === 'string' ? obj.category.trim().toLowerCase() : '';
+  const category: StatusAppCategory = VALID_CATEGORIES.has(rawCat as StatusAppCategory)
+    ? (rawCat as StatusAppCategory)
+    : catalogHit?.category || 'other';
+  const device = cleanText(obj.device, 32) || 'Windows';
+
+  let media: StatusMediaState | null = null;
+  if (obj.media && typeof obj.media === 'object' && !Array.isArray(obj.media)) {
+    const m = obj.media as Record<string, unknown>;
+    const title = cleanText(m.title, 80);
+    if (title) {
+      media = {
+        title,
+        artist: cleanText(m.artist, 60) || undefined,
+        playing: m.playing !== false,
+      };
+    }
+  }
+
+  let load: StatusSystemLoad | null = null;
+  if (obj.load && typeof obj.load === 'object' && !Array.isArray(obj.load)) {
+    const l = obj.load as Record<string, unknown>;
+    const cpu = Number(l.cpuPercent);
+    const mem = Number(l.memoryPercent);
+    if (Number.isFinite(cpu) || Number.isFinite(mem)) {
+      load = {
+        cpuPercent: Number.isFinite(cpu) ? Math.max(0, Math.min(100, Math.round(cpu * 10) / 10)) : 0,
+        memoryPercent: Number.isFinite(mem) ? Math.max(0, Math.min(100, Math.round(mem * 10) / 10)) : 0,
+        memoryUsedGb: Number.isFinite(Number(l.memoryUsedGb)) && Number(l.memoryUsedGb) >= 0
+          ? Math.round(Number(l.memoryUsedGb) * 10) / 10
+          : undefined,
+        memoryTotalGb: Number.isFinite(Number(l.memoryTotalGb)) && Number(l.memoryTotalGb) > 0
+          ? Math.round(Number(l.memoryTotalGb) * 10) / 10
+          : undefined,
+      };
+    }
+  }
+
+  return {
+    ok: true,
+    value: {
+      sequence: rawSeq,
+      clear: false,
+      snapshot: {
+        sequence: rawSeq,
+        online: true,
+        appId: rawAppId || undefined,
+        appName: appName || undefined,
+        category,
+        device,
+        media,
+        load,
+        updatedAt: nowMs,
+        expiresAt: nowMs + PRESENCE_TTL_MS,
+      },
+    },
+  };
+}
+
+export function sanitizePlacePayload(raw: unknown): { ok: true; value: { latCell: number; lonCell: number; city: string; region: string } } | { ok: false; error: string } {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { ok: false, error: 'Invalid JSON payload' };
+  }
+  const obj = raw as Record<string, unknown>;
+  const lat = Number(obj.latitude ?? obj.lat);
+  const lon = Number(obj.longitude ?? obj.lon ?? obj.lng);
+  if (!isValidLatLon(lat, lon)) {
+    return { ok: false, error: 'Valid latitude and longitude are required' };
+  }
+  return {
+    ok: true,
+    value: {
+      latCell: quantizeCoord(lat),
+      lonCell: quantizeCoord(lon),
+      city: cleanText(obj.city, 40),
+      region: cleanText(obj.region ?? obj.country, 40),
+    },
+  };
+}
+
+const VALID_SLEEP_STAGES = new Set<SleepStageKind>(['deep', 'light', 'rem', 'awake']);
+
+function mapHcSleepStage(stageRaw: unknown): SleepStageKind | null {
+  if (typeof stageRaw === 'string') {
+    const s = stageRaw.trim().toLowerCase();
+    if (s === 'deep' || s === 'stage_type_deep' || s === '5') return 'deep';
+    if (s === 'rem' || s === 'stage_type_rem' || s === '6') return 'rem';
+    if (s === 'light' || s === 'core' || s === 'stage_type_light' || s === '4' || s === '2' || s === 'sleeping') return 'light';
+    if (s === 'awake' || s === 'stage_type_awake' || s === '1' || s === '3') return 'awake';
+  } else if (typeof stageRaw === 'number') {
+    if (stageRaw === 5) return 'deep';
+    if (stageRaw === 6) return 'rem';
+    if (stageRaw === 4 || stageRaw === 2) return 'light';
+    if (stageRaw === 1 || stageRaw === 3) return 'awake';
+  }
+  return null;
+}
+
+export interface NormalizedHealthIngest {
+  daily: HealthDailyPoint[];
+  sleepNights: SleepNight[];
+  heartRateBuckets: HeartRateBucket[];
+}
+
+function clampNullableInt(val: unknown, min: number, max: number): number | null {
+  if (val === null || val === undefined || val === '') return null;
+  const n = Number(val);
+  if (!Number.isFinite(n)) return null;
+  return Math.max(min, Math.min(max, Math.round(n)));
+}
+
+function clampNullableNum(val: unknown, min: number, max: number): number | null {
+  if (val === null || val === undefined || val === '') return null;
+  const n = Number(val);
+  if (!Number.isFinite(n)) return null;
+  return Math.max(min, Math.min(max, Math.round(n * 10) / 10));
+}
+
+function parseTimestampMs(raw: unknown): number | null {
+  if (typeof raw === 'number' && Number.isFinite(raw)) {
+    return raw < 1e12 ? Math.round(raw * 1000) : Math.round(raw);
+  }
+  if (typeof raw === 'string' && raw.trim()) {
+    const asNum = Number(raw);
+    if (Number.isFinite(asNum)) return asNum < 1e12 ? Math.round(asNum * 1000) : Math.round(asNum);
+    const parsed = Date.parse(raw);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return null;
+}
+
+/**
+ * Accepts BOTH our compact JSON schema:
+ *   { daily: [...], sleepNights: [...], heartRate: [...] }
+ * AND common Android Health Connect webhook payloads:
+ *   { steps: [{ count, start_time }], sleep_sessions: [{ end_time, stages }], heart_rate: [{ samples: [{ time, beats_per_minute }] }] }
+ */
+export function sanitizeHealthPayload(raw: unknown, nowMs: number, tzOffsetMinutes = DEFAULT_STATUS_TZ_OFFSET_MIN): { ok: true; value: NormalizedHealthIngest } | { ok: false; error: string } {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { ok: false, error: 'Invalid JSON payload' };
+  }
+  const obj = raw as Record<string, unknown>;
+  const dailyMap = new Map<string, HealthDailyPoint>();
+  const sleepMap = new Map<string, SleepNight>();
+  const hrBucketMap = new Map<number, { date: string; sum: number; count: number; min: number; max: number }>();
+
+  const touchDaily = (date: string): HealthDailyPoint => {
+    let entry = dailyMap.get(date);
+    if (!entry) {
+      entry = { date, steps: null, sleepMinutes: null, exerciseMinutes: null, restingHr: null };
+      dailyMap.set(date, entry);
+    }
+    return entry;
+  };
+
+  // 1. Compact `daily` array
+  if (Array.isArray(obj.daily)) {
+    for (const item of obj.daily.slice(0, 400)) {
+      if (!item || typeof item !== 'object') continue;
+      const d = item as Record<string, unknown>;
+      if (!isValidDateKey(d.date)) continue;
+      const entry = touchDaily(d.date);
+      const steps = clampNullableInt(d.steps, 0, 250_000);
+      const sleepMinutes = clampNullableInt(d.sleepMinutes ?? d.sleep_minutes, 0, 1440);
+      const exerciseMinutes = clampNullableInt(d.exerciseMinutes ?? d.exercise_minutes, 0, 1440);
+      const restingHr = clampNullableNum(d.restingHr ?? d.resting_hr, 25, 220);
+      if (steps !== null) entry.steps = steps;
+      if (sleepMinutes !== null) entry.sleepMinutes = sleepMinutes;
+      if (exerciseMinutes !== null) entry.exerciseMinutes = exerciseMinutes;
+      if (restingHr !== null) entry.restingHr = restingHr;
+    }
+  }
+
+  // 2. Single-day shorthand (`{ date, steps, sleepMinutes, exerciseMinutes, restingHr }`)
+  if (obj.steps !== undefined && !Array.isArray(obj.steps)) {
+    const dk = isValidDateKey(obj.date) ? obj.date : formatLocalDateKey(nowMs, tzOffsetMinutes);
+    const entry = touchDaily(dk);
+    const s = clampNullableInt(obj.steps, 0, 250_000);
+    if (s !== null) entry.steps = s;
+    const sl = clampNullableInt(obj.sleepMinutes ?? obj.sleep_minutes, 0, 1440);
+    if (sl !== null) entry.sleepMinutes = sl;
+    const ex = clampNullableInt(obj.exerciseMinutes ?? obj.exercise_minutes, 0, 1440);
+    if (ex !== null) entry.exerciseMinutes = ex;
+    const rhr = clampNullableNum(obj.restingHr ?? obj.resting_hr, 25, 220);
+    if (rhr !== null) entry.restingHr = rhr;
+  }
+
+  // 3. Health Connect webhook `steps` records array
+  if (Array.isArray(obj.steps)) {
+    const stepSums = new Map<string, number>();
+    for (const item of obj.steps.slice(0, 5000)) {
+      if (!item || typeof item !== 'object') continue;
+      const r = item as Record<string, unknown>;
+      const count = clampNullableInt(r.count ?? r.value, 0, 250_000);
+      const ts = parseTimestampMs(r.start_time ?? r.startTime ?? r.end_time ?? r.endTime ?? r.time);
+      if (count === null || ts === null) continue;
+      const dk = formatLocalDateKey(ts, tzOffsetMinutes);
+      stepSums.set(dk, (stepSums.get(dk) || 0) + count);
+    }
+    for (const [dk, sum] of stepSums) {
+      touchDaily(dk).steps = Math.min(250_000, sum);
+    }
+  }
+
+  // 4. Compact `sleepNights` array
+  const rawSleepNights = Array.isArray(obj.sleepNights)
+    ? obj.sleepNights
+    : Array.isArray(obj.sleep_nights)
+      ? obj.sleep_nights
+      : [];
+  for (const item of rawSleepNights.slice(0, 60)) {
+    if (!item || typeof item !== 'object') continue;
+    const s = item as Record<string, unknown>;
+    if (!isValidDateKey(s.date) || !Array.isArray(s.stages)) continue;
+    const stages: SleepStageSpan[] = [];
+    for (const sp of s.stages.slice(0, 120)) {
+      if (!sp || typeof sp !== 'object') continue;
+      const rec = sp as Record<string, unknown>;
+      const kind = VALID_SLEEP_STAGES.has(rec.stage as SleepStageKind)
+        ? (rec.stage as SleepStageKind)
+        : mapHcSleepStage(rec.stage);
+      const minutes = clampNullableInt(rec.minutes, 1, 720);
+      if (!kind || minutes === null) continue;
+      stages.push({ stage: kind, minutes });
+    }
+    if (!stages.length) continue;
+    const asleepTotal = stages.filter((x) => x.stage !== 'awake').reduce((a, b) => a + b.minutes, 0);
+    const totalMinutes = clampNullableInt(s.totalMinutes ?? s.total_minutes, 1, 1440) ?? Math.max(1, asleepTotal);
+    sleepMap.set(s.date, { date: s.date, totalMinutes, stages });
+    const d = touchDaily(s.date);
+    if (d.sleepMinutes === null) d.sleepMinutes = asleepTotal;
+  }
+
+  // 5. Health Connect webhook `sleep_sessions` / `sleep` array
+  const rawSleepSessions = Array.isArray(obj.sleep_sessions)
+    ? obj.sleep_sessions
+    : Array.isArray(obj.sleepSessions)
+      ? obj.sleepSessions
+      : Array.isArray(obj.sleep)
+        ? obj.sleep
+        : [];
+  for (const sess of rawSleepSessions.slice(0, 60)) {
+    if (!sess || typeof sess !== 'object') continue;
+    const s = sess as Record<string, unknown>;
+    const endTs = parseTimestampMs(s.end_time ?? s.endTime);
+    const startTs = parseTimestampMs(s.start_time ?? s.startTime);
+    const dk = isValidDateKey(s.date)
+      ? s.date
+      : endTs !== null
+        ? formatLocalDateKey(endTs, tzOffsetMinutes)
+        : null;
+    if (!dk) continue;
+    const stages: SleepStageSpan[] = [];
+    if (Array.isArray(s.stages)) {
+      for (const st of s.stages.slice(0, 120)) {
+        if (!st || typeof st !== 'object') continue;
+        const stObj = st as Record<string, unknown>;
+        const kind = mapHcSleepStage(stObj.stage);
+        let minutes = clampNullableInt(stObj.minutes, 1, 720);
+        if (minutes === null) {
+          const stStart = parseTimestampMs(stObj.start_time ?? stObj.startTime);
+          const stEnd = parseTimestampMs(stObj.end_time ?? stObj.endTime);
+          if (stStart !== null && stEnd !== null && stEnd > stStart) {
+            minutes = Math.max(1, Math.min(720, Math.round((stEnd - stStart) / 60_000)));
+          }
+        }
+        if (!kind || minutes === null) continue;
+        const prev = stages[stages.length - 1];
+        if (prev && prev.stage === kind) prev.minutes = Math.min(720, prev.minutes + minutes);
+        else stages.push({ stage: kind, minutes });
+      }
+    }
+    if (stages.length > 0) {
+      const asleepTotal = stages.filter((x) => x.stage !== 'awake').reduce((a, b) => a + b.minutes, 0);
+      sleepMap.set(dk, { date: dk, totalMinutes: asleepTotal || 1, stages });
+      touchDaily(dk).sleepMinutes = asleepTotal;
+    } else if (startTs !== null && endTs !== null && endTs > startTs) {
+      const mins = Math.max(1, Math.min(1440, Math.round((endTs - startTs) / 60_000)));
+      touchDaily(dk).sleepMinutes = mins;
+    }
+  }
+
+  // 6. Heart rate buckets (compact `heartRate` or Health Connect `heart_rate`)
+  const rawHrCompact = Array.isArray(obj.heartRate) ? obj.heartRate : Array.isArray(obj.heart_rate_buckets) ? obj.heart_rate_buckets : [];
+  for (const item of rawHrCompact.slice(0, 96)) {
+    if (!item || typeof item !== 'object') continue;
+    const h = item as Record<string, unknown>;
+    const ts = parseTimestampMs(h.bucketStart ?? h.bucket_start ?? h.start ?? h.time);
+    const avg = clampNullableNum(h.avgBpm ?? h.avg_bpm ?? h.average ?? h.bpm, 25, 240);
+    if (ts === null || avg === null) continue;
+    const bucketStart = Math.floor(ts / 1_800_000) * 1_800_000;
+    const min = clampNullableNum(h.minBpm ?? h.min_bpm ?? h.min, 25, 240) ?? avg;
+    const max = clampNullableNum(h.maxBpm ?? h.max_bpm ?? h.max, 25, 240) ?? avg;
+    const dk = isValidDateKey(h.date) ? h.date : formatLocalDateKey(bucketStart, tzOffsetMinutes);
+    hrBucketMap.set(bucketStart, { date: dk, sum: avg, count: 1, min: Math.min(min, avg), max: Math.max(max, avg) });
+  }
+
+  if (Array.isArray(obj.heart_rate)) {
+    for (const rec of obj.heart_rate.slice(0, 5000)) {
+      if (!rec || typeof rec !== 'object') continue;
+      const r = rec as Record<string, unknown>;
+      const samples = Array.isArray(r.samples)
+        ? r.samples
+        : [{ time: r.time ?? r.start_time ?? r.startTime, beats_per_minute: r.beats_per_minute ?? r.bpm ?? r.value }];
+      for (const sample of samples.slice(0, 2000)) {
+        if (!sample || typeof sample !== 'object') continue;
+        const sm = sample as Record<string, unknown>;
+        const ts = parseTimestampMs(sm.time ?? sm.timestamp);
+        const bpm = clampNullableNum(sm.beats_per_minute ?? sm.bpm ?? sm.value, 25, 240);
+        if (ts === null || bpm === null) continue;
+        const bucketStart = Math.floor(ts / 1_800_000) * 1_800_000;
+        const dk = formatLocalDateKey(bucketStart, tzOffsetMinutes);
+        const b = hrBucketMap.get(bucketStart);
+        if (b) {
+          b.sum += bpm;
+          b.count += 1;
+          b.min = Math.min(b.min, bpm);
+          b.max = Math.max(b.max, bpm);
+        } else {
+          hrBucketMap.set(bucketStart, { date: dk, sum: bpm, count: 1, min: bpm, max: bpm });
+        }
+      }
+    }
+  }
+
+  // 7. Resting heart rate array (Health Connect `resting_heart_rate`)
+  if (Array.isArray(obj.resting_heart_rate)) {
+    for (const rec of obj.resting_heart_rate.slice(0, 400)) {
+      if (!rec || typeof rec !== 'object') continue;
+      const r = rec as Record<string, unknown>;
+      const ts = parseTimestampMs(r.time ?? r.start_time ?? r.startTime);
+      const bpm = clampNullableNum(r.beats_per_minute ?? r.bpm ?? r.value, 25, 200);
+      if (ts === null || bpm === null) continue;
+      touchDaily(formatLocalDateKey(ts, tzOffsetMinutes)).restingHr = bpm;
+    }
+  }
+
+  // 8. Exercise sessions array (Health Connect `exercise_sessions` / `exercise`)
+  const rawExercise = Array.isArray(obj.exercise_sessions) ? obj.exercise_sessions : Array.isArray(obj.exercise) ? obj.exercise : [];
+  if (rawExercise.length > 0) {
+    const exSums = new Map<string, number>();
+    for (const rec of rawExercise.slice(0, 400)) {
+      if (!rec || typeof rec !== 'object') continue;
+      const r = rec as Record<string, unknown>;
+      const st = parseTimestampMs(r.start_time ?? r.startTime);
+      const en = parseTimestampMs(r.end_time ?? r.endTime);
+      let mins = clampNullableInt(r.minutes, 1, 1440);
+      if (mins === null && st !== null && en !== null && en > st) {
+        mins = Math.max(1, Math.min(1440, Math.round((en - st) / 60_000)));
+      }
+      if (mins === null || (st === null && en === null)) continue;
+      const dk = formatLocalDateKey(en ?? st!, tzOffsetMinutes);
+      exSums.set(dk, (exSums.get(dk) || 0) + mins);
+    }
+    for (const [dk, sum] of exSums) {
+      touchDaily(dk).exerciseMinutes = Math.min(1440, sum);
+    }
+  }
+
+  const daily = Array.from(dailyMap.values()).sort((a, b) => a.date.localeCompare(b.date));
+  const sleepNights = Array.from(sleepMap.values()).sort((a, b) => a.date.localeCompare(b.date));
+  const heartRateBuckets: HeartRateBucket[] = Array.from(hrBucketMap.entries())
+    .map(([bucketStart, b]) => ({
+      bucketStart,
+      date: b.date,
+      avgBpm: Math.round((b.sum / b.count) * 10) / 10,
+      minBpm: Math.round(b.min * 10) / 10,
+      maxBpm: Math.round(b.max * 10) / 10,
+    }))
+    .sort((a, b) => a.bucketStart - b.bucketStart);
+
+  if (!daily.length && !sleepNights.length && !heartRateBuckets.length) {
+    return { ok: false, error: 'No recognized health metrics found in payload' };
+  }
+
+  return { ok: true, value: { daily, sleepNights, heartRateBuckets } };
+}

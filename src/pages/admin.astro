@@ -144,6 +144,10 @@ import { POST_PASSWORD_MAX } from '../utils/postPolicy';
           <Icon name="auto_awesome" size={15} />
           <span>3D 模型</span>
         </button>
+        <button type="button" role="tab" aria-selected="false" data-admin-tab="status" class="admin-tab-btn">
+          <Icon name="monitoring" size={15} />
+          <span>实时状态</span>
+        </button>
         <button type="button" role="tab" aria-selected="false" data-admin-tab="manage" class="admin-tab-btn">
           <Icon name="inventory" size={15} />
           <span>文章/动态</span>
@@ -1480,6 +1484,83 @@ import { POST_PASSWORD_MAX } from '../utils/postPolicy';
           </div>
         </div>
       </div>
+
+      <!-- =================================================================
+           PANEL 12: Personal Live Status Control (/status)
+           ================================================================= -->
+      <div id="panel-status" data-admin-panel="status" class="hidden space-y-5">
+        <div class="md3-card-elevated space-y-4 p-5 sm:p-7">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <h2 class="flex items-center gap-2 text-sm font-extrabold text-on-surface">
+              <Icon name="monitoring" size={18} class="text-primary" />
+              <span>实时状态控制台（/status）</span>
+            </h2>
+            <button id="adm-status-refresh-btn" type="button" class="md3-btn md3-btn-tonal h-9 px-3.5 text-xs">
+              <Icon name="restart_alt" size={15} />
+              <span>刷新状态</span>
+            </button>
+          </div>
+
+          <div id="adm-status-badges" class="flex flex-wrap gap-2 text-[11px] font-bold">
+            <span class="rounded-full bg-surface-container px-3 py-1 text-on-surface-variant">读取中...</span>
+          </div>
+
+          <!-- Notice Composer -->
+          <form id="adm-status-notice-form" class="space-y-3 rounded-[20px] bg-surface-container p-4">
+            <div class="flex items-center justify-between">
+              <label for="adm-status-notice-input" class="text-xs font-bold text-on-surface">近况留言（≤ 60 字）</label>
+              <span id="adm-status-notice-current" class="text-[11px] text-on-surface-variant">当前无留言</span>
+            </div>
+            <input
+              id="adm-status-notice-input"
+              type="text"
+              maxlength="60"
+              placeholder="例如：正在调试网站状态页 / 晚点出门散步"
+              class="admin-input w-full"
+            />
+            <div class="flex flex-wrap items-center gap-2">
+              <button type="button" data-notice-ttl="1h" class="md3-btn md3-btn-tonal h-9 px-3.5 text-xs">发布 1 小时</button>
+              <button type="button" data-notice-ttl="today" class="md3-btn md3-btn-filled h-9 px-3.5 text-xs">发布今天</button>
+              <button type="button" data-notice-ttl="forever" class="md3-btn md3-btn-outlined h-9 px-3.5 text-xs">常驻显示</button>
+              <button type="button" data-notice-ttl="clear" class="md3-btn md3-btn-text h-9 px-3 text-xs text-error">撤下留言</button>
+            </div>
+          </form>
+
+          <!-- Visibility Switches -->
+          <div class="space-y-3 rounded-[20px] bg-surface-container p-4">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold text-on-surface">公开模块开关（关闭后接口返回 null）</span>
+              <button id="adm-status-save-vis-btn" type="button" class="md3-btn md3-btn-tonal h-8 px-3 text-[11px]">保存开关</button>
+            </div>
+            <div class="grid gap-2.5 sm:grid-cols-3">
+              {[
+                { key: 'now', label: '此刻动态 (Now)' },
+                { key: 'notice', label: '近况留言 (Notice)' },
+                { key: 'place', label: '模糊区域 (Place)' },
+                { key: 'health', label: '健康数据 (Health)' },
+                { key: 'receipt', label: '状态小票 (Receipt)' },
+              ].map((sec) => (
+                <label class="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-surface-container-low px-3 py-2 text-xs font-semibold text-on-surface">
+                  <input type="checkbox" data-status-vis={sec.key} checked class="h-4 w-4 accent-primary" />
+                  <span>{sec.label}</span>
+                </label>
+              ))}
+            </div>
+          </div>
+
+          <!-- Quick Privacy Clear & Sync Info -->
+          <div class="flex flex-wrap items-center justify-between gap-3 rounded-[20px] bg-surface-container p-4 text-xs">
+            <div id="adm-status-sync-meta" class="space-y-1 text-on-surface-variant">
+              <p>最近上报时间读取中...</p>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button id="adm-status-clear-presence-btn" type="button" class="md3-btn md3-btn-outlined h-9 px-3 text-xs">清除在线状态</button>
+              <button id="adm-status-clear-place-btn" type="button" class="md3-btn md3-btn-outlined h-9 px-3 text-xs">清除模糊位置</button>
+              <button id="adm-status-copy-endpoints-btn" type="button" class="md3-btn md3-btn-tonal h-9 px-3 text-xs">复制上报地址</button>
+            </div>
+          </div>
+        </div>
+      </div>
     </section>
   </div>
 </BaseLayout>
@@ -1772,7 +1853,7 @@ import { POST_PASSWORD_MAX } from '../utils/postPolicy';
     };
     bannerClose?.addEventListener('click', hideBanner);
 
-    type AdminTabName = 'moment' | 'post' | 'gallery' | 'anime' | 'projects' | 'friends' | 'playlists' | 'rss' | 'announcement' | 'model' | 'manage';
+    type AdminTabName = 'moment' | 'post' | 'gallery' | 'anime' | 'projects' | 'friends' | 'playlists' | 'rss' | 'announcement' | 'model' | 'status' | 'manage';
     type CollectionName = 'gallery' | 'anime' | 'projects' | 'friends' | 'playlists' | 'rss';
 
     const switchMainTab = (tabName: AdminTabName) => {
@@ -1790,6 +1871,8 @@ import { POST_PASSWORD_MAX } from '../utils/postPolicy';
         void loadAnnouncement();
       } else if (tabName === 'model') {
         void loadModelStatus();
+      } else if (tabName === 'status') {
+        void loadAdminStatus();
       } else if (
         tabName === 'gallery' ||
         tabName === 'anime' ||
@@ -4288,6 +4371,137 @@ import { POST_PASSWORD_MAX } from '../utils/postPolicy';
         showBanner('error', `<strong>清空失败：</strong>${escapeHtml(err instanceof Error ? err.message : '未知错误')}`);
       } finally {
         if (modelDeleteBtn) modelDeleteBtn.disabled = !managedEntry;
+      }
+    });
+
+    /* ---------- Personal Live Status Control (/api/admin/status) ---------- */
+    const admStatusRefreshBtn = document.getElementById('adm-status-refresh-btn');
+    const admStatusBadges = document.getElementById('adm-status-badges');
+    const admStatusNoticeInput = document.getElementById('adm-status-notice-input') as HTMLInputElement | null;
+    const admStatusNoticeCurrent = document.getElementById('adm-status-notice-current');
+    const admStatusSaveVisBtn = document.getElementById('adm-status-save-vis-btn') as HTMLButtonElement | null;
+    const admStatusSyncMeta = document.getElementById('adm-status-sync-meta');
+    const admStatusClearPresenceBtn = document.getElementById('adm-status-clear-presence-btn') as HTMLButtonElement | null;
+    const admStatusClearPlaceBtn = document.getElementById('adm-status-clear-place-btn') as HTMLButtonElement | null;
+    const admStatusCopyEndpointsBtn = document.getElementById('adm-status-copy-endpoints-btn') as HTMLButtonElement | null;
+
+    const fmtAdminTs = (ts: number | null) => (ts ? new Date(ts).toLocaleString('zh-CN', { hour12: false }) : '暂无');
+
+    const renderAdminStatus = (data: {
+      dbConfigured?: boolean;
+      doConfigured?: boolean;
+      tokenConfigured?: boolean;
+      notice?: { text?: string; untilMs?: number | null } | null;
+      place?: { city?: string; region?: string; latCell?: number; lonCell?: number } | null;
+      presence?: { online?: boolean; appName?: string } | null;
+      hidden?: string[];
+      meta?: { lastPresenceAt?: number | null; lastHealthAt?: number | null; lastPlaceAt?: number | null };
+    }) => {
+      if (admStatusBadges) {
+        const pill = (ok: boolean, label: string) =>
+          `<span class="rounded-full px-3 py-1 ${ok ? 'bg-primary-container text-on-primary-container' : 'bg-error-container text-on-error-container'}">${escapeHtml(label)}：${ok ? '已就绪' : '未配置'}</span>`;
+        admStatusBadges.innerHTML = [
+          pill(Boolean(data.dbConfigured), 'D1 数据库'),
+          pill(Boolean(data.doConfigured), 'Presence DO'),
+          pill(Boolean(data.tokenConfigured), 'STATUS_INGEST_TOKEN'),
+        ].join('');
+      }
+      if (admStatusNoticeCurrent) {
+        admStatusNoticeCurrent.textContent = data.notice?.text ? `当前：${data.notice.text}` : '当前无留言';
+      }
+      const hiddenSet = new Set(Array.isArray(data.hidden) ? data.hidden : []);
+      document.querySelectorAll<HTMLInputElement>('[data-status-vis]').forEach((input) => {
+        input.checked = !hiddenSet.has(input.dataset.statusVis || '');
+      });
+      if (admStatusSyncMeta) {
+        const presStr = data.presence?.online ? `在线（${escapeHtml(data.presence.appName || '活跃中')}）` : '离线';
+        const placeStr = data.place ? `${escapeHtml([data.place.city, data.place.region].filter(Boolean).join(' · ') || '已定位')} (${data.place.latCell}, ${data.place.lonCell})` : '无';
+        admStatusSyncMeta.innerHTML = `
+          <p>此刻状态：<strong>${presStr}</strong> · 最近心跳：${escapeHtml(fmtAdminTs(data.meta?.lastPresenceAt ?? null))}</p>
+          <p>模糊区域：<strong>${placeStr}</strong> · 最近位置：${escapeHtml(fmtAdminTs(data.meta?.lastPlaceAt ?? null))}</p>
+          <p>健康数据最近同步：${escapeHtml(fmtAdminTs(data.meta?.lastHealthAt ?? null))}</p>
+        `;
+      }
+    };
+
+    const loadAdminStatus = async () => {
+      try {
+        const res = await fetch('/api/admin/status');
+        if (res.status === 401) {
+          enterLogin();
+          return;
+        }
+        const data = await parseJsonSafe<any>(res);
+        if (!res.ok || !data.ok) throw new Error(data.error || `读取失败 (${res.status})`);
+        renderAdminStatus(data);
+      } catch (err) {
+        showBanner('error', escapeHtml(err instanceof Error ? err.message : '读取实时状态失败'));
+      }
+    };
+
+    const postAdminStatus = async (payload: Record<string, unknown>, okMsg: string) => {
+      hideBanner();
+      try {
+        const res = await fetch('/api/admin/status', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        if (res.status === 401) {
+          enterLogin();
+          return;
+        }
+        const data = await parseJsonSafe<{ ok?: boolean; error?: string }>(res);
+        if (!res.ok || !data.ok) throw new Error(data.error || `操作失败 (${res.status})`);
+        showBanner('success', escapeHtml(okMsg));
+        await loadAdminStatus();
+      } catch (err) {
+        showBanner('error', escapeHtml(err instanceof Error ? err.message : '操作失败'));
+      }
+    };
+
+    admStatusRefreshBtn?.addEventListener('click', () => void loadAdminStatus());
+    document.querySelectorAll<HTMLButtonElement>('[data-notice-ttl]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const ttl = btn.dataset.noticeTtl || 'today';
+        const text = admStatusNoticeInput?.value.trim() || '';
+        if (ttl !== 'clear' && !text) {
+          showBanner('error', '请先输入近况留言内容');
+          return;
+        }
+        void postAdminStatus(
+          { action: 'set_notice', text, ttl },
+          ttl === 'clear' ? '已撤下近况留言' : '近况留言已发布到 /status'
+        );
+        if (ttl === 'clear' && admStatusNoticeInput) admStatusNoticeInput.value = '';
+      });
+    });
+    admStatusSaveVisBtn?.addEventListener('click', () => {
+      const hidden: string[] = [];
+      document.querySelectorAll<HTMLInputElement>('[data-status-vis]').forEach((input) => {
+        if (!input.checked && input.dataset.statusVis) hidden.push(input.dataset.statusVis);
+      });
+      void postAdminStatus({ action: 'set_visibility', hidden }, '公开模块开关已更新');
+    });
+    admStatusClearPresenceBtn?.addEventListener('click', () => {
+      void postAdminStatus({ action: 'clear_presence' }, '已清除在线状态');
+    });
+    admStatusClearPlaceBtn?.addEventListener('click', () => {
+      void postAdminStatus({ action: 'clear_place' }, '已清除模糊位置');
+    });
+    admStatusCopyEndpointsBtn?.addEventListener('click', async () => {
+      const origin = window.location.origin;
+      const text = [
+        `Presence: ${origin}/api/status/ingest/presence`,
+        `Health:   ${origin}/api/status/ingest/health`,
+        `Place:    ${origin}/api/status/ingest/place`,
+        `Header:   Authorization: Bearer <STATUS_INGEST_TOKEN>`,
+      ].join('\n');
+      try {
+        await navigator.clipboard.writeText(text);
+        showBanner('success', '已复制设备上报接口地址模板（不含 Token）');
+      } catch {
+        showBanner('info', `<pre class="font-mono text-[11px] whitespace-pre-wrap">${escapeHtml(text)}</pre>`);
       }
     });
 

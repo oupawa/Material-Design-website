@@ -43,6 +43,7 @@ export interface SiteConfig {
     friends: boolean;
     sponsor: boolean;
     rss: boolean;
+    status: boolean;
     sharePoster: boolean;
     immersiveReading: boolean;
   };
@@ -92,6 +93,7 @@ export const siteConfig: SiteConfig = {
     friends: true,
     sponsor: true,
     rss: true,
+    status: true,
     sharePoster: true,
     immersiveReading: true,
   },
@@ -104,7 +106,7 @@ export const siteConfig: SiteConfig = {
 };
 
 // Section switches control discovery, not access. Existing bookmarks remain valid.
-const sections = ['moments', 'gallery', 'anime', 'projects', 'friends', 'sponsor', 'rss'] as const;
+const sections = ['moments', 'gallery', 'anime', 'projects', 'friends', 'sponsor', 'rss', 'status'] as const;
 
 export function isPageEnabled(href: string, features = siteConfig.features): boolean {
   const path = href.split(/[?#]/, 1)[0];

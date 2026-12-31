@@ -19,6 +19,10 @@
         {
           "name": "MOMENT_LIKES_DO",
           "class_name": "MomentLikesDO"
+        },
+        {
+          "name": "STATUS_PRESENCE_DO",
+          "class_name": "StatusPresenceDO"
         }
       ]
     }
@@ -48,6 +52,13 @@
       "id": "74cea310b54b4576ae13ca3471e7f5fd"
     }
   ],
+  "d1_databases": [
+    {
+      "binding": "STATUS_DB",
+      "database_name": "sonetto-status-db",
+      "database_id": "dedb12f6-30c9-4da6-b921-b8c17d87fcff"
+    }
+  ],
   "durable_objects": {
     "bindings": [
       {
@@ -57,6 +68,10 @@
       {
         "name": "MOMENT_LIKES_DO",
         "class_name": "MomentLikesDO"
+      },
+      {
+        "name": "STATUS_PRESENCE_DO",
+        "class_name": "StatusPresenceDO"
       }
     ]
   },
@@ -68,6 +83,10 @@
     {
       "tag": "v2-moment-likes",
       "new_sqlite_classes": ["MomentLikesDO"]
+    },
+    {
+      "tag": "v3-site-status",
+      "new_sqlite_classes": ["StatusPresenceDO"]
     }
   ],
   "r2_buckets": [

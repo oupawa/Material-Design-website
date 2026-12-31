@@ -41,6 +41,10 @@ import {
   type ModelBindings, type ModelR2Manifest,
 } from './worker/modelAssets';
 import { readLegacyCount, requestLikeCount } from './worker/momentLikes';
+import {
+  StatusPresenceDO, handleAdminStatusRoute, handleStatusIngestRoute, handleStatusPublicRoute,
+  type StatusEnv,
+} from './worker/status';
 import { MAX_LIKE_IDS_PER_QUERY } from './utils/momentLikes';
 import {
   INLINE_PLACEHOLDER, KV_PLACEHOLDER, POST_PASSWORD_MAX, REVISION_PATTERN,
@@ -48,8 +52,9 @@ import {
 } from './utils/postPolicy';
 
 export { MomentLikesDO } from './worker/momentLikes';
+export { StatusPresenceDO };
 
-interface Env extends ModelBindings, Partial<Pick<Cloudflare.Env, 'SITE_KV' | 'MUSIC_ROOM_DO' | 'MOMENT_LIKES_DO'>> {
+interface Env extends ModelBindings, StatusEnv, Partial<Pick<Cloudflare.Env, 'SITE_KV' | 'MUSIC_ROOM_DO' | 'MOMENT_LIKES_DO'>> {
   ASSETS: Cloudflare.Env['ASSETS'];
   WORKER_PREVIEW?: string;
   SPONSORS_KV?: KVNamespace;
@@ -2215,6 +2220,11 @@ async function handleAdminRoute(request: Request, env: Env, url: URL): Promise<R
       modelUrl: buildModelAssetUrl(entryKey),
       cleanedCount,
     });
+  }
+
+  // 15. GET/POST /api/admin/status — Notice, visibility toggles, device heartbeat & clear controls
+  if (path === '/api/admin/status') {
+    return handleAdminStatusRoute(request, env);
   }
 
   return jsonResponse({ error: 'Not Found' }, 404);
@@ -6515,6 +6525,14 @@ async function routeWorkerRequest(request: Request, env: Env, ctx: ExecutionCont
     // 4e. Private KV Encrypted Post Unlock Endpoint (PBKDF2-SHA256 + per-IP/slug rate limit)
     if (url.pathname === '/api/posts/unlock' || url.pathname === '/api/posts/unlock/') {
       return handlePostUnlockRoute(request, env, url);
+    }
+
+    // 4f. Personal Live Status System (Bearer-token device ingest + public read & map proxy)
+    if (url.pathname.startsWith('/api/status/ingest/')) {
+      return handleStatusIngestRoute(request, env, url);
+    }
+    if (url.pathname === '/api/status' || url.pathname.startsWith('/api/status/')) {
+      return handleStatusPublicRoute(request, env, url);
     }
 
     // 5. Live Sponsors Endpoint

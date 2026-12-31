@@ -6,6 +6,7 @@ const BYPASS_PREFIXES = [
   '/api/turnstile',
   '/api/likes',
   '/api/music',
+  '/api/status',
   '/api/model-asset',
   '/api/rss-feed',
   '/api/sponsors',

@@ -1,0 +1,1152 @@
+import { DurableObject } from 'cloudflare:workers';
+import {
+  DEFAULT_STATUS_TZ_OFFSET_MIN,
+  MAX_HEALTH_BYTES,
+  MAX_NOTICE_CHARS,
+  MAX_PLACE_BYTES,
+  MAX_PRESENCE_BYTES,
+  PRESENCE_TTL_MS,
+  STATUS_SECTIONS,
+  VALID_SECTION_SET,
+  addDaysToDateKey,
+  cleanText,
+  endOfLocalDayMs,
+  formatLocalDateKey,
+  isValidLatLon,
+  quantizeCoord,
+  sanitizeHealthPayload,
+  sanitizePlacePayload,
+  sanitizePresencePayload,
+  type HealthDailyPoint,
+  type HeartRateBucket,
+  type NoticeState,
+  type PlaceState,
+  type PresenceSnapshot,
+  type SleepNight,
+  type SleepStageSpan,
+  type StatusAdminPayload,
+  type StatusHealthPayload,
+  type StatusMapPayload,
+  type StatusOverviewPayload,
+  type StatusSection,
+  type TopAppStat,
+} from '../utils/siteStatus';
+
+export interface StatusEnv {
+  WORKER_PREVIEW?: string;
+  STATUS_DB?: D1Database;
+  STATUS_PRESENCE_DO?: DurableObjectNamespace;
+  STATUS_INGEST_TOKEN?: string;
+}
+
+const OPENFREEMAP_TILEJSON_URL = 'https://tiles.openfreemap.org/planet';
+const OPENFREEMAP_FALLBACK_TPL = 'https://tiles.openfreemap.org/planet/latest/{z}/{x}/{y}.pbf';
+const MAX_MAP_TILE_BYTES = 2 * 1024 * 1024;
+const MAP_EDGE_CACHE_TTL_SEC = 7 * 24 * 3600;
+const PRESENCE_ROLLUP_INTERVAL_MS = 5 * 60_000;
+
+function jsonRes(body: unknown, status = 200, cacheControl = 'no-store'): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': cacheControl,
+      'X-Robots-Tag': 'noindex, nofollow',
+    },
+  });
+}
+
+function constantTimeEq(a: string, b: string): boolean {
+  const enc = new TextEncoder();
+  const ab = enc.encode(a);
+  const bb = enc.encode(b);
+  const len = Math.max(ab.length, bb.length);
+  let diff = ab.length ^ bb.length;
+  for (let i = 0; i < len; i++) {
+    diff |= (ab[i] ?? 0) ^ (bb[i] ?? 0);
+  }
+  return diff === 0;
+}
+
+async function readJsonWithLimit(request: Request, maxBytes: number): Promise<{ ok: true; data: unknown } | { ok: false; status: number; error: string }> {
+  const contentLen = Number(request.headers.get('Content-Length') || '0');
+  if (Number.isFinite(contentLen) && contentLen > maxBytes) {
+    return { ok: false, status: 413, error: `Payload exceeds ${Math.round(maxBytes / 1024)} KB limit` };
+  }
+  if (!request.body) {
+    return { ok: false, status: 400, error: 'Empty request body' };
+  }
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        return { ok: false, status: 413, error: `Payload exceeds ${Math.round(maxBytes / 1024)} KB limit` };
+      }
+      chunks.push(value);
+    }
+  } catch {
+    return { ok: false, status: 400, error: 'Failed to read request body' };
+  }
+  if (total === 0) return { ok: false, status: 400, error: 'Empty request body' };
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  try {
+    return { ok: true, data: JSON.parse(new TextDecoder().decode(merged)) };
+  } catch {
+    return { ok: false, status: 400, error: 'Invalid JSON body' };
+  }
+}
+
+function getEdgeCache(): Cache | null {
+  try {
+    const cs = caches as unknown as { default?: Cache };
+    return cs?.default ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/* ============================================================================
+   StatusPresenceDO — Ephemeral SQLite-backed Durable Object (in-memory only)
+   Keeps latest Windows presence for 120s with monotonic sequence guard.
+   0 D1 / 0 KV writes on presence heartbeats!
+   ============================================================================ */
+export class StatusPresenceDO extends DurableObject<StatusEnv> {
+  private snapshot: PresenceSnapshot | null = null;
+  private lastSeq = 0;
+  private lastRollupAt = 0;
+
+  private readActive(nowMs: number): PresenceSnapshot | null {
+    if (!this.snapshot) return null;
+    if (!this.snapshot.online || nowMs >= this.snapshot.expiresAt) {
+      this.snapshot = null;
+      return null;
+    }
+    return this.snapshot;
+  }
+
+  async fetch(request: Request): Promise<Response> {
+    const url = new URL(request.url);
+    const now = Date.now();
+
+    if (request.method === 'GET' || request.method === 'HEAD') {
+      const presence = this.readActive(now);
+      return jsonRes({ ok: true, presence, lastSeq: this.lastSeq, lastRollupAt: this.lastRollupAt });
+    }
+
+    if (request.method === 'DELETE' || url.pathname === '/clear') {
+      this.snapshot = null;
+      this.lastSeq += 1;
+      return jsonRes({ ok: true, presence: null, cleared: true });
+    }
+
+    if (request.method === 'POST') {
+      const parsed = (await request.json().catch(() => null)) as {
+        sequence?: number;
+        clear?: boolean;
+        snapshot?: PresenceSnapshot;
+      } | null;
+      if (!parsed || !parsed.snapshot || typeof parsed.sequence !== 'number') {
+        return jsonRes({ ok: false, error: 'Invalid DO payload' }, 400);
+      }
+      if (parsed.sequence <= this.lastSeq) {
+        return jsonRes({ ok: false, error: 'Stale sequence ignored', lastSeq: this.lastSeq }, 409);
+      }
+      this.lastSeq = parsed.sequence;
+      if (parsed.clear || !parsed.snapshot.online) {
+        this.snapshot = null;
+        return jsonRes({ ok: true, presence: null, shouldRollup: false });
+      }
+
+      const prevApp = this.snapshot?.appName || '';
+      const next: PresenceSnapshot = {
+        ...parsed.snapshot,
+        sequence: parsed.sequence,
+        online: true,
+        updatedAt: now,
+        expiresAt: now + PRESENCE_TTL_MS,
+      };
+      this.snapshot = next;
+      const shouldRollup =
+        Boolean(next.appName) &&
+        (next.appName !== prevApp || now - this.lastRollupAt >= PRESENCE_ROLLUP_INTERVAL_MS);
+      const elapsedMinutes = this.lastRollupAt > 0
+        ? Math.max(1, Math.min(5, Math.round((now - this.lastRollupAt) / 60_000)))
+        : 1;
+      if (shouldRollup) this.lastRollupAt = now;
+
+      try {
+        await this.ctx.storage.setAlarm(now + PRESENCE_TTL_MS + 1000);
+      } catch {}
+
+      return jsonRes({ ok: true, presence: next, shouldRollup, elapsedMinutes });
+    }
+
+    return jsonRes({ ok: false, error: 'Method Not Allowed' }, 405);
+  }
+
+  async alarm(): Promise<void> {
+    if (this.snapshot && Date.now() >= this.snapshot.expiresAt) {
+      this.snapshot = null;
+    }
+  }
+}
+
+/* ============================================================================
+   D1 Persistence Helpers (all fail cleanly when STATUS_DB is unbound)
+   ============================================================================ */
+async function readHiddenSections(db: D1Database): Promise<Set<StatusSection>> {
+  const hidden = new Set<StatusSection>();
+  try {
+    const res = await db.prepare('SELECT section FROM status_visibility WHERE hidden = 1').all<{ section: string }>();
+    for (const row of res.results || []) {
+      if (VALID_SECTION_SET.has(row.section)) hidden.add(row.section as StatusSection);
+    }
+  } catch {}
+  return hidden;
+}
+
+async function readActiveNotice(db: D1Database, nowMs: number): Promise<NoticeState | null> {
+  try {
+    const row = await db
+      .prepare('SELECT text, until_ms, updated_at FROM status_notice WHERE id = 1')
+      .first<{ text: string; until_ms: number | null; updated_at: number }>();
+    if (!row || !row.text) return null;
+    if (row.until_ms !== null && row.until_ms <= nowMs) return null;
+    return { text: row.text, untilMs: row.until_ms ?? null, updatedAt: row.updated_at };
+  } catch {
+    return null;
+  }
+}
+
+async function readPlace(db: D1Database, includeUpdatedAt = false): Promise<PlaceState | null> {
+  try {
+    const row = await db
+      .prepare('SELECT lat_cell, lon_cell, city, region, updated_at FROM status_place WHERE id = 1')
+      .first<{ lat_cell: number; lon_cell: number; city: string; region: string; updated_at: number }>();
+    if (!row) return null;
+    return {
+      latCell: quantizeCoord(row.lat_cell),
+      lonCell: quantizeCoord(row.lon_cell),
+      city: row.city || '',
+      region: row.region || '',
+      ...(includeUpdatedAt ? { updatedAt: row.updated_at } : {}),
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function setStatusMeta(db: D1Database, key: string, value: string, nowMs: number): Promise<void> {
+  await db
+    .prepare(
+      'INSERT INTO status_meta (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at'
+    )
+    .bind(key, value, nowMs)
+    .run();
+}
+
+async function readStatusMeta(db: D1Database): Promise<{ lastPresenceAt: number | null; lastHealthAt: number | null; lastPlaceAt: number | null }> {
+  try {
+    const res = await db.prepare('SELECT key, updated_at FROM status_meta').all<{ key: string; updated_at: number }>();
+    const map = new Map<string, number>();
+    for (const row of res.results || []) map.set(row.key, row.updated_at);
+    return {
+      lastPresenceAt: map.get('last_presence') ?? null,
+      lastHealthAt: map.get('last_health') ?? null,
+      lastPlaceAt: map.get('last_place') ?? null,
+    };
+  } catch {
+    return { lastPresenceAt: null, lastHealthAt: null, lastPlaceAt: null };
+  }
+}
+
+async function readPresenceFromDo(env: StatusEnv): Promise<PresenceSnapshot | null> {
+  if (!env.STATUS_PRESENCE_DO) return null;
+  try {
+    const stub = env.STATUS_PRESENCE_DO.get(env.STATUS_PRESENCE_DO.idFromName('primary'));
+    const res = await stub.fetch('https://status-presence.internal/state');
+    if (!res.ok) return null;
+    const data = (await res.json()) as { presence?: PresenceSnapshot | null };
+    return data.presence ?? null;
+  } catch {
+    return null;
+  }
+}
+
+async function updatePresenceDailySummary(db: D1Database, snapshot: PresenceSnapshot, addMinutes: number, nowMs: number): Promise<void> {
+  if (!snapshot.appName) return;
+  const dateKey = formatLocalDateKey(nowMs, DEFAULT_STATUS_TZ_OFFSET_MIN);
+  try {
+    const existing = await db
+      .prepare('SELECT apps_json, active_minutes FROM presence_daily_summary WHERE date = ?')
+      .bind(dateKey)
+      .first<{ apps_json: string; active_minutes: number }>();
+    let apps: TopAppStat[] = [];
+    let activeMinutes = 0;
+    if (existing) {
+      try {
+        const parsed = JSON.parse(existing.apps_json);
+        if (Array.isArray(parsed)) apps = parsed;
+      } catch {}
+      activeMinutes = Number(existing.active_minutes) || 0;
+    }
+    const idx = apps.findIndex((a) => a.appName === snapshot.appName);
+    if (idx >= 0) {
+      apps[idx].minutes += addMinutes;
+    } else {
+      apps.push({
+        appName: snapshot.appName,
+        category: snapshot.category || 'other',
+        minutes: addMinutes,
+      });
+    }
+    apps.sort((a, b) => b.minutes - a.minutes);
+    const trimmed = apps.slice(0, 12);
+    activeMinutes += addMinutes;
+    await db
+      .prepare(
+        'INSERT INTO presence_daily_summary (date, apps_json, active_minutes, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(date) DO UPDATE SET apps_json = excluded.apps_json, active_minutes = excluded.active_minutes, updated_at = excluded.updated_at'
+      )
+      .bind(dateKey, JSON.stringify(trimmed), activeMinutes, nowMs)
+      .run();
+  } catch {}
+}
+
+/* ============================================================================
+   Minimal Zero-Dependency MVT (Mapbox Vector Tile v2) Decoder + OpenFreeMap
+   ============================================================================ */
+interface PbValue {
+  stringVal?: string;
+}
+
+interface MvtFeature {
+  type: number;
+  tags: number[];
+  geom: number[];
+}
+
+interface MvtLayer {
+  name: string;
+  extent: number;
+  keys: string[];
+  values: PbValue[];
+  features: MvtFeature[];
+}
+
+function readVarint(buf: Uint8Array, pos: { i: number }): number {
+  let result = 0;
+  let shift = 0;
+  while (pos.i < buf.length && shift < 49) {
+    const byte = buf[pos.i++];
+    result += (byte & 0x7f) * Math.pow(2, shift);
+    if ((byte & 0x80) === 0) break;
+    shift += 7;
+  }
+  return result;
+}
+
+function readVarint32(buf: Uint8Array, pos: { i: number }): number {
+  return readVarint(buf, pos) | 0;
+}
+
+function readPackedUint32(buf: Uint8Array, end: number): number[] {
+  const out: number[] = [];
+  const p = { i: 0 };
+  const slice = buf.subarray(0, end);
+  while (p.i < slice.length) out.push(readVarint(slice, p) >>> 0);
+  return out;
+}
+
+function zigzagDecode(n: number): number {
+  return (n >>> 1) ^ -(n & 1);
+}
+
+function decodePbValue(buf: Uint8Array): PbValue {
+  const pos = { i: 0 };
+  const dec = new TextDecoder();
+  while (pos.i < buf.length) {
+    const tag = readVarint(buf, pos);
+    const field = tag >>> 3;
+    const wire = tag & 7;
+    if (wire === 2) {
+      const len = readVarint(buf, pos);
+      const start = pos.i;
+      pos.i += len;
+      if (field === 1) return { stringVal: dec.decode(buf.subarray(start, pos.i)) };
+    } else if (wire === 0) {
+      readVarint(buf, pos);
+    } else if (wire === 1) {
+      pos.i += 8;
+    } else if (wire === 5) {
+      pos.i += 4;
+    } else {
+      break;
+    }
+  }
+  return {};
+}
+
+function decodeMvtFeature(buf: Uint8Array): MvtFeature {
+  const pos = { i: 0 };
+  let type = 0;
+  let tags: number[] = [];
+  let geom: number[] = [];
+  while (pos.i < buf.length) {
+    const tag = readVarint(buf, pos);
+    const field = tag >>> 3;
+    const wire = tag & 7;
+    if (field === 2 && wire === 2) {
+      const len = readVarint(buf, pos);
+      tags = readPackedUint32(buf.subarray(pos.i, pos.i + len), len);
+      pos.i += len;
+    } else if (field === 3 && wire === 0) {
+      type = readVarint32(buf, pos);
+    } else if (field === 4 && wire === 2) {
+      const len = readVarint(buf, pos);
+      geom = readPackedUint32(buf.subarray(pos.i, pos.i + len), len);
+      pos.i += len;
+    } else if (wire === 0) {
+      readVarint(buf, pos);
+    } else if (wire === 2) {
+      const len = readVarint(buf, pos);
+      pos.i += len;
+    } else if (wire === 1) {
+      pos.i += 8;
+    } else if (wire === 5) {
+      pos.i += 4;
+    } else {
+      break;
+    }
+  }
+  return { type, tags, geom };
+}
+
+function decodeMvtTile(buf: Uint8Array, wantedLayers: Set<string>): MvtLayer[] {
+  const pos = { i: 0 };
+  const dec = new TextDecoder();
+  const layers: MvtLayer[] = [];
+
+  while (pos.i < buf.length) {
+    const tag = readVarint(buf, pos);
+    const field = tag >>> 3;
+    const wire = tag & 7;
+    if (field === 3 && wire === 2) {
+      const len = readVarint(buf, pos);
+      const lBuf = buf.subarray(pos.i, pos.i + len);
+      pos.i += len;
+      const lp = { i: 0 };
+      let name = '';
+      let extent = 4096;
+      const keys: string[] = [];
+      const values: PbValue[] = [];
+      const features: MvtFeature[] = [];
+      while (lp.i < lBuf.length) {
+        const lt = readVarint(lBuf, lp);
+        const lf = lt >>> 3;
+        const lw = lt & 7;
+        if (lf === 1 && lw === 2) {
+          const sl = readVarint(lBuf, lp);
+          name = dec.decode(lBuf.subarray(lp.i, lp.i + sl));
+          lp.i += sl;
+          if (!wantedLayers.has(name)) break;
+        } else if (lf === 2 && lw === 2) {
+          const fl = readVarint(lBuf, lp);
+          features.push(decodeMvtFeature(lBuf.subarray(lp.i, lp.i + fl)));
+          lp.i += fl;
+        } else if (lf === 3 && lw === 2) {
+          const kl = readVarint(lBuf, lp);
+          keys.push(dec.decode(lBuf.subarray(lp.i, lp.i + kl)));
+          lp.i += kl;
+        } else if (lf === 4 && lw === 2) {
+          const vl = readVarint(lBuf, lp);
+          values.push(decodePbValue(lBuf.subarray(lp.i, lp.i + vl)));
+          lp.i += vl;
+        } else if (lf === 5 && lw === 0) {
+          extent = readVarint(lBuf, lp) || 4096;
+        } else if (lw === 0) {
+          readVarint(lBuf, lp);
+        } else if (lw === 2) {
+          lp.i += readVarint(lBuf, lp);
+        } else if (lw === 1) {
+          lp.i += 8;
+        } else if (lw === 5) {
+          lp.i += 4;
+        } else {
+          break;
+        }
+      }
+      if (wantedLayers.has(name)) {
+        layers.push({ name, extent, keys, values, features });
+      }
+    } else if (wire === 2) {
+      pos.i += readVarint(buf, pos);
+    } else if (wire === 0) {
+      readVarint(buf, pos);
+    } else {
+      break;
+    }
+  }
+  return layers;
+}
+
+function getFeatureProps(layer: MvtLayer, f: MvtFeature): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (let i = 0; i + 1 < f.tags.length; i += 2) {
+    const k = layer.keys[f.tags[i]];
+    const v = layer.values[f.tags[i + 1]];
+    if (k && typeof v?.stringVal === 'string') out[k] = v.stringVal;
+  }
+  return out;
+}
+
+function decodeGeometryToPath(
+  geom: number[],
+  extent: number,
+  tileX: number,
+  tileY: number,
+  originX: number,
+  originY: number,
+  tileSizePx: number,
+  width: number,
+  height: number,
+  isPolygon: boolean
+): string {
+  let x = 0;
+  let y = 0;
+  let idx = 0;
+  const parts: string[] = [];
+  let inBounds = false;
+  let cmdCount = 0;
+
+  while (idx < geom.length) {
+    const header = geom[idx++];
+    const cmd = header & 0x7;
+    const count = header >>> 3;
+    if (cmd === 1 || cmd === 2) {
+      for (let i = 0; i < count && idx + 1 < geom.length; i++) {
+        x += zigzagDecode(geom[idx++]);
+        y += zigzagDecode(geom[idx++]);
+        const px = (tileX + x / extent) * tileSizePx - originX;
+        const py = (tileY + y / extent) * tileSizePx - originY;
+        if (px >= -40 && px <= width + 40 && py >= -40 && py <= height + 40) inBounds = true;
+        const sx = (Math.round(px * 10) / 10).toString();
+        const sy = (Math.round(py * 10) / 10).toString();
+        parts.push(`${cmd === 1 ? 'M' : 'L'}${sx} ${sy}`);
+        cmdCount++;
+        if (cmdCount > 1200) return '';
+      }
+    } else if (cmd === 7 && isPolygon) {
+      parts.push('Z');
+    }
+  }
+  if (!inBounds || parts.length < 2) return '';
+  return parts.join('');
+}
+
+async function resolveOpenFreeMapTemplate(): Promise<string> {
+  const edgeCache = getEdgeCache();
+  const key = 'https://map-cache.sonetto.internal/tilejson';
+  if (edgeCache) {
+    try {
+      const hit = await edgeCache.match(key);
+      if (hit) {
+        const j = (await hit.json()) as { tpl?: string };
+        if (typeof j.tpl === 'string' && j.tpl.startsWith('https://tiles.openfreemap.org/')) return j.tpl;
+      }
+    } catch {}
+  }
+  try {
+    const res = await fetch(OPENFREEMAP_TILEJSON_URL, {
+      headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout(4000),
+    });
+    if (res.ok) {
+      const tj = (await res.json()) as { tiles?: string[] };
+      const first = tj.tiles?.[0];
+      if (typeof first === 'string' && first.startsWith('https://tiles.openfreemap.org/') && first.includes('{z}')) {
+        if (edgeCache) {
+          edgeCache.put(key, jsonRes({ tpl: first }, 200, 'public, max-age=86400')).catch(() => {});
+        }
+        return first;
+      }
+    }
+  } catch {}
+  return OPENFREEMAP_FALLBACK_TPL;
+}
+
+async function fetchAndDecodeTile(tpl: string, z: number, x: number, y: number): Promise<MvtLayer[] | null> {
+  const tileUrl = tpl.replace('{z}', String(z)).replace('{x}', String(x)).replace('{y}', String(y));
+  const res = await fetch(tileUrl, { signal: AbortSignal.timeout(5000) });
+  if (!res.ok) return null;
+  let bytes = new Uint8Array(await res.arrayBuffer());
+  if (bytes.byteLength === 0 || bytes.byteLength > MAX_MAP_TILE_BYTES) return null;
+  if (bytes.byteLength >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b && typeof DecompressionStream !== 'undefined') {
+    const ds = new DecompressionStream('gzip');
+    const decompressed = new Response(new Blob([bytes]).stream().pipeThrough(ds));
+    bytes = new Uint8Array(await decompressed.arrayBuffer());
+    if (bytes.byteLength > MAX_MAP_TILE_BYTES * 3) return null;
+  }
+  return decodeMvtTile(bytes, new Set(['water', 'park', 'waterway', 'transportation', 'place']));
+}
+
+function latLonToTileFloat(lat: number, lon: number, z: number): { fx: number; fy: number } {
+  const n = Math.pow(2, z);
+  const latRad = (lat * Math.PI) / 180;
+  const fx = ((lon + 180) / 360) * n;
+  const fy = ((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2) * n;
+  return { fx, fy };
+}
+
+async function handleStatusMapRoute(request: Request, url: URL): Promise<Response> {
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    return jsonRes({ ok: false, error: 'Method Not Allowed' }, 405);
+  }
+  const latRaw = Number(url.searchParams.get('lat'));
+  const lonRaw = Number(url.searchParams.get('lon'));
+  if (!isValidLatLon(latRaw, lonRaw)) {
+    return jsonRes({ ok: false, error: 'Invalid lat/lon' }, 400);
+  }
+  // Always quantize to 0.1° before caching or fetching so precise locations are never leaked upstream.
+  const latCell = quantizeCoord(Math.max(-80, Math.min(80, latRaw)));
+  const lonCell = quantizeCoord(lonRaw);
+
+  const edgeCache = getEdgeCache();
+  const cacheKey = `https://map-cache.sonetto.internal/v1/${latCell.toFixed(1)}_${lonCell.toFixed(1)}`;
+  if (edgeCache) {
+    try {
+      const hit = await edgeCache.match(cacheKey);
+      if (hit) return hit;
+    } catch {}
+  }
+
+  const width = 440;
+  const height = 240;
+  const z = 10;
+  const tileSizePx = 256;
+  const { fx, fy } = latLonToTileFloat(latCell, lonCell, z);
+  const originX = fx * tileSizePx - width / 2;
+  const originY = fy * tileSizePx - height / 2;
+  const pxPerMeter = (256 * Math.pow(2, z)) / (40_075_016.686 * Math.cos((latCell * Math.PI) / 180));
+  const radiusPx = Math.max(18, Math.min(48, Math.round(5500 * pxPerMeter)));
+
+  const minTx = Math.floor(originX / tileSizePx);
+  const maxTx = Math.floor((originX + width) / tileSizePx);
+  const minTy = Math.floor(originY / tileSizePx);
+  const maxTy = Math.floor((originY + height) / tileSizePx);
+  const n = Math.pow(2, z);
+
+  const payload: StatusMapPayload = {
+    ok: true,
+    latCell,
+    lonCell,
+    source: 'fallback',
+    width,
+    height,
+    centerX: width / 2,
+    centerY: height / 2,
+    radiusPx,
+    water: [],
+    parks: [],
+    waterways: [],
+    roads: [],
+    labels: [],
+  };
+
+  try {
+    const tpl = await resolveOpenFreeMapTemplate();
+    const seenLabels = new Set<string>();
+    const tileJobs: Promise<void>[] = [];
+    let anyLoaded = false;
+
+    for (let tx = minTx; tx <= maxTx; tx++) {
+      for (let ty = minTy; ty <= maxTy; ty++) {
+        if (ty < 0 || ty >= n) continue;
+        const wrappedX = ((tx % n) + n) % n;
+        tileJobs.push(
+          (async () => {
+            const layers = await fetchAndDecodeTile(tpl, z, wrappedX, ty);
+            if (!layers) return;
+            anyLoaded = true;
+            for (const layer of layers) {
+              for (const f of layer.features) {
+                if (layer.name === 'water' && f.type === 3 && payload.water.length < 180) {
+                  const d = decodeGeometryToPath(f.geom, layer.extent, tx, ty, originX, originY, tileSizePx, width, height, true);
+                  if (d) payload.water.push(d);
+                } else if (layer.name === 'park' && f.type === 3 && payload.parks.length < 120) {
+                  const d = decodeGeometryToPath(f.geom, layer.extent, tx, ty, originX, originY, tileSizePx, width, height, true);
+                  if (d) payload.parks.push(d);
+                } else if (layer.name === 'waterway' && f.type === 2 && payload.waterways.length < 120) {
+                  const d = decodeGeometryToPath(f.geom, layer.extent, tx, ty, originX, originY, tileSizePx, width, height, false);
+                  if (d) payload.waterways.push(d);
+                } else if (layer.name === 'transportation' && f.type === 2 && payload.roads.length < 220) {
+                  const props = getFeatureProps(layer, f);
+                  const cls = props.class || '';
+                  if (cls === 'motorway' || cls === 'trunk' || cls === 'primary' || cls === 'secondary' || cls === 'rail') {
+                    const d = decodeGeometryToPath(f.geom, layer.extent, tx, ty, originX, originY, tileSizePx, width, height, false);
+                    if (d) payload.roads.push(d);
+                  }
+                } else if (layer.name === 'place' && f.type === 1 && payload.labels.length < 6 && f.geom.length >= 3) {
+                  const props = getFeatureProps(layer, f);
+                  const cls = props.class || '';
+                  if (cls !== 'city' && cls !== 'town' && cls !== 'suburb') continue;
+                  const label = cleanText(props['name:zh'] || props.name || props['name:en'], 18);
+                  if (!label || seenLabels.has(label)) continue;
+                  const lx = zigzagDecode(f.geom[1]);
+                  const ly = zigzagDecode(f.geom[2]);
+                  const px = (tx + lx / layer.extent) * tileSizePx - originX;
+                  const py = (ty + ly / layer.extent) * tileSizePx - originY;
+                  if (px >= 28 && px <= width - 28 && py >= 22 && py <= height - 22) {
+                    seenLabels.add(label);
+                    payload.labels.push({ name: label, x: Math.round(px), y: Math.round(py) });
+                  }
+                }
+              }
+            }
+          })()
+        );
+      }
+    }
+    await Promise.allSettled(tileJobs);
+    if (anyLoaded) payload.source = 'openfreemap';
+  } catch {
+    // Graceful fallback keeps payload.source = 'fallback'
+  }
+
+  const cacheControl =
+    payload.source === 'openfreemap'
+      ? `public, max-age=3600, s-maxage=${MAP_EDGE_CACHE_TTL_SEC}`
+      : 'public, max-age=120';
+  const response = jsonRes(payload, 200, cacheControl);
+  if (edgeCache && payload.source === 'openfreemap') {
+    edgeCache.put(cacheKey, response.clone()).catch(() => {});
+  }
+  return response;
+}
+
+/* ============================================================================
+   Public Routes: GET /api/status, /api/status/health, /api/status/map
+   ============================================================================ */
+export async function handleStatusPublicRoute(request: Request, env: StatusEnv, url: URL): Promise<Response> {
+  const path = url.pathname.replace(/\/+$/, '');
+  if (path === '/api/status/map') {
+    return handleStatusMapRoute(request, url);
+  }
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    return jsonRes({ ok: false, error: 'Method Not Allowed' }, 405);
+  }
+
+  const now = Date.now();
+  const db = env.WORKER_PREVIEW === 'true' && !env.STATUS_DB ? undefined : env.STATUS_DB;
+  const configured = Boolean(db || env.STATUS_PRESENCE_DO);
+  const hiddenSet = db ? await readHiddenSections(db) : new Set<StatusSection>();
+
+  if (path === '/api/status/health') {
+    const rawDays = Number(url.searchParams.get('days') || '30');
+    const days = rawDays > 60 ? 371 : Math.max(7, Math.min(60, Math.round(rawDays) || 30));
+    const today = formatLocalDateKey(now, DEFAULT_STATUS_TZ_OFFSET_MIN);
+    if (hiddenSet.has('health') || !db) {
+      const empty: StatusHealthPayload = {
+        ok: true,
+        configured: Boolean(db),
+        hidden: hiddenSet.has('health'),
+        days,
+        today,
+        daily: [],
+        sleepNights: [],
+        heartRateToday: [],
+        presenceDays: [],
+      };
+      return jsonRes(empty, 200, 'no-store');
+    }
+
+    const fromDate = addDaysToDateKey(today, -(days - 1));
+    const sleepFrom = addDaysToDateKey(today, -13);
+    const presenceFrom = addDaysToDateKey(today, -30);
+
+    try {
+      const [dailyRes, sleepRes, hrRes, presRes] = await Promise.all([
+        db
+          .prepare(
+            'SELECT date, steps, sleep_minutes, exercise_minutes, resting_hr FROM health_daily WHERE date >= ? ORDER BY date ASC'
+          )
+          .bind(fromDate)
+          .all<{ date: string; steps: number | null; sleep_minutes: number | null; exercise_minutes: number | null; resting_hr: number | null }>(),
+        db
+          .prepare('SELECT date, stages_json, total_minutes FROM health_sleep_stages WHERE date >= ? ORDER BY date DESC LIMIT 14')
+          .bind(sleepFrom)
+          .all<{ date: string; stages_json: string; total_minutes: number }>(),
+        db
+          .prepare('SELECT bucket_start, date, avg_bpm, min_bpm, max_bpm FROM health_heart_rate WHERE date = ? ORDER BY bucket_start ASC')
+          .bind(today)
+          .all<{ bucket_start: number; date: string; avg_bpm: number; min_bpm: number; max_bpm: number }>(),
+        hiddenSet.has('now')
+          ? Promise.resolve({ results: [] as Array<{ date: string; apps_json: string; active_minutes: number }> })
+          : db
+              .prepare('SELECT date, apps_json, active_minutes FROM presence_daily_summary WHERE date >= ? ORDER BY date DESC LIMIT 31')
+              .bind(presenceFrom)
+              .all<{ date: string; apps_json: string; active_minutes: number }>(),
+      ]);
+
+      const daily: HealthDailyPoint[] = (dailyRes.results || []).map((r) => ({
+        date: r.date,
+        steps: r.steps,
+        sleepMinutes: r.sleep_minutes,
+        exerciseMinutes: r.exercise_minutes,
+        restingHr: r.resting_hr,
+      }));
+      const sleepNights: SleepNight[] = (sleepRes.results || [])
+        .map((r) => {
+          let stages: SleepStageSpan[] = [];
+          try {
+            const p = JSON.parse(r.stages_json);
+            if (Array.isArray(p)) stages = p;
+          } catch {}
+          return { date: r.date, totalMinutes: r.total_minutes, stages };
+        })
+        .reverse();
+      const heartRateToday: HeartRateBucket[] = (hrRes.results || []).map((r) => ({
+        bucketStart: r.bucket_start,
+        date: r.date,
+        avgBpm: r.avg_bpm,
+        minBpm: r.min_bpm,
+        maxBpm: r.max_bpm,
+      }));
+      const presenceDays = (presRes.results || []).map((r) => {
+        let topApps: TopAppStat[] = [];
+        try {
+          const p = JSON.parse(r.apps_json);
+          if (Array.isArray(p)) topApps = p;
+        } catch {}
+        return { date: r.date, activeMinutes: r.active_minutes, topApps };
+      });
+
+      const body: StatusHealthPayload = {
+        ok: true,
+        configured: true,
+        hidden: false,
+        days,
+        today,
+        daily,
+        sleepNights,
+        heartRateToday,
+        presenceDays,
+      };
+      return jsonRes(body, 200, 'public, max-age=30, s-maxage=60');
+    } catch {
+      return jsonRes({ ok: false, error: 'Failed to read health data' }, 502);
+    }
+  }
+
+  // Default: GET /api/status overview
+  const today = formatLocalDateKey(now, DEFAULT_STATUS_TZ_OFFSET_MIN);
+  const [presence, notice, place, healthTodayRow, hasAnyHealthRow, topAppsRow] = await Promise.all([
+    hiddenSet.has('now') ? Promise.resolve(null) : readPresenceFromDo(env),
+    hiddenSet.has('notice') || !db ? Promise.resolve(null) : readActiveNotice(db, now),
+    hiddenSet.has('place') || !db ? Promise.resolve(null) : readPlace(db, false),
+    hiddenSet.has('health') || !db
+      ? Promise.resolve(null)
+      : db
+          .prepare('SELECT date, steps, sleep_minutes, exercise_minutes, resting_hr FROM health_daily WHERE date = ?')
+          .bind(today)
+          .first<{ date: string; steps: number | null; sleep_minutes: number | null; exercise_minutes: number | null; resting_hr: number | null }>()
+          .catch(() => null),
+    hiddenSet.has('health') || !db
+      ? Promise.resolve(null)
+      : db.prepare('SELECT 1 AS ok FROM health_daily LIMIT 1').first<{ ok: number }>().catch(() => null),
+    hiddenSet.has('now') || !db
+      ? Promise.resolve(null)
+      : db
+          .prepare('SELECT apps_json FROM presence_daily_summary WHERE date = ?')
+          .bind(today)
+          .first<{ apps_json: string }>()
+          .catch(() => null),
+  ]);
+
+  let topAppsToday: TopAppStat[] | null = null;
+  if (!hiddenSet.has('now') && topAppsRow?.apps_json) {
+    try {
+      const parsed = JSON.parse(topAppsRow.apps_json);
+      if (Array.isArray(parsed)) topAppsToday = parsed.slice(0, 5);
+    } catch {}
+  }
+
+  const overview: StatusOverviewPayload = {
+    ok: true,
+    configured,
+    serverNow: now,
+    hidden: Array.from(hiddenSet),
+    presence,
+    notice,
+    place,
+    healthToday: healthTodayRow
+      ? {
+          date: healthTodayRow.date,
+          steps: healthTodayRow.steps,
+          sleepMinutes: healthTodayRow.sleep_minutes,
+          exerciseMinutes: healthTodayRow.exercise_minutes,
+          restingHr: healthTodayRow.resting_hr,
+        }
+      : null,
+    topAppsToday,
+    hasAnyHealth: Boolean(hasAnyHealthRow),
+  };
+
+  return jsonRes(overview, 200, 'no-store');
+}
+
+/* ============================================================================
+   Device Ingest Routes (Bearer Token Auth — runs BEFORE Turnstile HTML gate)
+   POST /api/status/ingest/presence
+   POST /api/status/ingest/place
+   POST /api/status/ingest/health
+   ============================================================================ */
+export async function handleStatusIngestRoute(request: Request, env: StatusEnv, url: URL): Promise<Response> {
+  if (request.method !== 'POST') {
+    return jsonRes({ ok: false, error: 'Method Not Allowed' }, 405);
+  }
+  const expectedToken = env.STATUS_INGEST_TOKEN?.trim() || '';
+  if (!expectedToken) {
+    return jsonRes({ ok: false, error: 'STATUS_INGEST_TOKEN is not configured' }, 503);
+  }
+  const authHeader = request.headers.get('Authorization') || '';
+  const match = /^Bearer\s+(.+)$/i.exec(authHeader.trim());
+  const provided = match ? match[1].trim() : '';
+  if (!provided || !constantTimeEq(provided, expectedToken)) {
+    return jsonRes({ ok: false, error: 'Unauthorized device token' }, 401);
+  }
+
+  const path = url.pathname.replace(/\/+$/, '');
+  const now = Date.now();
+
+  if (path === '/api/status/ingest/presence') {
+    const raw = await readJsonWithLimit(request, MAX_PRESENCE_BYTES);
+    if (!raw.ok) return jsonRes({ ok: false, error: raw.error }, raw.status);
+    const parsed = sanitizePresencePayload(raw.data, now);
+    if (!parsed.ok) return jsonRes({ ok: false, error: parsed.error }, 422);
+    if (!env.STATUS_PRESENCE_DO) {
+      return jsonRes({ ok: false, error: 'STATUS_PRESENCE_DO is not bound' }, 503);
+    }
+
+    const stub = env.STATUS_PRESENCE_DO.get(env.STATUS_PRESENCE_DO.idFromName('primary'));
+    const doRes = await stub.fetch('https://status-presence.internal/update', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(parsed.value),
+    });
+    const doBody = (await doRes.json()) as {
+      ok?: boolean;
+      error?: string;
+      presence?: PresenceSnapshot | null;
+      shouldRollup?: boolean;
+      elapsedMinutes?: number;
+    };
+    if (!doRes.ok) {
+      return jsonRes({ ok: false, error: doBody.error || 'Rejected by presence store' }, doRes.status);
+    }
+
+    if (env.STATUS_DB && doBody.shouldRollup && doBody.presence) {
+      await updatePresenceDailySummary(env.STATUS_DB, doBody.presence, doBody.elapsedMinutes || 1, now);
+      await setStatusMeta(env.STATUS_DB, 'last_presence', String(now), now).catch(() => {});
+    }
+    return jsonRes({ ok: true, presence: doBody.presence ?? null });
+  }
+
+  if (path === '/api/status/ingest/place') {
+    const raw = await readJsonWithLimit(request, MAX_PLACE_BYTES);
+    if (!raw.ok) return jsonRes({ ok: false, error: raw.error }, raw.status);
+    const parsed = sanitizePlacePayload(raw.data);
+    if (!parsed.ok) return jsonRes({ ok: false, error: parsed.error }, 422);
+    if (!env.STATUS_DB) return jsonRes({ ok: false, error: 'STATUS_DB is not bound' }, 503);
+
+    await env.STATUS_DB
+      .prepare(
+        'INSERT INTO status_place (id, lat_cell, lon_cell, city, region, updated_at) VALUES (1, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET lat_cell = excluded.lat_cell, lon_cell = excluded.lon_cell, city = excluded.city, region = excluded.region, updated_at = excluded.updated_at'
+      )
+      .bind(parsed.value.latCell, parsed.value.lonCell, parsed.value.city, parsed.value.region, now)
+      .run();
+    await setStatusMeta(env.STATUS_DB, 'last_place', String(now), now).catch(() => {});
+    return jsonRes({ ok: true, place: parsed.value });
+  }
+
+  if (path === '/api/status/ingest/health') {
+    const raw = await readJsonWithLimit(request, MAX_HEALTH_BYTES);
+    if (!raw.ok) return jsonRes({ ok: false, error: raw.error }, raw.status);
+    const parsed = sanitizeHealthPayload(raw.data, now, DEFAULT_STATUS_TZ_OFFSET_MIN);
+    if (!parsed.ok) return jsonRes({ ok: false, error: parsed.error }, 422);
+    if (!env.STATUS_DB) return jsonRes({ ok: false, error: 'STATUS_DB is not bound' }, 503);
+
+    const stmts: D1PreparedStatement[] = [];
+    for (const d of parsed.value.daily) {
+      stmts.push(
+        env.STATUS_DB
+          .prepare(
+            `INSERT INTO health_daily (date, steps, sleep_minutes, exercise_minutes, resting_hr, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?)
+             ON CONFLICT(date) DO UPDATE SET
+               steps = COALESCE(excluded.steps, health_daily.steps),
+               sleep_minutes = COALESCE(excluded.sleep_minutes, health_daily.sleep_minutes),
+               exercise_minutes = COALESCE(excluded.exercise_minutes, health_daily.exercise_minutes),
+               resting_hr = COALESCE(excluded.resting_hr, health_daily.resting_hr),
+               updated_at = excluded.updated_at`
+          )
+          .bind(d.date, d.steps, d.sleepMinutes, d.exerciseMinutes, d.restingHr, now)
+      );
+    }
+    for (const n of parsed.value.sleepNights) {
+      stmts.push(
+        env.STATUS_DB
+          .prepare(
+            `INSERT INTO health_sleep_stages (date, stages_json, total_minutes, updated_at)
+             VALUES (?, ?, ?, ?)
+             ON CONFLICT(date) DO UPDATE SET
+               stages_json = excluded.stages_json,
+               total_minutes = excluded.total_minutes,
+               updated_at = excluded.updated_at`
+          )
+          .bind(n.date, JSON.stringify(n.stages), n.totalMinutes, now)
+      );
+    }
+    if (parsed.value.heartRateBuckets.length > 0) {
+      const latestDate = parsed.value.heartRateBuckets[parsed.value.heartRateBuckets.length - 1].date;
+      // Only keep the latest day's half-hour heart rate buckets for privacy & compactness.
+      stmts.push(env.STATUS_DB.prepare('DELETE FROM health_heart_rate WHERE date < ?').bind(latestDate));
+      for (const b of parsed.value.heartRateBuckets) {
+        if (b.date !== latestDate) continue;
+        stmts.push(
+          env.STATUS_DB
+            .prepare(
+              `INSERT INTO health_heart_rate (bucket_start, date, avg_bpm, min_bpm, max_bpm)
+               VALUES (?, ?, ?, ?, ?)
+               ON CONFLICT(bucket_start) DO UPDATE SET
+                 avg_bpm = excluded.avg_bpm,
+                 min_bpm = excluded.min_bpm,
+                 max_bpm = excluded.max_bpm`
+            )
+            .bind(b.bucketStart, b.date, b.avgBpm, b.minBpm, b.maxBpm)
+        );
+      }
+    }
+
+    // D1 batch cap safety: execute in chunks of 100 statements
+    for (let i = 0; i < stmts.length; i += 100) {
+      await env.STATUS_DB.batch(stmts.slice(i, i + 100));
+    }
+    await setStatusMeta(env.STATUS_DB, 'last_health', String(now), now).catch(() => {});
+
+    return jsonRes({
+      ok: true,
+      dailyCount: parsed.value.daily.length,
+      sleepNightCount: parsed.value.sleepNights.length,
+      heartRateBucketCount: parsed.value.heartRateBuckets.length,
+    });
+  }
+
+  return jsonRes({ ok: false, error: 'Not Found' }, 404);
+}
+
+/* ============================================================================
+   Admin Control Route (/api/admin/status — already guarded by Admin Session)
+   ============================================================================ */
+export async function handleAdminStatusRoute(request: Request, env: StatusEnv): Promise<Response> {
+  const now = Date.now();
+  const db = env.STATUS_DB;
+
+  if (request.method === 'GET') {
+    const [notice, place, presence, hiddenSet, meta] = await Promise.all([
+      db ? readActiveNotice(db, now) : Promise.resolve(null),
+      db ? readPlace(db, true) : Promise.resolve(null),
+      readPresenceFromDo(env),
+      db ? readHiddenSections(db) : Promise.resolve(new Set<StatusSection>()),
+      db ? readStatusMeta(db) : Promise.resolve({ lastPresenceAt: null, lastHealthAt: null, lastPlaceAt: null }),
+    ]);
+
+    const body: StatusAdminPayload = {
+      ok: true,
+      dbConfigured: Boolean(db),
+      doConfigured: Boolean(env.STATUS_PRESENCE_DO),
+      tokenConfigured: Boolean(env.STATUS_INGEST_TOKEN?.trim()),
+      notice,
+      place,
+      presence,
+      hidden: Array.from(hiddenSet),
+      meta,
+    };
+    return jsonRes(body);
+  }
+
+  if (request.method === 'POST') {
+    let body: Record<string, unknown>;
+    try {
+      body = (await request.json()) as Record<string, unknown>;
+    } catch {
+      return jsonRes({ ok: false, error: '请求格式错误' }, 400);
+    }
+    const action = typeof body.action === 'string' ? body.action.trim() : '';
+
+    if (action === 'set_notice') {
+      if (!db) return jsonRes({ ok: false, error: '尚未绑定 STATUS_DB (D1)' }, 503);
+      const ttl = typeof body.ttl === 'string' ? body.ttl : 'today';
+      const text = cleanText(body.text, MAX_NOTICE_CHARS);
+      if (ttl === 'clear' || !text) {
+        await db.prepare('DELETE FROM status_notice WHERE id = 1').run();
+        return jsonRes({ ok: true, notice: null });
+      }
+      const untilMs =
+        ttl === '1h'
+          ? now + 3_600_000
+          : ttl === 'today'
+            ? endOfLocalDayMs(now, DEFAULT_STATUS_TZ_OFFSET_MIN)
+            : null;
+      await db
+        .prepare(
+          'INSERT INTO status_notice (id, text, until_ms, updated_at) VALUES (1, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET text = excluded.text, until_ms = excluded.until_ms, updated_at = excluded.updated_at'
+        )
+        .bind(text, untilMs, now)
+        .run();
+      return jsonRes({ ok: true, notice: { text, untilMs, updatedAt: now } });
+    }
+
+    if (action === 'set_visibility') {
+      if (!db) return jsonRes({ ok: false, error: '尚未绑定 STATUS_DB (D1)' }, 503);
+      const rawHidden = Array.isArray(body.hidden) ? body.hidden : [];
+      const hidden = new Set(rawHidden.filter((x): x is StatusSection => typeof x === 'string' && VALID_SECTION_SET.has(x)));
+      const stmts = STATUS_SECTIONS.map((sec) =>
+        db
+          .prepare(
+            'INSERT INTO status_visibility (section, hidden, updated_at) VALUES (?, ?, ?) ON CONFLICT(section) DO UPDATE SET hidden = excluded.hidden, updated_at = excluded.updated_at'
+          )
+          .bind(sec, hidden.has(sec) ? 1 : 0, now)
+      );
+      await db.batch(stmts);
+      return jsonRes({ ok: true, hidden: Array.from(hidden) });
+    }
+
+    if (action === 'clear_place') {
+      if (!db) return jsonRes({ ok: false, error: '尚未绑定 STATUS_DB (D1)' }, 503);
+      await db.prepare('DELETE FROM status_place WHERE id = 1').run();
+      return jsonRes({ ok: true, place: null });
+    }
+
+    if (action === 'clear_presence') {
+      if (!env.STATUS_PRESENCE_DO) return jsonRes({ ok: false, error: '尚未绑定 STATUS_PRESENCE_DO' }, 503);
+      const stub = env.STATUS_PRESENCE_DO.get(env.STATUS_PRESENCE_DO.idFromName('primary'));
+      await stub.fetch('https://status-presence.internal/clear', { method: 'DELETE' });
+      return jsonRes({ ok: true, presence: null });
+    }
+
+    return jsonRes({ ok: false, error: '不支持的状态管理操作' }, 400);
+  }
+
+  return jsonRes({ ok: false, error: 'Method Not Allowed' }, 405);
+}

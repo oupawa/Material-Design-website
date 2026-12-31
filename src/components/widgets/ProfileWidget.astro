@@ -162,5 +162,72 @@ const initialHeaderPosY = profileConfig.headerPosY ?? 50;
         </a>
       ))}
     </div>
+
+    <!-- Deferred Live Status Pill (zero LCP impact, auto-hides when unconfigured/offline with no notice) -->
+    <a
+      id="profile-live-status-pill"
+      href="/status"
+      class="mt-3 hidden items-center gap-2 rounded-2xl bg-surface-container px-3 py-2 text-[11px] font-bold text-on-surface transition-colors hover:bg-secondary-container hover:text-on-secondary-container"
+      aria-label="查看实时状态"
+    >
+      <span id="profile-live-status-dot" class="h-2 w-2 shrink-0 rounded-full bg-outline"></span>
+      <span id="profile-live-status-text" class="min-w-0 flex-1 truncate"></span>
+      <Icon name="chevron_right" size={14} class="shrink-0 opacity-60" />
+    </a>
   </div>
 </section>
+
+<script>
+  function hydrateProfileStatusPill() {
+    const pill = document.getElementById('profile-live-status-pill');
+    const dot = document.getElementById('profile-live-status-dot');
+    const text = document.getElementById('profile-live-status-text');
+    if (!pill || !dot || !text || pill.dataset.bound === 'true') return;
+    pill.dataset.bound = 'true';
+
+    const ac = new AbortController();
+    const run = async () => {
+      try {
+        const res = await fetch('/api/status', { signal: ac.signal, cache: 'no-store' });
+        if (!res.ok) return;
+        const ct = res.headers.get('content-type') || '';
+        if (!ct.includes('application/json')) return;
+        const data = (await res.json()) as {
+          presence?: { online?: boolean; appName?: string; media?: { title?: string } | null } | null;
+          notice?: { text?: string } | null;
+        };
+        if (data.presence?.online) {
+          dot.className = 'h-2 w-2 shrink-0 rounded-full bg-primary';
+          const parts = [data.presence.appName || '在线'];
+          if (data.presence.media?.title) parts.push(`♫ ${data.presence.media.title}`);
+          text.textContent = parts.join(' · ');
+          pill.classList.remove('hidden');
+          pill.classList.add('flex');
+        } else if (data.notice?.text) {
+          dot.className = 'h-2 w-2 shrink-0 rounded-full bg-tertiary';
+          text.textContent = data.notice.text;
+          pill.classList.remove('hidden');
+          pill.classList.add('flex');
+        }
+      } catch {
+        // Silent fallback on offline / unconfigured preview
+      }
+    };
+
+    if (typeof window.requestIdleCallback === 'function') {
+      const id = window.requestIdleCallback(() => void run(), { timeout: 2200 });
+      document.addEventListener('astro:before-swap', () => {
+        ac.abort();
+        window.cancelIdleCallback?.(id);
+      }, { once: true });
+    } else {
+      const timer = setTimeout(() => void run(), 900);
+      document.addEventListener('astro:before-swap', () => {
+        ac.abort();
+        clearTimeout(timer);
+      }, { once: true });
+    }
+  }
+
+  document.addEventListener('astro:page-load', hydrateProfileStatusPill);
+</script>

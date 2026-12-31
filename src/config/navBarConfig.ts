@@ -74,6 +74,12 @@ export const navBarConfig: {
           href: '/rss',
           icon: 'rss',
         },
+        {
+          key: 'nav.status',
+          label: '实时状态',
+          href: '/status',
+          icon: 'monitoring',
+        },
       ],
     },
     {
