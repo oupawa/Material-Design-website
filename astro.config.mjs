@@ -6,6 +6,7 @@ import tailwindcss from '@tailwindcss/vite';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
 import { isPageEnabled, siteConfig } from './src/config/siteConfig.ts';
+import { deferredSettings } from './scripts/deferred-settings.mjs';
 
 export default defineConfig({
   site: siteConfig.url,
@@ -17,6 +18,7 @@ export default defineConfig({
   },
   integrations: [
     mdx(),
+    deferredSettings(),
     sitemap({
       filter: (page) =>
         isPageEnabled(new URL(page).pathname) &&

@@ -1392,8 +1392,10 @@ const serializedConfig = JSON.stringify({
     lastObservedWeather = readStoredPrefs()?.ambientWeather || document.documentElement.dataset.ambient || 'off';
     publishState();
 
-    // Automatically detect cloud-hosted 3D model on page load
-    void autoProbeCloudSilently(true);
+    // Other visitors only need the cloud status when they open appearance settings.
+    if (isOpen || readStoredPrefs()?.mascotAutoShow === true) {
+      void autoProbeCloudSilently(true);
+    }
   }
 
   if (document.readyState !== 'loading') {
