@@ -1,0 +1,296 @@
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import { statSync, existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright-core';
+
+const dist = fileURLToPath(new URL('../../dist/', import.meta.url));
+const origin = 'http://127.0.0.1:42859';
+const phone = { width: 390, height: 844 };
+const desktop = { width: 1440, height: 900 };
+let browser;
+
+before(async () => {
+  assert.ok(existsSync(resolve(dist, 'index.html')), 'Run pnpm run build before the browser tests');
+  const executablePath = process.env.CHROME_PATH;
+  browser = await chromium.launch(executablePath ? { executablePath } : { channel: 'chrome' });
+});
+after(async () => browser?.close());
+
+// Serve only the static build. No production accounts, network APIs, audio or models.
+async function site(t, { viewport = desktop, prefs = {}, js = true, shortcuts = true } = {}) {
+  const context = await browser.newContext({ viewport, serviceWorkers: 'block', javaScriptEnabled: js });
+  const page = await context.newPage();
+  page.setDefaultTimeout(8000);
+  const errors = [];
+  const requests = [];
+  page.on('pageerror', error => errors.push(error.message));
+  t.after(async () => {
+    await context.close();
+    assert.deepEqual(errors, [], 'uncaught page errors');
+  });
+
+  await context.route('**/*', route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const path = decodeURIComponent(url.pathname);
+    requests.push(path);
+    if (request.resourceType() === 'media') return route.abort();
+    if (url.origin !== origin || path.startsWith('/api/')) {
+      if (request.resourceType() === 'image') return route.fulfill({ path: resolve(dist, 'images/hero-banner.jpg') });
+      if (request.resourceType() === 'stylesheet') return route.fulfill({ contentType: 'text/css', body: '' });
+      if (request.resourceType() === 'script') return route.fulfill({ contentType: 'text/javascript', body: '' });
+      return route.fulfill({ json: { ok: true, configured: false, enabled: false, items: [], data: [], songs: [], wallpapers: [] } });
+    }
+    const file = resolve(dist, '.' + path, path.endsWith('/') ? 'index.html' : '');
+    if (!file.startsWith(dist) || !statSync(file, { throwIfNoEntry: false })?.isFile()) {
+      return route.fulfill({ status: 404 });
+    }
+    return route.fulfill({ path: file });
+  });
+  await page.addInitScript(({ prefs, shortcuts }) => {
+    localStorage.setItem('lumina_m3e_prefs_v3', JSON.stringify({ mode: 'light', ...prefs }));
+    localStorage.setItem('sonetto_music_prefs_v2', JSON.stringify({ shortcutsEnabled: shortcuts }));
+  }, { prefs, shortcuts });
+  return { page, requests };
+}
+
+// Hold the actual Vite chunk until the user has already acted. Fail if the
+// chunk was eagerly bundled or renamed so the race is never silently skipped.
+async function hold(page, name) {
+  const { promise, resolve: release } = Promise.withResolvers();
+  const pattern = '**/_astro/' + name + '.*.js';
+  await page.route(pattern, async route => {
+    await promise;
+    await route.fallback();
+  });
+  return { release, requested: page.waitForRequest(pattern) };
+}
+
+async function frames(page) {
+  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+}
+
+async function expectUnlocked(page) {
+  await page.waitForFunction(() => !document.documentElement.classList.contains('md3-scroll-locked'));
+  assert.equal(await page.locator('#music-fullscreen-overlay').getAttribute('data-open'), 'false');
+  assert.notEqual(await page.locator('html').getAttribute('data-music-fullscreen'), 'true');
+}
+
+test('a first Alt+L opens once, supports Escape and respects input focus', async t => {
+  const { page, requests } = await site(t);
+  await page.goto(origin + '/archive/');
+  await page.focus('#archive-search-input');
+  await page.keyboard.press('Alt+l');
+  await frames(page);
+  assert.ok(!requests.some(path => path.includes('musicPlayerRuntime.')));
+  await page.evaluate(() => document.activeElement.blur());
+  await page.keyboard.press('Alt+l');
+  await page.waitForSelector('#music-fullscreen-overlay[data-open="true"]');
+  await page.keyboard.press('Escape');
+  await expectUnlocked(page);
+});
+
+test('disabled music shortcuts leave the player unloaded', async t => {
+  const { page, requests } = await site(t, { shortcuts: false });
+  await page.goto(origin + '/archive/');
+  await page.keyboard.press('Alt+l');
+  await frames(page);
+  assert.ok(!requests.some(path => path.includes('musicPlayerRuntime.')));
+  await expectUnlocked(page);
+});
+
+for (const action of ['Escape', 'outside', 'search', 'navigate']) {
+  test('a late player does not reopen after ' + action, async t => {
+    const { page } = await site(t);
+    await page.goto(origin + '/archive/');
+    const chunk = await hold(page, 'musicPlayerRuntime');
+    await page.click('#music-pill-toggle');
+    await chunk.requested;
+    if (action === 'outside') await page.mouse.click(8, 180);
+    if (action === 'Escape') await page.keyboard.press('Escape');
+    if (action === 'search') await page.keyboard.press('Control+k');
+    if (action === 'navigate') {
+      await page.evaluate(() => document.querySelector('a[href="/"]').click());
+      await page.waitForURL(origin + '/');
+    }
+    chunk.release();
+    await page.waitForSelector('#lumina-music-root[data-bound="true"]', { state: 'attached' });
+    await frames(page);
+    assert.equal(await page.locator('#music-card').getAttribute('data-open'), 'false');
+    if (action === 'search') assert.equal(await page.evaluate(() => document.activeElement.id), 'lumina-search-input');
+  });
+}
+
+for (const fail of [true, false]) {
+  test('music hall never locks scroll behind a ' + (fail ? 'failed' : 'delayed') + ' overlay', async t => {
+    const { page } = await site(t, { viewport: fail ? phone : desktop });
+    const pattern = '**/_astro/musicPlayerRuntime.*.js';
+    if (fail) await page.route(pattern, route => route.abort());
+    const chunk = fail ? null : await hold(page, 'musicPlayerRuntime');
+    const requested = chunk?.requested ?? page.waitForRequest(pattern);
+    await page.goto(origin + '/music/');
+    await requested;
+    await page.waitForFunction(() => Boolean(window.__SONETTO_MUSIC__));
+    await page.click('#mh-fullscreen-btn');
+    await expectUnlocked(page);
+    await page.keyboard.press('Escape');
+    if (chunk) {
+      chunk.release();
+      await page.waitForSelector('#lumina-music-root[data-bound="true"]', { state: 'attached' });
+      await expectUnlocked(page);
+      await page.click('#mh-fullscreen-btn');
+      await page.waitForSelector('#music-fullscreen-overlay[data-open="true"]');
+      await page.keyboard.press('Escape');
+    } else {
+      await page.keyboard.press('Alt+l');
+      await frames(page);
+    }
+    await expectUnlocked(page);
+    await page.mouse.wheel(0, 400);
+    await page.waitForFunction(() => scrollY > 0);
+  });
+}
+
+test('search takes focus before import and keeps the latest query through a quick reopen', async t => {
+  const { page } = await site(t);
+  await page.goto(origin + '/archive/');
+  await page.focus('#archive-search-input');
+  const chunk = await hold(page, 'searchModalRuntime');
+  await page.keyboard.press('Control+k');
+  await chunk.requested;
+  await page.keyboard.type('first');
+  assert.equal(await page.inputValue('#lumina-search-input'), 'first');
+  assert.equal(await page.inputValue('#archive-search-input'), '');
+  await page.keyboard.press('Escape');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'archive-search-input');
+  await page.keyboard.press('Control+k');
+  await page.fill('#lumina-search-input', 'second');
+  chunk.release();
+  await page.waitForFunction(() => !document.querySelector('#search-engine-status').textContent.includes('正在加载'));
+  assert.equal(await page.inputValue('#lumina-search-input'), 'second');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'lumina-search-input');
+  await page.keyboard.press('Escape');
+  await expectUnlocked(page);
+});
+
+test('search can retry a failed chunk without losing typed text', async t => {
+  const { page } = await site(t, { viewport: phone });
+  await page.route('**/_astro/searchModalRuntime.*.js', route => route.abort(), { times: 1 });
+  await page.goto(origin + '/archive/');
+  await page.keyboard.press('Control+k');
+  await page.keyboard.type('retry');
+  await page.click('#search-retry-btn');
+  await page.waitForFunction(() => !/加载失败|正在加载/.test(document.querySelector('#search-engine-status').textContent));
+  assert.equal(await page.inputValue('#lumina-search-input'), 'retry');
+  await page.keyboard.press('Escape');
+  await expectUnlocked(page);
+});
+
+test('opening and closing the 3D model while the settings are loading leaves it off', async t => {
+  const { page } = await site(t);
+  await page.goto(origin + '/archive/');
+  const chunk = await hold(page, 'mascotRuntime');
+  await page.click('#open-settings-btn');
+  await page.click('[data-settings-tab="layout"]');
+  if (!(await page.isVisible('[data-mascot-power="open"]'))) {
+    await page.locator('#mascot-settings-section').locator('button,summary').first().click();
+  }
+  await page.click('[data-mascot-power="open"]');
+  await chunk.requested;
+  await page.click('[data-mascot-power="close"]');
+  chunk.release();
+  await page.waitForFunction(() => Boolean(window.__SONETTO_MASCOT_STATE__));
+  await frames(page);
+  assert.equal(await page.evaluate(() => window.__SONETTO_MASCOT_STATE__.isOpen), false);
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.lumina_m3e_prefs_v3).mascotAutoShow), false);
+  assert.equal(await page.locator('[data-mascot-power="close"]').getAttribute('aria-pressed'), 'true');
+});
+
+for (const [label, viewport] of [['desktop', desktop], ['mobile', phone]]) {
+  for (const failure of [false, true]) {
+    test(label + ' status keeps footer below the fold with ' + (failure ? 'an API error' : 'hidden sections'), async t => {
+      const { page } = await site(t, { viewport });
+      const { promise, resolve: release } = Promise.withResolvers();
+      await page.route('**/api/status', async route => {
+        await promise;
+        await route.fulfill(failure ? { status: 503, json: { ok: false } } : {
+          json: { ok: true, configured: true, hidden: ['now', 'place', 'health', 'receipt', 'notice'], serverNow: Date.now() },
+        });
+      });
+      await page.goto(origin + '/status/');
+      await page.waitForSelector('#status-loading');
+      const layout = () => page.evaluate(() => {
+        const refresh = document.querySelector('#status-refresh-btn').getBoundingClientRect();
+        return {
+          footer: document.querySelector('#site-footer').getBoundingClientRect().top,
+          x: refresh.left, y: refresh.top,
+          overflow: document.documentElement.scrollWidth - innerWidth,
+        };
+      });
+      const start = await layout();
+      release();
+      await page.waitForSelector('#status-loading', { state: 'hidden' });
+      if (failure) await page.waitForSelector('#status-error');
+      else await page.waitForSelector('#status-content:not(.hidden)', { state: 'attached' });
+      await frames(page);
+      const end = await layout();
+      assert.ok(Math.min(start.footer, end.footer) >= viewport.height - 1, 'footer jumped into view');
+      assert.ok(Math.abs(start.x - end.x) < 1 && Math.abs(start.y - end.y) < 1, 'refresh moved');
+      assert.equal(end.overflow, 0);
+    });
+  }
+}
+
+for (const [route, wallpaper, viewport] of [['/archive/', 'banner', desktop], ['/archive/', 'banner', phone], ['/', 'solid', phone]]) {
+  test('resizing ' + route + ' at ' + viewport.width + ' with ' + wallpaper + ' does not analyze a hidden image', async t => {
+    const { page, requests } = await site(t, { viewport, prefs: { wallpaper } });
+    await page.goto(origin + route);
+    await page.setViewportSize({ ...viewport, height: viewport.height - 130 });
+    // Wait past the resize debounce and flush the idle callback in the page.
+    await page.evaluate(() => new Promise(done => setTimeout(() => requestIdleCallback(() => done(), { timeout: 1000 }), 350)));
+    await frames(page);
+    assert.ok(!requests.some(path => path.includes('smartFocal.') || path === '/api/image-cors'));
+  });
+}
+
+test('the banner stays visible if automatic framing cannot load', async t => {
+  const { page } = await site(t);
+  const pattern = '**/_astro/smartFocal.*.js';
+  await page.route(pattern, route => route.abort());
+  const failed = page.waitForEvent('requestfailed', request => request.url().includes('/smartFocal.'));
+  await page.goto(origin + '/');
+  await failed;
+  await frames(page);
+  assert.ok(await page.locator('#hero-banner-img').evaluate(el => el.naturalWidth > 0 && el.clientHeight > 0));
+  assert.ok(await page.evaluate(() => document.documentElement.style.getPropertyValue('--md-hero-pos-x')));
+});
+
+test('the noscript cover sits inside the clipped hero on a phone', async t => {
+  const { page } = await site(t, { js: false, viewport: phone });
+  await page.goto(origin + '/');
+  const visible = await page.locator('.hero-banner-visual noscript img').evaluate(img => {
+    const frame = img.closest('.hero-banner-visual').getBoundingClientRect();
+    const image = img.getBoundingClientRect();
+    return img.naturalWidth > 0 && image.height > 0 && image.top < frame.bottom && image.bottom > frame.top;
+  });
+  assert.ok(visible);
+});
+
+for (const [mode, viewport] of [['light', desktop], ['dark', phone]]) {
+  test(mode + ' top bar blurs the scrolling background and honours reduced transparency', async t => {
+    const { page } = await site(t, { viewport, prefs: { mode, wallpaper: 'translucent', wallpaperImage: '/images/hero-banner.jpg' } });
+    await page.goto(origin + '/');
+    await page.evaluate(() => window.scrollTo({ top: 180, behavior: 'instant' }));
+    const bar = page.locator('#site-topbar[data-scrolled="true"]');
+    await bar.waitFor();
+    const filter = () => bar.evaluate(el => getComputedStyle(el).backdropFilter);
+    assert.match(await filter(), /blur\(/);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
+    const session = await page.context().newCDPSession(page);
+    await session.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-transparency', value: 'reduce' }] });
+    await frames(page);
+    assert.equal(await filter(), 'none');
+  });
+}

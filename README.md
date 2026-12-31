@@ -65,11 +65,16 @@ pnpm run build
 # 本地预览构建产物
 pnpm run preview
 
-# 运行与 CI 相同的完整验证，包含 Wrangler 打包预演
+# 检查类型、单元测试、站点构建和 Worker 打包预演
 pnpm run verify
+
+# 在上一步生成的 dist 上运行浏览器回归测试
+pnpm run test:browser
 ```
 
-提交到 `main` 或向它发起 PR 时，GitHub Actions 会在 Node 24 下执行 `pnpm run verify`。它依次检查类型和 Astro 组件，运行测试，构建静态网站与 Pagefind 索引，最后执行 `wrangler deploy --dry-run`。整个检查无需生产密钥。实际预览和部署仍由 Workers Builds 负责。
+提交到 `main` 或向它发起 PR 时，GitHub Actions 会在 Node 24 下依次执行 `pnpm run verify` 和 `pnpm run test:browser`。前者检查类型和 Astro 组件，运行测试，构建静态网站与 Pagefind 索引，最后执行 `wrangler deploy --dry-run`。实际预览和部署仍由 Workers Builds 负责。
+
+浏览器测试用 Playwright Core 启动本机 Chrome，拦截外部请求并模拟 API，无需生产密钥。使用非标准安装路径时，将 `CHROME_PATH` 设为 Chrome 或 Chromium 可执行文件的绝对路径。单独运行前请先用 `pnpm run build` 更新构建产物。测试会延迟或阻断部分脚本，检查音乐、搜索、3D 模型、状态页、壁纸和顶部导航栏。
 
 前端使用 `tsconfig.json`，Worker 使用 `tsconfig.worker.json`。修改 `wrangler.jsonc` 后运行 `pnpm run check:worker`，即可重新生成本地的 `generated-worker.d.ts` 并检查 Worker。该文件由 Wrangler 管理，已加入 Git 忽略列表。R2 模型清单、版本清理和资源发现逻辑位于 `src/worker/modelAssets.ts`。
 
