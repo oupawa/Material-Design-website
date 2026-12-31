@@ -33,7 +33,7 @@ export function initMusicPlayer(options?: { openInitially?: boolean }) {
   syncMusicRouteFlag();
   const root = document.getElementById('lumina-music-root');
   if (!root || root.dataset.bound === 'true') return;
-  root.dataset.bound = 'true';
+  if (!document.getElementById('music-fullscreen-overlay')) return;
 
   const cfg: MusicInitConfig = JSON.parse(root.dataset.musicConfig || '{}');
   const engine = getOrCreateMusicEngine(cfg);
@@ -944,5 +944,7 @@ export function initMusicPlayer(options?: { openInitially?: boolean }) {
       }
     }
   });
+  root.dataset.bound = 'true';
+  return engine;
 }
 

@@ -1567,7 +1567,9 @@ const ROOM_STATUS_PRESETS = ['Coding', 'Chilling', 'Night Owl', 'Focus', 'Vibing
       () => engine!.updatePrefs({ syncSiteTheme: !engine!.getSnapshot().prefs.syncSiteTheme }),
       { signal }
     );
-    fullscreenBtn?.addEventListener('click', () => engine!.setFullscreenOpen(true), { signal });
+    fullscreenBtn?.addEventListener('click', () => {
+      window.dispatchEvent(new CustomEvent('lumina:open-music-fullscreen'));
+    }, { signal });
     playBtn?.addEventListener('click', () => engine!.togglePlay(), { signal });
     prevBtn?.addEventListener('click', () => engine!.prev(), { signal });
     nextBtn?.addEventListener('click', () => engine!.next(), { signal });

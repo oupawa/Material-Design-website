@@ -1,3 +1,4 @@
+import { MUSIC_PREFS_KEY } from './musicShortcuts';
 import type { MusicPlaylistSource, MusicServer, MusicTrack } from '../config/musicConfig';
 import { getSizedCoverUrl } from './musicCover';
 import {
@@ -132,7 +133,6 @@ type MusicListener = (snap: MusicSnapshot) => void;
 type MusicTimeListener = (currentTime: number, duration: number, activeLyricIdx: number, isPlaying: boolean) => void;
 
 const VOL_KEY = 'sonetto_music_volume_v1';
-const PREFS_KEY = 'sonetto_music_prefs_v2';
 const CUSTOM_PLAYLISTS_KEY = 'sonetto_custom_playlists_v1';
 const PLAYLIST_CACHE_KEY = 'sonetto_music_pl_cache_v1';
 const LOCAL_ROOM_STORAGE_PREFIX = 'sonetto_local_room_v1:';
@@ -378,7 +378,6 @@ export class SonettoMusicEngine {
 
     this.bindAudioEvents();
     this.bindMediaSession();
-    this.bindGlobalShortcuts();
     this.bindThemeSyncListeners();
     this.startStatsTicker();
     window.addEventListener('pagehide', () => {
@@ -509,7 +508,7 @@ export class SonettoMusicEngine {
 
   private loadPrefs(): void {
     try {
-      const raw = localStorage.getItem(PREFS_KEY);
+      const raw = localStorage.getItem(MUSIC_PREFS_KEY);
       if (!raw) return;
       const parsed = JSON.parse(raw) as Partial<MusicUserPrefs>;
       if (parsed.playbackMode === 'repeat' || parsed.playbackMode === 'shuffle' || parsed.playbackMode === 'repeat_one') {
@@ -531,7 +530,7 @@ export class SonettoMusicEngine {
 
   private savePrefs(): void {
     try {
-      localStorage.setItem(PREFS_KEY, JSON.stringify(this.prefs));
+      localStorage.setItem(MUSIC_PREFS_KEY, JSON.stringify(this.prefs));
     } catch {}
   }
 
@@ -896,48 +895,6 @@ export class SonettoMusicEngine {
         position: pos,
       });
     } catch {}
-  }
-
-  private bindGlobalShortcuts(): void {
-    window.addEventListener('keydown', (e) => {
-      if (!this.prefs.shortcutsEnabled) return;
-      const activeEl = document.activeElement as HTMLElement | null;
-      const tag = activeEl?.tagName;
-      const inInput = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || Boolean(activeEl?.isContentEditable);
-      if (inInput) return;
-
-      // Space toggles play/pause only inside fullscreen player overlay (never hijacks article scroll!)
-      if (this.isFullscreenOpen && e.code === 'Space' && !e.altKey && !e.ctrlKey && !e.metaKey) {
-        e.preventDefault();
-        this.togglePlay();
-        return;
-      }
-
-      if (!e.altKey || e.ctrlKey || e.metaKey) return;
-      const key = e.key.toLowerCase();
-      if (key === 'p') {
-        e.preventDefault();
-        this.togglePlay();
-      } else if (e.code === 'BracketLeft') {
-        e.preventDefault();
-        this.prev();
-      } else if (e.code === 'BracketRight') {
-        e.preventDefault();
-        this.next();
-      } else if (key === 'm') {
-        e.preventDefault();
-        this.toggleMute();
-      } else if (key === 'l') {
-        e.preventDefault();
-        this.setFullscreenOpen(!this.isFullscreenOpen);
-      } else if (e.key === 'ArrowUp') {
-        e.preventDefault();
-        this.setVolume(Math.min(1, this.volume + 0.05), true);
-      } else if (e.key === 'ArrowDown') {
-        e.preventDefault();
-        this.setVolume(Math.max(0, this.volume - 0.05), true);
-      }
-    });
   }
 
   private bindThemeSyncListeners(): void {

@@ -111,51 +111,97 @@ const scopes = [
 </style>
 
 <script>
+  import { createFocusTrapController } from '../utils/focusTrap';
+  import type { setupSearchModal } from '../scripts/searchModalRuntime';
+
   function setupLazySearchModal() {
     const backdrop = document.getElementById('search-modal-backdrop');
-    if (!backdrop || backdrop.dataset.lazyBound === 'true') return;
+    const input = document.querySelector<HTMLInputElement>('#lumina-search-input');
+    if (!backdrop || !input || backdrop.dataset.lazyBound === 'true') return;
     backdrop.dataset.lazyBound = 'true';
 
     const ac = new AbortController();
-    let opening = false;
-    let cancelled = false;
+    const { signal } = ac;
+    const focusTrap = createFocusTrapController(backdrop);
+    const clear = document.getElementById('clear-search-btn');
+    const retry = document.getElementById('search-retry-btn');
+    const getApi = () => (window as Window & { __LUMINA__?: {
+      lockPageScroll(owner: string): void;
+      unlockPageScroll(owner: string, delay: number): void;
+    } }).__LUMINA__;
+    let runtime: ReturnType<typeof setupSearchModal> = null;
+    let loading = false;
 
-    window.addEventListener(
-      'lumina:open-search',
-      async () => {
-        if (backdrop.dataset.bound === 'true' || opening) return;
-        opening = true;
-        cancelled = false;
-        try {
-          const { setupSearchModal } = await import('../scripts/searchModalRuntime');
-          if (cancelled || ac.signal.aborted || !backdrop.isConnected) return;
-          const openModal = setupSearchModal();
-          openModal?.();
-        } catch {
-          // Ignore transient chunk load failures
-        } finally {
-          opening = false;
-        }
-      },
-      { signal: ac.signal }
-    );
+    const close = (restoreFocus = true) => {
+      if (backdrop.dataset.open !== 'true') return;
+      runtime?.cancel();
+      backdrop.dataset.open = 'false';
+      backdrop.setAttribute('aria-hidden', 'true');
+      focusTrap.deactivate(restoreFocus);
+      getApi()?.unlockPageScroll('search-modal', 220);
+    };
 
-    window.addEventListener(
-      'lumina:close-overlays',
-      () => {
-        cancelled = true;
-      },
-      { signal: ac.signal }
-    );
+    const refresh = async () => {
+      if (runtime) return runtime.refresh();
+      if (loading) return;
+      loading = true;
+      try {
+        const { setupSearchModal } = await import('../scripts/searchModalRuntime');
+        if (signal.aborted || !backdrop.isConnected) return;
+        runtime = setupSearchModal(signal, close);
+        if (!runtime) throw new Error('Search controls unavailable');
+        if (backdrop.dataset.open === 'true') runtime.refresh();
+      } catch {
+        if (signal.aborted) return;
+        const status = document.getElementById('search-engine-status');
+        const results = document.getElementById('lumina-search-results');
+        if (status) status.textContent = '搜索组件加载失败';
+        if (results) results.textContent = '请检查网络连接后重试，或刷新页面。';
+        retry?.classList.remove('hidden');
+      } finally {
+        loading = false;
+      }
+    };
 
-    document.addEventListener(
-      'astro:before-swap',
-      () => {
-        cancelled = true;
-        ac.abort();
-      },
-      { once: true }
-    );
+    // Keep typing, focus restoration and dismissal independent of the search chunk.
+    window.addEventListener('lumina:open-search', () => {
+      window.dispatchEvent(new CustomEvent('lumina:close-overlays', { detail: { except: 'search-modal' } }));
+      if (backdrop.dataset.open !== 'true') {
+        getApi()?.lockPageScroll('search-modal');
+        backdrop.dataset.open = 'true';
+        backdrop.setAttribute('aria-hidden', 'false');
+        focusTrap.activate(input);
+        void refresh();
+      }
+      input.focus({ preventScroll: true });
+    }, { signal });
+    window.addEventListener('lumina:close-overlays', (event) => {
+      const except = (event as CustomEvent<{ except?: string }>).detail?.except;
+      if (except !== 'search-modal') close(!except);
+    }, { signal });
+    document.getElementById('close-search-btn')?.addEventListener('click', () => close(), { signal });
+    backdrop.addEventListener('click', event => {
+      if (event.target === backdrop) close();
+    }, { signal });
+    const onInput = () => {
+      clear?.classList.toggle('hidden', !input.value.trim());
+      runtime?.onInput();
+    };
+    input.addEventListener('input', onInput, { signal });
+    clear?.addEventListener('click', () => {
+      input.value = '';
+      input.focus();
+      onInput();
+    }, { signal });
+    retry?.addEventListener('click', () => {
+      input.focus();
+      void refresh();
+    }, { signal });
+
+    document.addEventListener('astro:before-swap', () => {
+      close(false);
+      ac.abort();
+    }, { once: true });
   }
 
   document.addEventListener('astro:page-load', setupLazySearchModal);

@@ -1,4 +1,3 @@
-import { createFocusTrapController } from '../utils/focusTrap';
 import { readAllCachedRssSearchItems } from '../utils/rssClient';
 import { isPageEnabled, siteConfig } from '../config/siteConfig';
 import { createSearchSources, filterSearchItems, type PagefindItem, type SiteIndexItem } from '../utils/searchSources';
@@ -68,21 +67,14 @@ const QUICK_LINKS = [
   { title: '动态', url: '/moments', icon: 'bolt', tone: 'tone-tertiary' },
 ].filter((link) => isPageEnabled(link.url));
 
-export function setupSearchModal(): (() => void) | null {
+export function setupSearchModal(signal: AbortSignal, closeModal: () => void) {
   const backdrop = document.getElementById('search-modal-backdrop');
-  if (!backdrop || backdrop.dataset.bound === 'true') return null;
-  backdrop.dataset.bound = 'true';
-
-  const ac = new AbortController();
-  const { signal } = ac;
-
-  const closeBtn = document.getElementById('close-search-btn');
   const clearBtn = document.getElementById('clear-search-btn');
   const input = document.getElementById('lumina-search-input') as HTMLInputElement | null;
   const resultsEl = document.getElementById('lumina-search-results');
   const status = document.getElementById('search-engine-status');
   const retry = document.getElementById('search-retry-btn');
-  if (!status || !retry || !input || !resultsEl) return null;
+  if (!backdrop || !status || !retry || !input || !resultsEl) return null;
   const scopeButtons = Array.from(
     backdrop.querySelectorAll<HTMLButtonElement>('#search-scope-chips [data-scope]')
   );
@@ -90,12 +82,6 @@ export function setupSearchModal(): (() => void) | null {
   let activeScope = 'all';
   let debounceTimer: number | undefined;
   let searchSeq = 0;
-
-  const getApi = () =>
-    (window as unknown as Record<string, {
-      lockPageScroll?: (ownerId: string) => void;
-      unlockPageScroll?: (ownerId: string, delayMs?: number) => void;
-    }>).__LUMINA__;
 
   const setScope = (nextScope: string) => {
     activeScope = nextScope;
@@ -296,27 +282,6 @@ export function setupSearchModal(): (() => void) | null {
       </div>`;
   };
 
-  const focusTrap = createFocusTrapController(backdrop);
-
-  const openModal = () => {
-    window.dispatchEvent(new CustomEvent('lumina:close-overlays', { detail: { except: 'search-modal' } }));
-    getApi()?.lockPageScroll?.('search-modal');
-    backdrop.dataset.open = 'true';
-    backdrop.setAttribute('aria-hidden', 'false');
-    focusTrap.activate(input);
-    void runQuery(true);
-  };
-
-  const closeModal = (restoreFocus = true) => {
-    if (backdrop.dataset.open !== 'true') return;
-    window.clearTimeout(debounceTimer);
-    searchSeq++;
-    backdrop.dataset.open = 'false';
-    backdrop.setAttribute('aria-hidden', 'true');
-    focusTrap.deactivate(restoreFocus);
-    getApi()?.unlockPageScroll?.('search-modal', 220);
-  };
-
   scopeButtons.forEach((btn, idx) => {
     btn.addEventListener(
       'click',
@@ -346,25 +311,6 @@ export function setupSearchModal(): (() => void) | null {
     );
   });
 
-  retry.addEventListener(
-    'click',
-    () => {
-      input.focus();
-      void runQuery(true);
-    },
-    { signal }
-  );
-
-  clearBtn?.addEventListener(
-    'click',
-    () => {
-      input.value = '';
-      input.focus();
-      void runQuery();
-    },
-    { signal }
-  );
-
   resultsEl.addEventListener(
     'click',
     (e) => {
@@ -383,47 +329,16 @@ export function setupSearchModal(): (() => void) | null {
     { signal }
   );
 
-  input.addEventListener(
-    'input',
-    () => {
-      searchSeq++;
-      clearBtn?.classList.toggle('hidden', input.value.trim().length === 0);
-      window.clearTimeout(debounceTimer);
-      debounceTimer = window.setTimeout(() => {
-        void runQuery();
-      }, 140);
+  const cancel = () => {
+    searchSeq++;
+    window.clearTimeout(debounceTimer);
+  };
+  return {
+    cancel,
+    refresh: () => void runQuery(true),
+    onInput: () => {
+      cancel();
+      debounceTimer = window.setTimeout(() => void runQuery(), 140);
     },
-    { signal }
-  );
-
-  window.addEventListener('lumina:open-search', openModal, { signal });
-  window.addEventListener(
-    'lumina:close-overlays',
-    (e) => {
-      const except = (e as CustomEvent<{ except?: string }>)?.detail?.except;
-      if (except === 'search-modal') return;
-      closeModal(!except);
-    },
-    { signal }
-  );
-  closeBtn?.addEventListener('click', () => closeModal(true), { signal });
-  backdrop.addEventListener(
-    'click',
-    (e) => {
-      if (e.target === backdrop) closeModal(true);
-    },
-    { signal }
-  );
-
-  document.addEventListener(
-    'astro:before-swap',
-    () => {
-      window.clearTimeout(debounceTimer);
-      focusTrap.deactivate(false);
-      ac.abort();
-    },
-    { once: true }
-  );
-
-  return openModal;
+  };
 }
