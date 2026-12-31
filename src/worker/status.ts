@@ -1033,14 +1033,18 @@ export async function handleStatusIngestRoute(request: Request, env: StatusEnv, 
     }
 
     const stmts: D1PreparedStatement[] = [];
+    const incrementalStepsDates = new Set(parsed.value.incrementalStepsDates || []);
     for (const d of parsed.value.daily) {
+      const stepsExpr = incrementalStepsDates.has(d.date)
+        ? 'CASE WHEN excluded.steps IS NULL THEN health_daily.steps WHEN health_daily.steps IS NULL THEN excluded.steps ELSE MAX(health_daily.steps, excluded.steps) END'
+        : 'COALESCE(excluded.steps, health_daily.steps)';
       stmts.push(
         env.STATUS_DB
           .prepare(
             `INSERT INTO health_daily (date, steps, sleep_minutes, exercise_minutes, resting_hr, updated_at)
              VALUES (?, ?, ?, ?, ?, ?)
              ON CONFLICT(date) DO UPDATE SET
-               steps = COALESCE(excluded.steps, health_daily.steps),
+               steps = ${stepsExpr},
                sleep_minutes = COALESCE(excluded.sleep_minutes, health_daily.sleep_minutes),
                exercise_minutes = COALESCE(excluded.exercise_minutes, health_daily.exercise_minutes),
                resting_hr = COALESCE(excluded.resting_hr, health_daily.resting_hr),

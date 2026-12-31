@@ -1037,10 +1037,10 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
           hrRange.textContent = `${Math.round(rawMin)}–${Math.round(rawMax)} bpm · 均 ${avgAll}`;
 
           const W = 420;
-          const H = 152;
+          const H = 156;
           const padL = 34;
           const padR = 12;
-          const padT = 12;
+          const padT = 16;
           const padB = 24;
           const plotW = W - padL - padR;
           const plotH = H - padT - padB;
@@ -1063,8 +1063,12 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
             })
             .join('');
 
+          // Break polyline across multi-hour data gaps (> 2.5h) so empty periods are not connected by a fake ramp
           const avgLine = buckets
-            .map((b, i) => `${i === 0 ? 'M' : 'L'}${toX(b.bucketStart).toFixed(1)} ${toY(b.avgBpm).toFixed(1)}`)
+            .map((b, i) => {
+              const breakSegment = i === 0 || b.bucketStart - buckets[i - 1].bucketStart > 9_000_000;
+              return `${breakSegment ? 'M' : 'L'}${toX(b.bucketStart).toFixed(1)} ${toY(b.avgBpm).toFixed(1)}`;
+            })
             .join(' ');
 
           const barsSvg = buckets

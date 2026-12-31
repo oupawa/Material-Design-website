@@ -337,4 +337,59 @@ test('HC Webhook & TaskerHealthConnect schemas parse sleep session_end_time, HR 
   // 4. Unrecognized garbage payload still rejects with 422
   const garbageRes = await postHealth({ hello: 'world' });
   assert.equal(garbageRes.status, 422);
+
+  // 5. Split sleep sessions (e.g. Nothing X splitting a night into 2 segments) merge stages & match daily.sleepMinutes,
+  // while overlapping duplicate writes from another app are deduped, and small incremental step chunks never overwrite full-day totals.
+  const splitRes = await postHealth({
+    timestamp: '2026-12-30T09:00:00+08:00',
+    app_version: '1.9.40',
+    steps: [
+      { count: 16864, start_time: '2026-12-30T00:00:00+08:00', end_time: '2026-12-31T00:00:00+08:00' },
+    ],
+    sleep: [
+      // First segment: 01:00–04:00 (180m)
+      {
+        session_end_time: '2026-12-30T04:00:00+08:00',
+        duration_seconds: 10800,
+        stages: [
+          { stage: 'DEEP', start_time: '2026-12-30T01:00:00+08:00', end_time: '2026-12-30T02:30:00+08:00', duration_seconds: 5400 },
+          { stage: 'LIGHT', start_time: '2026-12-30T02:30:00+08:00', end_time: '2026-12-30T04:00:00+08:00', duration_seconds: 5400 },
+        ],
+      },
+      // Duplicate overlapping segment from second app for 01:00–04:00 without stages (must be deduped!)
+      {
+        session_end_time: '2026-12-30T04:00:00+08:00',
+        duration_seconds: 10800,
+        stages: [],
+      },
+      // Second segment: 04:20–07:20 (180m)
+      {
+        session_end_time: '2026-12-30T07:20:00+08:00',
+        duration_seconds: 10800,
+        stages: [
+          { stage: 'LIGHT', start_time: '2026-12-30T04:20:00+08:00', end_time: '2026-12-30T05:50:00+08:00', duration_seconds: 5400 },
+          { stage: 'REM', start_time: '2026-12-30T05:50:00+08:00', end_time: '2026-12-30T07:20:00+08:00', duration_seconds: 5400 },
+        ],
+      },
+    ],
+  });
+  assert.equal(splitRes.status, 200);
+
+  // Follow-up tiny incremental step chunk (+9 steps in 15 min) must NOT overwrite 16864 down to 9
+  const tinyChunkRes = await postHealth({
+    timestamp: '2026-12-30T14:15:00+08:00',
+    app_version: '1.9.40',
+    steps: [
+      { count: 9, start_time: '2026-12-30T14:00:00+08:00', end_time: '2026-12-30T14:15:00+08:00' },
+    ],
+  });
+  assert.equal(tinyChunkRes.status, 200);
+
+  const mergedHealth = await (await mf.dispatchFetch('https://sonetto.wiki/api/status/health?days=30')).json();
+  const day30 = mergedHealth.daily.find((d) => d.date === '2026-12-30');
+  const night30 = mergedHealth.sleepNights.find((n) => n.date === '2026-12-30');
+  assert.equal(day30.steps, 16864);
+  assert.equal(day30.sleepMinutes, 360);
+  assert.equal(night30.totalMinutes, 360);
+  assert.equal(night30.stages.length, 3); // DEEP 90m, merged LIGHT 180m, REM 90m
 });

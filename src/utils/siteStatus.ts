@@ -435,6 +435,7 @@ export interface NormalizedHealthIngest {
   daily: HealthDailyPoint[];
   sleepNights: SleepNight[];
   heartRateBuckets: HeartRateBucket[];
+  incrementalStepsDates?: string[];
   ignored?: boolean;
 }
 
@@ -494,7 +495,7 @@ export function sanitizeHealthPayload(raw: unknown, nowMs: number, tzOffsetMinut
 
   const dailyMap = new Map<string, HealthDailyPoint>();
   const sleepMap = new Map<string, SleepNight>();
-  const sleepMinutesByDate = new Map<string, Map<string, number>>();
+  const incrementalStepsSet = new Set<string>();
   const hrBucketMap = new Map<number, { date: string; sum: number; count: number; min: number; max: number }>();
 
   const touchDaily = (date: string): HealthDailyPoint => {
@@ -541,17 +542,32 @@ export function sanitizeHealthPayload(raw: unknown, nowMs: number, tzOffsetMinut
   // 3. Health Connect webhook `steps` records array
   if (Array.isArray(obj.steps)) {
     const stepSums = new Map<string, number>();
+    const fullDayDates = new Set<string>();
     for (const item of obj.steps.slice(0, 5000)) {
       if (!item || typeof item !== 'object') continue;
       const r = item as Record<string, unknown>;
       const count = clampNullableInt(r.count ?? r.value, 0, 250_000);
-      const ts = parseTimestampMs(r.start_time ?? r.startTime ?? r.end_time ?? r.endTime ?? r.time);
+      const startTs = parseTimestampMs(r.start_time ?? r.startTime);
+      const endTs = parseTimestampMs(r.end_time ?? r.endTime);
+      const ts = startTs ?? endTs ?? parseTimestampMs(r.time);
       if (count === null || ts === null) continue;
       const dk = formatLocalDateKey(ts, tzOffsetMinutes);
       stepSums.set(dk, (stepSums.get(dk) || 0) + count);
+      // Detect HC Webhook Daily aggregation (starts at local 00:00 or spans >= 12h)
+      if (startTs !== null) {
+        const localShifted = new Date(startTs + tzOffsetMinutes * 60_000);
+        const startsAtLocalMidnight = localShifted.getUTCHours() === 0 && localShifted.getUTCMinutes() === 0;
+        const longSpan = endTs !== null && endTs - startTs >= 12 * 3600_000;
+        if (startsAtLocalMidnight || longSpan) {
+          fullDayDates.add(dk);
+        }
+      }
     }
     for (const [dk, sum] of stepSums) {
       touchDaily(dk).steps = Math.min(250_000, sum);
+      if (!fullDayDates.has(dk)) {
+        incrementalStepsSet.add(dk);
+      }
     }
   }
 
@@ -566,7 +582,7 @@ export function sanitizeHealthPayload(raw: unknown, nowMs: number, tzOffsetMinut
     const s = item as Record<string, unknown>;
     if (!isValidDateKey(s.date) || !Array.isArray(s.stages)) continue;
     const stages: SleepStageSpan[] = [];
-    for (const sp of s.stages.slice(0, 120)) {
+    for (const sp of s.stages.slice(0, 240)) {
       if (!sp || typeof sp !== 'object') continue;
       const rec = sp as Record<string, unknown>;
       const kind = VALID_SLEEP_STAGES.has(rec.stage as SleepStageKind)
@@ -585,6 +601,8 @@ export function sanitizeHealthPayload(raw: unknown, nowMs: number, tzOffsetMinut
   }
 
   // 5. Health Connect webhook `sleep_sessions` / `sleepSessions` / `sleep` array
+  // Deduplicate overlapping multi-app writes, then chronologically merge split segments of the same night
+  // (e.g. Nothing X / CMF Watch Pro 2 splitting a night across a brief awakening) so sleepNights matches daily.sleepMinutes.
   const rawSleepSessions = Array.isArray(obj.sleep_sessions)
     ? obj.sleep_sessions
     : Array.isArray(obj.sleepSessions)
@@ -592,36 +610,45 @@ export function sanitizeHealthPayload(raw: unknown, nowMs: number, tzOffsetMinut
       : Array.isArray(obj.sleep)
         ? obj.sleep
         : [];
-  for (let idx = 0; idx < Math.min(rawSleepSessions.length, 60); idx++) {
+  interface ParsedSleepSession {
+    order: number;
+    recordId: string;
+    spanStart: number | null;
+    spanEnd: number | null;
+    asleepMinutes: number;
+    stages: SleepStageSpan[];
+  }
+  const sessionsByDate = new Map<string, ParsedSleepSession[]>();
+  for (let idx = 0; idx < Math.min(rawSleepSessions.length, 200); idx++) {
     const sess = rawSleepSessions[idx];
     if (!sess || typeof sess !== 'object') continue;
     const s = sess as Record<string, unknown>;
     const endTs = parseTimestampMs(s.session_end_time ?? s.sessionEndTime ?? s.end_time ?? s.endTime);
     const startTs = parseTimestampMs(s.start_time ?? s.startTime);
-    const dk = isValidDateKey(s.date)
-      ? s.date
-      : endTs !== null
-        ? formatLocalDateKey(endTs, tzOffsetMinutes)
-        : startTs !== null
-          ? formatLocalDateKey(startTs, tzOffsetMinutes)
-          : null;
-    if (!dk) continue;
+    const durationMin = parseDurationSecondsToMinutes(s.duration_seconds ?? s.durationSeconds, 1440);
+    const metaObj = s.metadata && typeof s.metadata === 'object' && !Array.isArray(s.metadata)
+      ? (s.metadata as Record<string, unknown>)
+      : null;
+    const recordId = metaObj ? cleanText(metaObj.id, 120) : '';
+
     const stages: SleepStageSpan[] = [];
+    let earliestStageStart: number | null = null;
+    let latestStageEnd: number | null = null;
     if (Array.isArray(s.stages)) {
-      for (const st of s.stages.slice(0, 120)) {
+      for (const st of s.stages.slice(0, 240)) {
         if (!st || typeof st !== 'object') continue;
         const stObj = st as Record<string, unknown>;
         const kind = mapHcSleepStage(stObj.stage);
+        const stStart = parseTimestampMs(stObj.start_time ?? stObj.startTime);
+        const stEnd = parseTimestampMs(stObj.end_time ?? stObj.endTime);
+        if (stStart !== null && (earliestStageStart === null || stStart < earliestStageStart)) earliestStageStart = stStart;
+        if (stEnd !== null && (latestStageEnd === null || stEnd > latestStageEnd)) latestStageEnd = stEnd;
         let minutes = clampNullableInt(stObj.minutes, 1, 720);
         if (minutes === null) {
           minutes = parseDurationSecondsToMinutes(stObj.duration_seconds ?? stObj.durationSeconds, 720);
         }
-        if (minutes === null) {
-          const stStart = parseTimestampMs(stObj.start_time ?? stObj.startTime);
-          const stEnd = parseTimestampMs(stObj.end_time ?? stObj.endTime);
-          if (stStart !== null && stEnd !== null && stEnd > stStart) {
-            minutes = Math.max(1, Math.min(720, Math.round((stEnd - stStart) / 60_000)));
-          }
+        if (minutes === null && stStart !== null && stEnd !== null && stEnd > stStart) {
+          minutes = Math.max(1, Math.min(720, Math.round((stEnd - stStart) / 60_000)));
         }
         if (!kind || minutes === null) continue;
         const prev = stages[stages.length - 1];
@@ -629,40 +656,108 @@ export function sanitizeHealthPayload(raw: unknown, nowMs: number, tzOffsetMinut
         else stages.push({ stage: kind, minutes });
       }
     }
-    const sessionKey = endTs !== null ? String(endTs) : `idx-${idx}`;
+
+    const spanEnd = endTs ?? latestStageEnd;
+    const spanStart =
+      startTs ??
+      earliestStageStart ??
+      (spanEnd !== null && durationMin !== null ? spanEnd - durationMin * 60_000 : null);
+    const dk = isValidDateKey(s.date)
+      ? s.date
+      : spanEnd !== null
+        ? formatLocalDateKey(spanEnd, tzOffsetMinutes)
+        : spanStart !== null
+          ? formatLocalDateKey(spanStart, tzOffsetMinutes)
+          : null;
+    if (!dk) continue;
+
+    let asleepMinutes: number | null = null;
     if (stages.length > 0) {
-      const asleepTotal = stages.filter((x) => x.stage !== 'awake').reduce((a, b) => a + b.minutes, 0);
-      const fallbackDur = parseDurationSecondsToMinutes(s.duration_seconds ?? s.durationSeconds, 1440);
-      const totalMinutes = asleepTotal > 0 ? asleepTotal : (fallbackDur ?? 1);
-      const existing = sleepMap.get(dk);
-      if (!existing || totalMinutes >= existing.totalMinutes) {
-        sleepMap.set(dk, { date: dk, totalMinutes, stages });
-      }
-      let perDay = sleepMinutesByDate.get(dk);
-      if (!perDay) {
-        perDay = new Map();
-        sleepMinutesByDate.set(dk, perDay);
-      }
-      perDay.set(sessionKey, Math.max(perDay.get(sessionKey) || 0, asleepTotal || totalMinutes));
-    } else {
-      let mins = parseDurationSecondsToMinutes(s.duration_seconds ?? s.durationSeconds, 1440);
-      if (mins === null && startTs !== null && endTs !== null && endTs > startTs) {
-        mins = Math.max(1, Math.min(1440, Math.round((endTs - startTs) / 60_000)));
-      }
-      if (mins !== null) {
-        let perDay = sleepMinutesByDate.get(dk);
-        if (!perDay) {
-          perDay = new Map();
-          sleepMinutesByDate.set(dk, perDay);
+      const asleepSum = stages.filter((x) => x.stage !== 'awake').reduce((a, b) => a + b.minutes, 0);
+      asleepMinutes = asleepSum > 0 ? asleepSum : (durationMin ?? 1);
+    } else if (durationMin !== null) {
+      asleepMinutes = durationMin;
+    } else if (spanStart !== null && spanEnd !== null && spanEnd > spanStart) {
+      asleepMinutes = Math.max(1, Math.min(1440, Math.round((spanEnd - spanStart) / 60_000)));
+    }
+    if (!asleepMinutes || asleepMinutes <= 0) continue;
+
+    let list = sessionsByDate.get(dk);
+    if (!list) {
+      list = [];
+      sessionsByDate.set(dk, list);
+    }
+    list.push({ order: idx, recordId, spanStart, spanEnd, asleepMinutes, stages });
+  }
+
+  for (const [dk, rawList] of sessionsByDate) {
+    rawList.sort((a, b) => {
+      const ta = a.spanStart ?? a.spanEnd ?? a.order;
+      const tb = b.spanStart ?? b.spanEnd ?? b.order;
+      return ta - tb;
+    });
+
+    const kept: ParsedSleepSession[] = [];
+    for (const cand of rawList) {
+      let dupIdx = -1;
+      for (let i = 0; i < kept.length; i++) {
+        const cur = kept[i];
+        if (cand.recordId && cur.recordId && cand.recordId === cur.recordId) {
+          dupIdx = i;
+          break;
         }
-        perDay.set(sessionKey, Math.max(perDay.get(sessionKey) || 0, mins));
+        if (
+          cand.spanStart !== null &&
+          cand.spanEnd !== null &&
+          cur.spanStart !== null &&
+          cur.spanEnd !== null &&
+          cand.spanEnd > cand.spanStart &&
+          cur.spanEnd > cur.spanStart
+        ) {
+          const overlapMs = Math.min(cand.spanEnd, cur.spanEnd) - Math.max(cand.spanStart, cur.spanStart);
+          const minDurMs = Math.min(cand.spanEnd - cand.spanStart, cur.spanEnd - cur.spanStart);
+          if (overlapMs > 0 && overlapMs >= minDurMs * 0.5) {
+            dupIdx = i;
+            break;
+          }
+        } else if (cand.spanEnd !== null && cur.spanEnd !== null && Math.abs(cand.spanEnd - cur.spanEnd) < 60_000) {
+          dupIdx = i;
+          break;
+        }
+      }
+      if (dupIdx >= 0) {
+        const prev = kept[dupIdx];
+        const candBetter =
+          cand.stages.length > prev.stages.length ||
+          (cand.stages.length === prev.stages.length && cand.asleepMinutes > prev.asleepMinutes);
+        if (candBetter) kept[dupIdx] = cand;
+      } else {
+        kept.push(cand);
       }
     }
-  }
-  for (const [dk, sessions] of sleepMinutesByDate) {
-    let total = 0;
-    for (const mins of sessions.values()) total += mins;
-    if (total > 0) touchDaily(dk).sleepMinutes = Math.min(1440, total);
+
+    const totalAsleep = Math.min(1440, kept.reduce((acc, s) => acc + s.asleepMinutes, 0));
+    if (totalAsleep > 0) {
+      touchDaily(dk).sleepMinutes = totalAsleep;
+    }
+
+    const mergedStages: SleepStageSpan[] = [];
+    for (const sess of kept) {
+      const segs: SleepStageSpan[] =
+        sess.stages.length > 0 ? sess.stages : [{ stage: 'light', minutes: Math.min(720, sess.asleepMinutes) }];
+      for (const sp of segs) {
+        const last = mergedStages[mergedStages.length - 1];
+        if (last && last.stage === sp.stage) {
+          last.minutes = Math.min(720, last.minutes + sp.minutes);
+        } else if (mergedStages.length < 360) {
+          mergedStages.push({ stage: sp.stage, minutes: sp.minutes });
+        }
+      }
+    }
+    const hasAnyRealStages = kept.some((s) => s.stages.length > 0);
+    if (hasAnyRealStages && mergedStages.length > 0 && totalAsleep > 0) {
+      sleepMap.set(dk, { date: dk, totalMinutes: totalAsleep, stages: mergedStages });
+    }
   }
 
   // 6. Heart rate buckets (compact `heartRate`, Health Connect `heart_rate`, or TaskerHealthConnect `heartRate` records)
@@ -806,5 +901,13 @@ export function sanitizeHealthPayload(raw: unknown, nowMs: number, tzOffsetMinut
     return { ok: false, error: 'No recognized health metrics found in payload' };
   }
 
-  return { ok: true, value: { daily, sleepNights, heartRateBuckets } };
+  return {
+    ok: true,
+    value: {
+      daily,
+      sleepNights,
+      heartRateBuckets,
+      ...(incrementalStepsSet.size > 0 ? { incrementalStepsDates: Array.from(incrementalStepsSet) } : {}),
+    },
+  };
 }
