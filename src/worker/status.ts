@@ -1,3 +1,5 @@
+import { flushActivity, recordInterval, type ActivityDay } from './statusActivity';
+import { healthHistory, expireHealthHistory } from './statusHealth';
 import { DurableObject } from 'cloudflare:workers';
 import {
   DEFAULT_STATUS_TZ_OFFSET_MIN,
@@ -125,6 +127,7 @@ interface DoPresenceStored {
   snapshot: PresenceSnapshot | null;
   lastSeq: number;
   lastRollupAt: number;
+  days: ActivityDay[];
 }
 
 export class StatusPresenceDO extends DurableObject<StatusEnv> {
@@ -132,12 +135,13 @@ export class StatusPresenceDO extends DurableObject<StatusEnv> {
     const raw = this.ctx.storage.kv.get<DoPresenceStored>('presence_state');
     if (raw && typeof raw.lastSeq === 'number') {
       return {
+        days: raw.days ?? [],
         snapshot: raw.snapshot ?? null,
         lastSeq: raw.lastSeq,
         lastRollupAt: typeof raw.lastRollupAt === 'number' ? raw.lastRollupAt : 0,
       };
     }
-    return { snapshot: null, lastSeq: 0, lastRollupAt: 0 };
+    return { snapshot: null, lastSeq: 0, lastRollupAt: 0, days: [] };
   }
 
   private writeState(state: DoPresenceStored): void {
@@ -156,77 +160,75 @@ export class StatusPresenceDO extends DurableObject<StatusEnv> {
     return { state, active: state.snapshot };
   }
 
+  private async persist(state: DoPresenceStored, now: number): Promise<void> {
+    const db = this.env.STATUS_DB;
+    const due = !state.snapshot || now - state.lastRollupAt >= PRESENCE_ROLLUP_INTERVAL_MS;
+    const today = formatLocalDateKey(now);
+    if (db && (due || state.days.some(d => d.dirty && d.date !== today)) && state.days.some(d => d.dirty)) {
+      try {
+        await flushActivity(db, state.days, now);
+        state.lastRollupAt = now;
+        await setStatusMeta(db, 'last_presence', String(now), now);
+      } catch {
+        // Keep unconfirmed totals for the next heartbeat or alarm.
+      }
+    }
+    state.days = state.days.filter(d => d.dirty || d.date === today);
+    this.writeState(state);
+    if (state.snapshot || (db && state.days.some(d => d.dirty))) {
+      await this.ctx.storage.setAlarm(state.snapshot ? state.snapshot.expiresAt + 1000 : now + 60_000);
+    }
+  }
+
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
-    const now = Date.now();
-
     if (request.method === 'GET' || request.method === 'HEAD') {
-      const { state, active } = this.readActive(now);
+      const { state, active } = this.readActive(Date.now());
       return jsonRes({ ok: true, presence: active, lastSeq: state.lastSeq, lastRollupAt: state.lastRollupAt });
     }
 
-    if (request.method === 'DELETE' || url.pathname === '/clear') {
-      const state = this.readState();
-      state.snapshot = null;
-      state.lastSeq += 1;
-      this.writeState(state);
-      return jsonRes({ ok: true, presence: null, cleared: true });
+    const clear = request.method === 'DELETE' || url.pathname === '/clear';
+    if (!clear && request.method !== 'POST') return jsonRes({ ok: false, error: 'Method Not Allowed' }, 405);
+    const body = clear ? null : await request.json().catch(() => null);
+    if (url.pathname === '/health') {
+      return this.ctx.blockConcurrencyWhile(() => ingestHealth(this.ctx.storage, this.env, body, Date.now()));
+    }
+    const parsed = body as { sequence: number; clear: boolean; snapshot: PresenceSnapshot } | null;
+    if (!clear && (!parsed?.snapshot || typeof parsed.sequence !== 'number')) {
+      return jsonRes({ ok: false, error: 'Invalid DO payload' }, 400);
     }
 
-    if (request.method === 'POST') {
-      const parsed = (await request.json().catch(() => null)) as {
-        sequence?: number;
-        clear?: boolean;
-        snapshot?: PresenceSnapshot;
-      } | null;
-      if (!parsed || !parsed.snapshot || typeof parsed.sequence !== 'number') {
-        return jsonRes({ ok: false, error: 'Invalid DO payload' }, 400);
-      }
+    // Serialize updates including D1 flushes. Two simultaneous requests must not
+    // credit the same interval or publish the older totals last.
+    return this.ctx.blockConcurrencyWhile(async () => {
+      const now = Date.now();
       const state = this.readState();
-      if (parsed.sequence <= state.lastSeq) {
+      const sequence = clear ? state.lastSeq + 1 : parsed!.sequence;
+      if (sequence <= state.lastSeq) {
         return jsonRes({ ok: false, error: 'Stale sequence ignored', lastSeq: state.lastSeq }, 409);
       }
-      state.lastSeq = parsed.sequence;
-      if (parsed.clear || !parsed.snapshot.online) {
-        state.snapshot = null;
-        this.writeState(state);
-        return jsonRes({ ok: true, presence: null, shouldRollup: false });
-      }
-
-      const prevApp = state.snapshot?.appName || '';
-      const next: PresenceSnapshot = {
-        ...parsed.snapshot,
-        sequence: parsed.sequence,
-        online: true,
-        updatedAt: now,
-        expiresAt: now + PRESENCE_TTL_MS,
+      recordInterval(state.days, state.snapshot, now);
+      state.lastSeq = sequence;
+      state.snapshot = clear || !parsed || parsed.clear || !parsed.snapshot.online ? null : {
+        ...parsed.snapshot, sequence, updatedAt: now, expiresAt: now + PRESENCE_TTL_MS,
       };
-      state.snapshot = next;
-      const shouldRollup =
-        Boolean(next.appName) &&
-        (next.appName !== prevApp || now - state.lastRollupAt >= PRESENCE_ROLLUP_INTERVAL_MS);
-      const elapsedMinutes = state.lastRollupAt > 0
-        ? Math.max(1, Math.min(5, Math.round((now - state.lastRollupAt) / 60_000)))
-        : 1;
-      if (shouldRollup) state.lastRollupAt = now;
-      this.writeState(state);
-
-      try {
-        await this.ctx.storage.setAlarm(now + PRESENCE_TTL_MS + 1000);
-      } catch {}
-
-      return jsonRes({ ok: true, presence: next, shouldRollup, elapsedMinutes });
-    }
-
-    return jsonRes({ ok: false, error: 'Method Not Allowed' }, 405);
+      if (!state.lastRollupAt) state.lastRollupAt = now;
+      await this.persist(state, now);
+      return jsonRes({ ok: true, presence: state.snapshot, cleared: !state.snapshot });
+    });
   }
 
   async alarm(): Promise<void> {
-    const state = this.readState();
-    if (state.snapshot && Date.now() >= state.snapshot.expiresAt) {
-      state.snapshot = null;
-      this.writeState(state);
-    }
+    await this.ctx.blockConcurrencyWhile(async () => {
+      const now = Date.now();
+      if (this.ctx.storage.kv.get('health:active')) {
+        await expireHealthHistory(this.ctx.storage, now);
+        return;
+      }
+      const state = this.readState();
+      if (state.snapshot && now >= state.snapshot.expiresAt) state.snapshot = null;
+      await this.persist(state, now);
+    });
   }
 }
 
@@ -314,47 +316,6 @@ async function readPresenceFromDo(env: StatusEnv): Promise<PresenceSnapshot | nu
   } catch {
     return null;
   }
-}
-
-async function updatePresenceDailySummary(db: D1Database, snapshot: PresenceSnapshot, addMinutes: number, nowMs: number): Promise<void> {
-  if (!snapshot.online) return;
-  const dateKey = formatLocalDateKey(nowMs, DEFAULT_STATUS_TZ_OFFSET_MIN);
-  try {
-    const existing = await db
-      .prepare('SELECT apps_json, active_minutes FROM presence_daily_summary WHERE date = ?')
-      .bind(dateKey)
-      .first<{ apps_json: string; active_minutes: number }>();
-    let apps: TopAppStat[] = [];
-    let activeMinutes = 0;
-    if (existing) {
-      try {
-        const parsed = JSON.parse(existing.apps_json);
-        if (Array.isArray(parsed)) apps = parsed;
-      } catch {}
-      activeMinutes = Number(existing.active_minutes) || 0;
-    }
-    if (snapshot.appName) {
-      const idx = apps.findIndex((a) => a.appName === snapshot.appName);
-      if (idx >= 0) {
-        apps[idx].minutes += addMinutes;
-      } else {
-        apps.push({
-          appName: snapshot.appName,
-          category: snapshot.category || 'other',
-          minutes: addMinutes,
-        });
-      }
-      apps.sort((a, b) => b.minutes - a.minutes);
-    }
-    const trimmed = apps.slice(0, 12);
-    activeMinutes += addMinutes;
-    await db
-      .prepare(
-        'INSERT INTO presence_daily_summary (date, apps_json, active_minutes, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(date) DO UPDATE SET apps_json = excluded.apps_json, active_minutes = excluded.active_minutes, updated_at = excluded.updated_at'
-      )
-      .bind(dateKey, JSON.stringify(trimmed), activeMinutes, nowMs)
-      .run();
-  } catch {}
 }
 
 /* ============================================================================
@@ -990,17 +951,11 @@ export async function handleStatusIngestRoute(request: Request, env: StatusEnv, 
       ok?: boolean;
       error?: string;
       presence?: PresenceSnapshot | null;
-      shouldRollup?: boolean;
-      elapsedMinutes?: number;
     };
     if (!doRes.ok) {
       return jsonRes({ ok: false, error: doBody.error || 'Rejected by presence store' }, doRes.status);
     }
 
-    if (env.STATUS_DB && doBody.shouldRollup && doBody.presence) {
-      await updatePresenceDailySummary(env.STATUS_DB, doBody.presence, doBody.elapsedMinutes || 1, now);
-      await setStatusMeta(env.STATUS_DB, 'last_presence', String(now), now).catch(() => {});
-    }
     return jsonRes({ ok: true, presence: doBody.presence ?? null });
   }
 
@@ -1024,87 +979,9 @@ export async function handleStatusIngestRoute(request: Request, env: StatusEnv, 
   if (path === '/api/status/ingest/health') {
     const raw = await readJsonWithLimit(request, MAX_HEALTH_BYTES);
     if (!raw.ok) return jsonRes({ ok: false, error: raw.error }, raw.status);
-    const parsed = sanitizeHealthPayload(raw.data, now, DEFAULT_STATUS_TZ_OFFSET_MIN);
-    if (!parsed.ok) return jsonRes({ ok: false, error: parsed.error }, 422);
-    if (!env.STATUS_DB) return jsonRes({ ok: false, error: 'STATUS_DB is not bound' }, 503);
-    if (parsed.value.ignored) {
-      return jsonRes({
-        ok: true,
-        ignored: true,
-        dailyCount: 0,
-        sleepNightCount: 0,
-        heartRateBucketCount: 0,
-      });
-    }
-
-    const stmts: D1PreparedStatement[] = [];
-    const incrementalStepsDates = new Set(parsed.value.incrementalStepsDates || []);
-    for (const d of parsed.value.daily) {
-      const stepsExpr = incrementalStepsDates.has(d.date)
-        ? 'CASE WHEN excluded.steps IS NULL THEN health_daily.steps WHEN health_daily.steps IS NULL THEN excluded.steps ELSE MAX(health_daily.steps, excluded.steps) END'
-        : 'COALESCE(excluded.steps, health_daily.steps)';
-      stmts.push(
-        env.STATUS_DB
-          .prepare(
-            `INSERT INTO health_daily (date, steps, sleep_minutes, exercise_minutes, resting_hr, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?)
-             ON CONFLICT(date) DO UPDATE SET
-               steps = ${stepsExpr},
-               sleep_minutes = COALESCE(excluded.sleep_minutes, health_daily.sleep_minutes),
-               exercise_minutes = COALESCE(excluded.exercise_minutes, health_daily.exercise_minutes),
-               resting_hr = COALESCE(excluded.resting_hr, health_daily.resting_hr),
-               updated_at = excluded.updated_at`
-          )
-          .bind(d.date, d.steps, d.sleepMinutes, d.exerciseMinutes, d.restingHr, now)
-      );
-    }
-    for (const n of parsed.value.sleepNights) {
-      stmts.push(
-        env.STATUS_DB
-          .prepare(
-            `INSERT INTO health_sleep_stages (date, stages_json, total_minutes, updated_at)
-             VALUES (?, ?, ?, ?)
-             ON CONFLICT(date) DO UPDATE SET
-               stages_json = excluded.stages_json,
-               total_minutes = excluded.total_minutes,
-               updated_at = excluded.updated_at`
-          )
-          .bind(n.date, JSON.stringify(n.stages), n.totalMinutes, now)
-      );
-    }
-    if (parsed.value.heartRateBuckets.length > 0) {
-      const latestDate = parsed.value.heartRateBuckets[parsed.value.heartRateBuckets.length - 1].date;
-      // Only keep the latest day's half-hour heart rate buckets for privacy & compactness.
-      stmts.push(env.STATUS_DB.prepare('DELETE FROM health_heart_rate WHERE date < ?').bind(latestDate));
-      for (const b of parsed.value.heartRateBuckets) {
-        if (b.date !== latestDate) continue;
-        stmts.push(
-          env.STATUS_DB
-            .prepare(
-              `INSERT INTO health_heart_rate (bucket_start, date, avg_bpm, min_bpm, max_bpm)
-               VALUES (?, ?, ?, ?, ?)
-               ON CONFLICT(bucket_start) DO UPDATE SET
-                 avg_bpm = ROUND((health_heart_rate.avg_bpm + excluded.avg_bpm) / 2.0, 1),
-                 min_bpm = MIN(health_heart_rate.min_bpm, excluded.min_bpm),
-                 max_bpm = MAX(health_heart_rate.max_bpm, excluded.max_bpm)`
-            )
-            .bind(b.bucketStart, b.date, b.avgBpm, b.minBpm, b.maxBpm)
-        );
-      }
-    }
-
-    // D1 batch cap safety: execute in chunks of 100 statements
-    for (let i = 0; i < stmts.length; i += 100) {
-      await env.STATUS_DB.batch(stmts.slice(i, i + 100));
-    }
-    await setStatusMeta(env.STATUS_DB, 'last_health', String(now), now).catch(() => {});
-
-    return jsonRes({
-      ok: true,
-      dailyCount: parsed.value.daily.length,
-      sleepNightCount: parsed.value.sleepNights.length,
-      heartRateBucketCount: parsed.value.heartRateBuckets.length,
-    });
+    if (!env.STATUS_DB || !env.STATUS_PRESENCE_DO) return jsonRes({ ok: false, error: 'Health storage unavailable' }, 503);
+    const health = env.STATUS_PRESENCE_DO.get(env.STATUS_PRESENCE_DO.idFromName('health'));
+    return health.fetch('https://status-presence.internal/health', { method: 'POST', body: JSON.stringify(raw.data) });
   }
 
   return jsonRes({ ok: false, error: 'Not Found' }, 404);
@@ -1207,4 +1084,88 @@ export async function handleAdminStatusRoute(request: Request, env: StatusEnv): 
   }
 
   return jsonRes({ ok: false, error: 'Method Not Allowed' }, 405);
+}
+
+async function ingestHealth(storage: DurableObjectStorage, env: StatusEnv, raw: unknown, now: number): Promise<Response> {
+  const history = healthHistory(storage, now);
+  const parsed = sanitizeHealthPayload(raw, now, DEFAULT_STATUS_TZ_OFFSET_MIN, history);
+  if (!parsed.ok) return jsonRes({ ok: false, error: parsed.error }, 422);
+  if (!env.STATUS_DB) return jsonRes({ ok: false, error: 'STATUS_DB is not bound' }, 503);
+  if (parsed.value.ignored) {
+    return jsonRes({
+      ok: true,
+      ignored: true,
+      dailyCount: 0,
+      sleepNightCount: 0,
+      heartRateBucketCount: 0,
+    });
+  }
+
+  const stmts: D1PreparedStatement[] = [];
+  const incrementalStepsDates = new Set(parsed.value.incrementalStepsDates || []);
+  for (const d of parsed.value.daily) {
+    const stepsExpr = incrementalStepsDates.has(d.date)
+      ? 'CASE WHEN excluded.steps IS NULL THEN health_daily.steps WHEN health_daily.steps IS NULL THEN excluded.steps ELSE MAX(health_daily.steps, excluded.steps) END'
+      : 'COALESCE(excluded.steps, health_daily.steps)';
+    stmts.push(
+      env.STATUS_DB
+        .prepare(
+          `INSERT INTO health_daily (date, steps, sleep_minutes, exercise_minutes, resting_hr, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?)
+           ON CONFLICT(date) DO UPDATE SET
+             steps = ${stepsExpr},
+             sleep_minutes = COALESCE(excluded.sleep_minutes, health_daily.sleep_minutes),
+             exercise_minutes = COALESCE(excluded.exercise_minutes, health_daily.exercise_minutes),
+             resting_hr = COALESCE(excluded.resting_hr, health_daily.resting_hr),
+             updated_at = excluded.updated_at`
+        )
+        .bind(d.date, d.steps, d.sleepMinutes, d.exerciseMinutes, d.restingHr, now)
+    );
+  }
+  for (const n of parsed.value.sleepNights) {
+    stmts.push(
+      env.STATUS_DB
+        .prepare(
+          `INSERT INTO health_sleep_stages (date, stages_json, total_minutes, updated_at)
+           VALUES (?, ?, ?, ?)
+           ON CONFLICT(date) DO UPDATE SET
+             stages_json = excluded.stages_json,
+             total_minutes = excluded.total_minutes,
+             updated_at = excluded.updated_at`
+        )
+        .bind(n.date, JSON.stringify(n.stages), n.totalMinutes, now)
+    );
+  }
+  if (parsed.value.heartRateBuckets.length > 0) {
+    const latestDate = parsed.value.heartRateBuckets[parsed.value.heartRateBuckets.length - 1].date;
+    // Only keep the latest day's half-hour heart rate buckets for privacy & compactness.
+    stmts.push(env.STATUS_DB.prepare('DELETE FROM health_heart_rate WHERE date < ?').bind(latestDate));
+    for (const b of parsed.value.heartRateBuckets) {
+      if (b.date !== latestDate) continue;
+      stmts.push(
+        env.STATUS_DB
+          .prepare(
+            `INSERT INTO health_heart_rate (bucket_start, date, avg_bpm, min_bpm, max_bpm)
+             SELECT ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM health_heart_rate WHERE date > ?)
+             ON CONFLICT(bucket_start) DO UPDATE SET
+               avg_bpm = excluded.avg_bpm, min_bpm = excluded.min_bpm, max_bpm = excluded.max_bpm`
+          )
+          .bind(b.bucketStart, b.date, b.avgBpm, b.minBpm, b.maxBpm, b.date)
+      );
+    }
+  }
+
+  // D1 batch cap safety: execute in chunks of 100 statements
+  for (let i = 0; i < stmts.length; i += 100) {
+    await env.STATUS_DB.batch(stmts.slice(i, i + 100));
+  }
+  await history.commit();
+  await setStatusMeta(env.STATUS_DB, 'last_health', String(now), now).catch(() => {});
+
+  return jsonRes({
+    ok: true,
+    dailyCount: parsed.value.daily.length,
+    sleepNightCount: parsed.value.sleepNights.length,
+    heartRateBucketCount: parsed.value.heartRateBuckets.length,
+  });
 }

@@ -151,8 +151,8 @@ test('StatusPresenceDO enforces monotonic sequence, strips windowTitle, and clea
   assert.equal(JSON.stringify(okBody).includes('SUPER_SECRET_FILE'), false);
 
   const ovOnline = await (await mf.dispatchFetch('https://sonetto.wiki/api/status')).json();
-  assert.equal(ovOnline.activeMinutesToday, 1);
-  assert.equal(ovOnline.topAppsToday[0].appName, 'Antigravity');
+  assert.equal(ovOnline.activeMinutesToday, null);
+  assert.equal(ovOnline.topAppsToday, null);
 
   // Stale sequence rejected with 409
   const staleRes = await ingest({ sequence: 9, online: true, appId: 'chrome' });
@@ -452,4 +452,68 @@ test('HC Webhook & TaskerHealthConnect schemas parse sleep session_end_time, HR 
   assert.equal(yesterdayRow.sleepMinutes, 360);
   assert.equal(yesterdayNight.totalMinutes, 360);
   assert.equal(yesterdayNight.stages.length, 3); // DEEP 90m, merged LIGHT 180m, REM 90m
+});
+
+test('foreground time follows the previous app, expires and splits at local midnight', async () => {
+  const bundled = await build({ entryPoints: ['src/worker/statusActivity.ts'], bundle: true, format: 'esm', write: false });
+  const { recordInterval } = await import('data:text/javascript;base64,' + Buffer.from(bundled.outputFiles[0].contents).toString('base64'));
+  const base = Date.parse('2028-02-29T10:00:00+08:00');
+  const app = (appName, updatedAt) => ({ appName, online: true, updatedAt, expiresAt: updatedAt + 120000 });
+  const days = [];
+  recordInterval(days, null, base);
+  assert.equal(days.length, 0);
+  for (let i = 0; i < 5; i++) recordInterval(days, app(i % 2 ? 'B' : 'A', base + i * 5000), base + (i + 1) * 5000);
+  assert.equal(days[0].activeMs, 25000);
+  assert.deepEqual(days[0].apps.map(x => [x.appName, x.ms]), [['A', 15000], ['B', 10000]]);
+  recordInterval(days, app('B', base), base + 120000);
+  recordInterval(days, null, base + 3600000);
+  assert.equal(days[0].activeMs, 25000);
+  const continuous = [];
+  for (let i = 0; i < 4; i++) recordInterval(continuous, app('A', base + i * 60000), base + (i + 1) * 60000);
+  assert.deepEqual(continuous[0].apps.map(x => [x.appName, x.ms]), [['A', 240000]]);
+  const night = [];
+  const midnight = Date.parse('2028-03-01T00:00:00+08:00');
+  recordInterval(night, app('A', midnight - 23000), midnight + 11000);
+  assert.deepEqual(night.map(d => [d.date, d.activeMs]), [['2028-02-29', 23000], ['2028-03-01', 11000]]);
+});
+
+test('partial health batches merge once, snapshots supersede partial data, and retries are stable', async (t) => {
+  const mf = await createStatusWorker(t);
+  const { today, yesterday } = await fixtureDates(mf);
+  const db = await mf.getD1Database('STATUS_DB', 'status-test');
+  const post = async (body) => {
+    const response = await mf.dispatchFetch('https://sonetto.wiki/api/status/ingest/health', {
+      method: 'POST', headers: { Authorization: 'Bearer ' + TOKEN }, body: JSON.stringify(body),
+    });
+    assert.equal(response.status, 200, await response.text());
+  };
+  const time = t => today + 'T' + t + ':00+08:00';
+  const steps = (from, to, count) => ({ start_time: time(from), end_time: time(to), count });
+  const sleep = end => ({ session_end_time: time(end), duration_seconds: 10800,
+    stages: [{ stage: 'LIGHT', duration_seconds: 10800 }] });
+  const row = () => db.prepare('SELECT * FROM health_daily WHERE date = ?').bind(today).first();
+  await post({
+    steps: [steps('00:00', '00:15', 100)], sleep: [sleep('04:00')],
+    heart_rate: [{ time: time('08:05'), bpm: 72 }, { time: time('08:15'), bpm: 76 }],
+  });
+  const second = {
+    steps: [steps('00:15', '00:30', 200)], sleep: [sleep('07:00')],
+    heartRate: [{ samples: [{ time: time('08:20'), beatsPerMinute: 102 }] }],
+  };
+  await Promise.all([post(second), post(second)]);
+  assert.equal((await row()).steps, 300);
+  assert.equal((await row()).sleep_minutes, 360);
+  const stages = await db.prepare('SELECT * FROM health_sleep_stages WHERE date = ?').bind(today).first();
+  assert.equal(stages.total_minutes, 360);
+  assert.equal(JSON.parse(stages.stages_json)[0].minutes, 360);
+  const bucket = () => db.prepare('SELECT avg_bpm, min_bpm, max_bpm FROM health_heart_rate WHERE date = ?').bind(today).first();
+  assert.deepEqual(await bucket(), { avg_bpm: 83.3, min_bpm: 72, max_bpm: 102 });
+  await post({ daily: [{ date: today, steps: 9800 }] });
+  await post({ steps: [steps('00:00', '00:15', 9)] });
+  assert.equal((await row()).steps, 9800);
+  await post({ daily: [{ date: today, steps: 9500 }], heartRate: [{ bucketStart: time('08:00'), avgBpm: 80 }] });
+  assert.equal((await row()).steps, 9500);
+  assert.equal((await bucket()).avg_bpm, 80);
+  await post({ heart_rate: [{ time: yesterday + 'T07:00:00+08:00', bpm: 60 }] });
+  assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM health_heart_rate').first()).n, 1);
 });
