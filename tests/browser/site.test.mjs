@@ -294,3 +294,64 @@ for (const [mode, viewport] of [['light', desktop], ['dark', phone]]) {
     assert.equal(await filter(), 'none');
   });
 }
+
+// Fixed UTC+8 day keeps midnight and historical samples deterministic.
+const statusNow = Date.parse('2026-12-31T12:00:00+08:00');
+const overview = {
+  ok: true, configured: true, hidden: ['place'], serverNow: statusNow,
+  presence: null, notice: null, place: null, healthToday: null, hasAnyHealth: true,
+};
+const history = {
+  ok: true, configured: true, hidden: false, days: 30, today: '2026-12-31',
+  daily: [{ date: '2026-12-27', steps: 4200, sleepMinutes: 427, restingHr: 60 }],
+  sleepNights: [{ date: '2026-12-27', totalMinutes: 427, stages: [{ stage: 'deep', minutes: 75 }] }],
+  heartRateToday: [],
+};
+
+test('a previous night is dated even when sleep stages are present', async t => {
+  const { page } = await site(t, { viewport: phone });
+  await page.route('**/api/status', r => r.fulfill({ json: overview }));
+  await page.route('**/api/status/health*', r => r.fulfill({ json: history }));
+  await page.goto(origin + '/status/');
+  await page.locator('#status-health-card').scrollIntoViewIfNeeded();
+  await page.waitForSelector('#status-kpi-sleep');
+  assert.equal(await page.textContent('#status-sleep-label'), '最近睡眠');
+  assert.match(await page.textContent('#status-kpi-sleep-sub'), /2026-12-27/);
+  assert.equal(await page.textContent('#status-kpi-sleep'), '7h 7m');
+});
+
+test('private health leaves weekly activity available on demand, revoking visibility closes the receipt', async t => {
+  const { page, requests } = await site(t, { viewport: phone });
+  const hidden = ['place', 'health'];
+  let reads = 0;
+  await page.addInitScript(() => {
+    const draw = CanvasRenderingContext2D.prototype.fillText;
+    window.lines = [];
+    CanvasRenderingContext2D.prototype.fillText = function (label, ...args) {
+      window.lines.push(label);
+      return draw.call(this, label, ...args);
+    };
+  });
+  await page.route('**/api/status', r => r.fulfill({ json: { ...overview, hidden } }));
+  await page.route('**/api/status/activity', r => {
+    reads++;
+    return r.fulfill({ json: {
+      ok: true, hidden: false, today: history.today,
+      week: { activeMinutes: 80, topApp: { name: 'Demo', minutes: 80 } },
+      month: { activeMinutes: 240, topApp: null },
+    } });
+  });
+  await page.goto(origin + '/status/');
+  await page.click('#status-receipt-open-btn');
+  assert.equal(reads, 0);
+  await page.click('[data-receipt-period=week]');
+  await page.waitForFunction(() => window.lines.some(line => String(line).includes('Demo')));
+  await page.click('[data-receipt-period=month]');
+  await page.waitForFunction(() => window.lines.includes('4h 0m'));
+  assert.equal(reads, 1);
+  assert.ok(!requests.includes('/api/status/health'));
+  hidden.push('now');
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await page.waitForSelector('#status-receipt-backdrop[data-open="false"]', { state: 'attached' });
+  await page.waitForSelector('#status-now-card', { state: 'hidden' });
+});

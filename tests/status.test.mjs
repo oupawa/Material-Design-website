@@ -281,7 +281,7 @@ test('place quantizes to 0.1 degree cell and health ingests both compact & Healt
   assert.equal(summary.notice, null);
   const db = await mf.getD1Database('STATUS_DB', 'status-test');
   await db.prepare('ALTER TABLE status_visibility RENAME TO unavailable_settings').run();
-  for (const path of ['', '/health', '/summary']) {
+  for (const path of ['', '/health', '/summary', '/activity']) {
     const res = await mf.dispatchFetch('https://sonetto.wiki/api/status' + path);
     assert.equal(res.status, 503);
     assert.equal(res.headers.get('Cache-Control'), 'no-store');
@@ -537,4 +537,45 @@ test('date windows count calendar days across gaps, leap days and future rows', 
   assert.deepEqual(inDateWindow(rows, '2028-03-01', 7), rows.slice(4, 6));
   assert.deepEqual(inDateWindow(rows, '2028-03-01', 30), rows.slice(1, 6));
   assert.deepEqual(inDateWindow(rows.toReversed(), '2028-03-01', 7), rows.slice(4, 6).reverse());
+});
+
+test('receipt totals respect both switches and do not depend on health visibility', async t => {
+  const mf = await createStatusWorker(t);
+  const db = await mf.getD1Database('STATUS_DB', 'status-test');
+  const { today } = await fixtureDates(mf);
+  const get = path => mf.dispatchFetch('https://sonetto.wiki/api/status/' + path);
+  for (const [offset, minutes] of [[0, 15], [-6, 20], [-7, 55], [-29, 100], [-30, 200]]) {
+    const appName = offset >= -6 ? 'Editor' : 'Browser';
+    await db.prepare('INSERT INTO presence_daily_summary VALUES (?, ?, ?, ?)')
+      .bind(addDaysToDateKey(today, offset), JSON.stringify([{ appName, minutes }]), minutes, Date.now()).run();
+  }
+  assert.equal('presenceDays' in await (await get('health')).json(), false);
+  await db.prepare("INSERT INTO status_visibility VALUES ('health', 1, 0)").run();
+  const result = await get('activity');
+  assert.equal(result.headers.get('Cache-Control'), 'no-store');
+  assert.deepEqual(await result.json(), {
+    ok: true, hidden: false, today,
+    week: { activeMinutes: 35, topApp: { name: 'Editor', minutes: 35 } },
+    month: { activeMinutes: 190, topApp: { name: 'Browser', minutes: 155 } },
+  });
+  for (const section of ['now', 'receipt']) {
+    await db.prepare('INSERT INTO status_visibility VALUES (?, 1, 0)').bind(section).run();
+    assert.deepEqual(await (await get('activity')).json(), { ok: true, hidden: true });
+    await db.prepare('DELETE FROM status_visibility WHERE section = ?').bind(section).run();
+  }
+});
+
+test('public location expires within a day without revealing the exact report time', async t => {
+  const mf = await createStatusWorker(t);
+  const db = await mf.getD1Database('STATUS_DB', 'status-test');
+  const get = async () => (await mf.dispatchFetch('https://sonetto.wiki/api/status')).json();
+  const now = Date.now();
+  await db.prepare('INSERT INTO status_place (id, lat_cell, lon_cell, updated_at) VALUES (1, 1, 2, ?)').bind(now).run();
+  const { place } = await get();
+  assert.equal('updatedAt' in place, false);
+  assert.equal(place.expiresAt % 3600000, 0);
+  assert.ok(place.expiresAt > now && place.expiresAt <= now + 86400000);
+  await db.prepare('UPDATE status_place SET updated_at = ?').bind(now - 86400000).run();
+  assert.equal((await get()).place, null);
+  assert.equal((await db.prepare('SELECT count(*) AS n FROM status_place').first()).n, 1);
 });

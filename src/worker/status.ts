@@ -14,11 +14,14 @@ import {
   cleanText,
   endOfLocalDayMs,
   formatLocalDateKey,
+  inDateWindow,
   isValidLatLon,
   quantizeCoord,
   sanitizeHealthPayload,
   sanitizePlacePayload,
   sanitizePresencePayload,
+  type ActivityRollup,
+  type ReceiptActivity,
   type HealthDailyPoint,
   type HeartRateBucket,
   type NoticeState,
@@ -46,6 +49,8 @@ const OPENFREEMAP_TILEJSON_URL = 'https://tiles.openfreemap.org/planet';
 const OPENFREEMAP_FALLBACK_TPL = 'https://tiles.openfreemap.org/planet/latest/{z}/{x}/{y}.pbf';
 const MAX_MAP_TILE_BYTES = 2 * 1024 * 1024;
 const MAP_EDGE_CACHE_TTL_SEC = 7 * 24 * 3600;
+const HOUR_MS = 3_600_000;
+const PUBLIC_PLACE_TTL_MS = 24 * HOUR_MS;
 const PRESENCE_ROLLUP_INTERVAL_MS = 5 * 60_000;
 
 function jsonRes(body: unknown, status = 200, cacheControl = 'no-store'): Response {
@@ -270,12 +275,15 @@ async function readPlace(db: D1Database, includeUpdatedAt = false): Promise<Plac
       .prepare('SELECT lat_cell, lon_cell, city, region, updated_at FROM status_place WHERE id = 1')
       .first<{ lat_cell: number; lon_cell: number; city: string; region: string; updated_at: number }>();
     if (!row) return null;
+    // Do not reveal when the phone last reported its position.
+    const expiresAt = Math.floor((row.updated_at + PUBLIC_PLACE_TTL_MS) / HOUR_MS) * HOUR_MS;
+    if (!includeUpdatedAt && (!Number.isFinite(expiresAt) || expiresAt <= Date.now())) return null;
     return {
       latCell: quantizeCoord(row.lat_cell),
       lonCell: quantizeCoord(row.lon_cell),
       city: row.city || '',
       region: row.region || '',
-      ...(includeUpdatedAt ? { updatedAt: row.updated_at } : {}),
+      ...(includeUpdatedAt ? { updatedAt: row.updated_at } : { expiresAt }),
     };
   } catch {
     return null;
@@ -731,8 +739,28 @@ async function handleStatusMapRoute(request: Request, url: URL): Promise<Respons
 }
 
 /* ============================================================================
-   Public Routes: GET /api/status, /api/status/summary, /api/status/health, /api/status/map
+   Public Routes: GET /api/status, /api/status/summary, /api/status/activity, /api/status/health, /api/status/map
    ============================================================================ */
+function summarizeActivity(rows: Array<{ active_minutes: number; apps_json: string }>): ActivityRollup {
+  let activeMinutes = 0;
+  const totals = new Map<string, number>();
+  for (const row of rows) {
+    activeMinutes += row.active_minutes;
+    try {
+      const apps: TopAppStat[] = JSON.parse(row.apps_json);
+      if (!Array.isArray(apps)) continue;
+      for (const app of apps) {
+        if (!app?.appName || !Number.isFinite(app.minutes)) continue;
+        totals.set(app.appName, (totals.get(app.appName) ?? 0) + app.minutes);
+      }
+    } catch {
+      // Retain the daily total even if an older app list cannot be read.
+    }
+  }
+  const top = [...totals.entries()].sort((a, b) => b[1] - a[1])[0];
+  return { activeMinutes, topApp: top ? { name: top[0], minutes: top[1] } : null };
+}
+
 export async function handleStatusPublicRoute(request: Request, env: StatusEnv, url: URL): Promise<Response> {
   const path = url.pathname.replace(/\/+$/, '');
   if (path === '/api/status/map') {
@@ -765,6 +793,28 @@ export async function handleStatusPublicRoute(request: Request, env: StatusEnv, 
     return jsonRes(summary);
   }
 
+  // Only receipt totals are public. No per-day computer history is needed by the health charts.
+  if (path === '/api/status/activity') {
+    if (!db || hiddenSet.has('receipt') || hiddenSet.has('now')) {
+      return jsonRes({ ok: true, hidden: true });
+    }
+    const today = formatLocalDateKey(now, DEFAULT_STATUS_TZ_OFFSET_MIN);
+    try {
+      const { results } = await db
+        .prepare('SELECT date, apps_json, active_minutes FROM presence_daily_summary WHERE date BETWEEN ? AND ? ORDER BY date DESC LIMIT 30')
+        .bind(addDaysToDateKey(today, -29), today)
+        .all<{ date: string; apps_json: string; active_minutes: number }>();
+      const activity: ReceiptActivity = {
+        today,
+        week: summarizeActivity(inDateWindow(results, today, 7)),
+        month: summarizeActivity(results),
+      };
+      return jsonRes({ ok: true, hidden: false, ...activity });
+    } catch {
+      return jsonRes({ ok: false, error: 'Activity temporarily unavailable' }, 502);
+    }
+  }
+
   if (path === '/api/status/health') {
     const rawDays = Number(url.searchParams.get('days') || '30');
     const days = rawDays > 60 ? 371 : Math.max(7, Math.min(60, Math.round(rawDays) || 30));
@@ -779,17 +829,15 @@ export async function handleStatusPublicRoute(request: Request, env: StatusEnv, 
         daily: [],
         sleepNights: [],
         heartRateToday: [],
-        presenceDays: [],
       };
       return jsonRes(empty, 200, 'no-store');
     }
 
     const fromDate = addDaysToDateKey(today, -(days - 1));
     const sleepFrom = addDaysToDateKey(today, -13);
-    const presenceFrom = addDaysToDateKey(today, -29);
 
     try {
-      const [dailyRes, sleepRes, hrRes, presRes] = await Promise.all([
+      const [dailyRes, sleepRes, hrRes] = await Promise.all([
         db
           .prepare(
             'SELECT date, steps, sleep_minutes, exercise_minutes, resting_hr FROM health_daily WHERE date BETWEEN ? AND ? ORDER BY date ASC'
@@ -804,12 +852,6 @@ export async function handleStatusPublicRoute(request: Request, env: StatusEnv, 
           .prepare('SELECT bucket_start, date, avg_bpm, min_bpm, max_bpm FROM health_heart_rate WHERE date = ? ORDER BY bucket_start ASC')
           .bind(today)
           .all<{ bucket_start: number; date: string; avg_bpm: number; min_bpm: number; max_bpm: number }>(),
-        hiddenSet.has('now')
-          ? Promise.resolve({ results: [] as Array<{ date: string; apps_json: string; active_minutes: number }> })
-          : db
-              .prepare('SELECT date, apps_json, active_minutes FROM presence_daily_summary WHERE date BETWEEN ? AND ? ORDER BY date DESC LIMIT 30')
-              .bind(presenceFrom, today)
-              .all<{ date: string; apps_json: string; active_minutes: number }>(),
       ]);
 
       const daily: HealthDailyPoint[] = (dailyRes.results || []).map((r) => ({
@@ -836,15 +878,6 @@ export async function handleStatusPublicRoute(request: Request, env: StatusEnv, 
         minBpm: r.min_bpm,
         maxBpm: r.max_bpm,
       }));
-      const presenceDays = (presRes.results || []).map((r) => {
-        let topApps: TopAppStat[] = [];
-        try {
-          const p = JSON.parse(r.apps_json);
-          if (Array.isArray(p)) topApps = p;
-        } catch {}
-        return { date: r.date, activeMinutes: r.active_minutes, topApps };
-      });
-
       const body: StatusHealthPayload = {
         ok: true,
         configured: true,
@@ -854,7 +887,6 @@ export async function handleStatusPublicRoute(request: Request, env: StatusEnv, 
         daily,
         sleepNights,
         heartRateToday,
-        presenceDays,
       };
       return jsonRes(body);
     } catch {

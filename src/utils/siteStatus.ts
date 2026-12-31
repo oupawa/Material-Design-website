@@ -63,6 +63,8 @@ export interface PlaceState {
   lonCell: number;
   city: string;
   region: string;
+  /** Public expiration is rounded down to the hour. Exact update time is admin-only. */
+  expiresAt?: number;
   updatedAt?: number;
 }
 
@@ -135,7 +137,17 @@ export interface StatusHealthPayload {
   daily: HealthDailyPoint[];
   sleepNights: SleepNight[];
   heartRateToday: HeartRateBucket[];
-  presenceDays: Array<{ date: string; activeMinutes: number; topApps: TopAppStat[] }>;
+}
+
+export interface ActivityRollup {
+  activeMinutes: number;
+  topApp: { name: string; minutes: number } | null;
+}
+
+export interface ReceiptActivity {
+  today: string;
+  week: ActivityRollup;
+  month: ActivityRollup;
 }
 
 export interface StatusMapPayload {

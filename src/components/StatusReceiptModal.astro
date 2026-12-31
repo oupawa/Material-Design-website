@@ -42,6 +42,7 @@ import { siteConfig } from '../config';
       <canvas id="status-receipt-canvas" width="900" height="1220" class="mx-auto block h-auto w-full max-w-[340px]" />
     </div>
 
+    <p id="receipt-sync" class="mt-2 text-center text-xs text-on-surface-variant empty:hidden" role="status"></p>
     <div class="mt-4 flex items-center gap-2">
       <button id="download-receipt-btn" type="button" class="md3-btn md3-btn-filled md3-ripple w-full">
         <Icon name="download" size={18} />
@@ -75,7 +76,7 @@ import { siteConfig } from '../config';
 
 <script>
   import { createFocusTrapController } from '../utils/focusTrap';
-  import { formatLocalDateKey, inDateWindow, type StatusHealthPayload, type StatusOverviewPayload } from '../utils/siteStatus';
+  import { formatLocalDateKey, inDateWindow, type ReceiptActivity, type StatusHealthPayload, type StatusOverviewPayload } from '../utils/siteStatus';
 
   type ReceiptPeriod = 'day' | 'week' | 'month';
 
@@ -123,9 +124,10 @@ import { siteConfig } from '../config';
   function setupReceiptModal() {
     const backdrop = document.getElementById('status-receipt-backdrop');
     const closeBtn = document.getElementById('close-receipt-btn');
-    const downloadBtn = document.getElementById('download-receipt-btn');
+    const downloadBtn = document.querySelector<HTMLButtonElement>('#download-receipt-btn');
+    const syncLabel = document.getElementById('receipt-sync');
     const canvas = document.getElementById('status-receipt-canvas') as HTMLCanvasElement | null;
-    if (!backdrop || !canvas || backdrop.dataset.bound === 'true') return;
+    if (!backdrop || !canvas || !downloadBtn || !syncLabel || backdrop.dataset.bound === 'true') return;
     backdrop.dataset.bound = 'true';
 
     const ac = new AbortController();
@@ -133,6 +135,8 @@ import { siteConfig } from '../config';
     let currentPeriod: ReceiptPeriod = 'day';
     let lastOverview: StatusOverviewPayload | null = null;
     let lastHealth: StatusHealthPayload | null = null;
+    let activity: ReceiptActivity | null = null;
+    let pending: AbortController | undefined;
 
     const drawReceipt = (height = 1220): void => {
       canvas.height = height;
@@ -278,19 +282,10 @@ import { siteConfig } from '../config';
           const shortTitle = Array.from(p.media.title).slice(0, 14).join('');
           drawRow(p.media.playing ? '正在播放' : '已暂停', shortTitle + (Array.from(p.media.title).length > 14 ? '…' : ''));
         }
-        if (currentPeriod !== 'day' && lastHealth?.presenceDays?.length) {
-          const sliceDays = currentPeriod === 'week' ? 7 : 30;
-          const cut = inDateWindow(lastHealth.presenceDays, todayStr, sliceDays);
-          const totalMin = cut.reduce((a, b) => a + b.activeMinutes, 0);
-          if (totalMin > 0) drawRow('活跃时长', fmtHours(totalMin));
-          const appTotals = new Map<string, number>();
-          for (const d of cut) {
-            for (const app of d.topApps || []) {
-              appTotals.set(app.appName, (appTotals.get(app.appName) || 0) + app.minutes);
-            }
-          }
-          const top = Array.from(appTotals.entries()).sort((a, b) => b[1] - a[1])[0];
-          if (top) drawRow('最常使用', `${top[0]} (${fmtHours(top[1])})`);
+        if (currentPeriod !== 'day' && activity) {
+          const { activeMinutes, topApp } = activity[currentPeriod];
+          if (activeMinutes > 0) drawRow('活跃时长', fmtHours(activeMinutes));
+          if (topApp) drawRow('最常使用', `${topApp.name} (${fmtHours(topApp.minutes)})`);
         }
         y += 6;
         drawDashedDivider(ctx, innerLeft, innerRight, y, cOutline);
@@ -386,16 +381,57 @@ import { siteConfig } from '../config';
       backdrop.setAttribute('data-open', 'true');
       backdrop.setAttribute('aria-hidden', 'false');
       trap.activate(closeBtn);
-      drawReceipt();
+      void refreshReceipt();
     };
 
     const close = () => {
+      pending?.abort();
+      pending = undefined;
+      activity = null;
+      syncLabel.textContent = '';
       backdrop.setAttribute('data-open', 'false');
       backdrop.setAttribute('aria-hidden', 'true');
       trap.deactivate();
       lastOverview = null;
       lastHealth = null;
       canvas.getContext('2d')?.clearRect(0, 0, canvas.width, canvas.height);
+    };
+
+    // Request the two rollups once per preview, only when needed. Closing,
+    // changing visibility or going back to today cancels a late response.
+    const refreshReceipt = async () => {
+      pending?.abort();
+      pending = undefined;
+      syncLabel.textContent = '';
+      downloadBtn.disabled = false;
+      drawReceipt();
+      if (!lastOverview || activity || currentPeriod === 'day' || lastOverview.hidden.includes('now')) return;
+      const request = pending = new AbortController();
+      const timer = window.setTimeout(() => request.abort(), 12_000);
+      downloadBtn.disabled = true;
+      syncLabel.textContent = '正在汇总电脑活动…';
+      try {
+        const res = await fetch('/api/status/activity', { cache: 'no-store', signal: request.signal });
+        if (!res.ok) throw new Error('activity');
+        const result = await res.json();
+        if (pending !== request || !lastOverview || signal.aborted) return;
+        if (result.hidden || result.today !== formatLocalDateKey(lastOverview.serverNow)) {
+          close();
+          return;
+        }
+        if (!result.ok || !result.week || !result.month) throw new Error('activity');
+        activity = result;
+        syncLabel.textContent = '';
+        drawReceipt();
+      } catch {
+        if (pending === request) syncLabel.textContent = '电脑统计暂不可用，切换周期可重试';
+      } finally {
+        window.clearTimeout(timer);
+        if (pending === request) {
+          pending = undefined;
+          downloadBtn.disabled = false;
+        }
+      }
     };
 
     window.addEventListener('sonetto:invalidate-status-receipt', () => {
@@ -429,7 +465,7 @@ import { siteConfig } from '../config';
           el.classList.toggle('is-active', active);
           el.setAttribute('aria-selected', active ? 'true' : 'false');
         });
-        drawReceipt();
+        void refreshReceipt();
       }, { signal });
     });
 
@@ -442,6 +478,8 @@ import { siteConfig } from '../config';
     }, { signal });
 
     document.addEventListener('astro:before-swap', () => {
+      pending?.abort();
+      pending = undefined;
       ac.abort();
       trap.deactivate();
     }, { once: true });

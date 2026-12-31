@@ -195,10 +195,10 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
             <div class="rounded-[20px] bg-surface-container p-3.5 sm:p-4">
               <div class="flex items-center gap-1.5 text-xs font-semibold text-on-surface-variant">
                 <Icon name="bedtime" size={15} class="text-secondary" />
-                <span>昨晚睡眠</span>
+                <span id="status-sleep-label">昨晚睡眠</span>
               </div>
               <p id="status-kpi-sleep" class="m3e-tabular mt-1.5 text-xl font-extrabold text-on-surface sm:text-2xl">—</p>
-              <p id="status-kpi-sleep-sub" class="mt-1 truncate text-[11px] text-on-surface-variant">总睡眠时长</p>
+              <p id="status-kpi-sleep-sub" class="mt-1 text-[11px] text-on-surface-variant">总睡眠时长</p>
             </div>
 
             <div class="rounded-[20px] bg-surface-container p-3.5 sm:p-4">
@@ -653,6 +653,7 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
     const healthBody = document.getElementById('status-health-body');
     const kpiSteps = document.getElementById('status-kpi-steps');
     const kpiStepsSub = document.getElementById('status-kpi-steps-sub');
+    const sleepLabel = document.getElementById('status-sleep-label');
     const kpiSleep = document.getElementById('status-kpi-sleep');
     const kpiSleepSub = document.getElementById('status-kpi-sleep-sub');
     const kpiExercise = document.getElementById('status-kpi-exercise');
@@ -977,12 +978,12 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
           if (data.place) {
             const locText = [data.place.city, data.place.region].filter(Boolean).join(' · ') || '已模糊定位';
             placeLabel.textContent = locText;
-            placeCoords.textContent = `模糊网格 ${data.place.latCell.toFixed(1)}°, ${data.place.lonCell.toFixed(1)}°（仅展示约 10 km 范围）`;
+            placeCoords.textContent = '约 10 km 范围 · 同步后最多展示 24 小时';
             placeCoords.classList.remove('hidden');
             mapFrame.classList.remove('hidden');
             void renderMap(data.place.latCell, data.place.lonCell);
           } else {
-            placeLabel.textContent = '暂未同步位置 · 仅在手机上报后展示约 10 km 脱敏城市范围';
+            placeLabel.textContent = '近 24 小时暂无可展示的位置';
             placeCoords.textContent = '';
             placeCoords.classList.add('hidden');
             mapFrame.classList.add('hidden');
@@ -1052,9 +1053,12 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
 
       // KPI 2: Sleep
       if (kpiSleep && kpiSleepSub) {
-        const sleepMins = todayPoint?.sleepMinutes ?? latestWithSleep?.sleepMinutes ?? null;
-        kpiSleep.textContent = fmtDuration(sleepMins);
-        if (latestSleepNight && latestSleepNight.stages.length > 0) {
+        const current = latestWithSleep?.date === data.today;
+        if (sleepLabel) sleepLabel.textContent = current || !latestWithSleep ? '昨晚睡眠' : '最近睡眠';
+        kpiSleep.textContent = fmtDuration(latestWithSleep?.sleepMinutes);
+        if (!current && latestWithSleep) {
+          kpiSleepSub.textContent = `${latestWithSleep.date} · 昨晚待同步`;
+        } else if (latestSleepNight && latestSleepNight.stages.length > 0) {
           const st = summarizeSleepStages(latestSleepNight);
           const parts: string[] = [];
           if (st.deep > 0) parts.push(`深 ${fmtDuration(st.deep).replace(' ', '')}`);
@@ -1085,7 +1089,7 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
         const rhrPoint = todayPoint?.restingHr != null ? todayPoint : latestWithRhr;
         if (rhrPoint?.restingHr != null) {
           kpiRhr.textContent = `${Math.round(rhrPoint.restingHr)} bpm`;
-          if (data.heartRateToday.length > 0) {
+          if (rhrPoint.date === data.today && data.heartRateToday.length > 0) {
             const lo = Math.round(Math.min(...data.heartRateToday.map((b) => b.minBpm)));
             const hi = Math.round(Math.max(...data.heartRateToday.map((b) => b.maxBpm)));
             kpiRhrSub.textContent = `今日区间 ${lo}–${hi}`;
@@ -1371,6 +1375,7 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
       for (const el of [heatmapGrid, heatmapMeta, heatmapDetail, hrRange, hrChart, hrDetail, sleepAvg,
         sleepBars, sleepDetail, kpiSteps, kpiStepsSub, kpiSleep, kpiSleepSub, kpiExercise,
         kpiExerciseSub, kpiRhr, kpiRhrSub]) el?.replaceChildren();
+      if (sleepLabel) sleepLabel.textContent = '昨晚睡眠';
       currentHealth = null;
       lastHealthAt = 0;
       healthSignature = '';
@@ -1434,14 +1439,20 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
       const now = data.serverNow + Math.max(0, Date.now() - started);
       const stale = data.presence && data.presence.expiresAt <= now;
       const expiredNotice = data.notice?.untilMs && data.notice.untilMs <= now;
-      if (stale || expiredNotice) {
-        data = { ...data, presence: stale ? null : data.presence, notice: expiredNotice ? null : data.notice };
+      const expiredPlace = data.place?.expiresAt != null && data.place.expiresAt <= now;
+      if (stale || expiredNotice || expiredPlace) {
+        data = {
+          ...data,
+          presence: stale ? null : data.presence,
+          notice: expiredNotice ? null : data.notice,
+          place: expiredPlace ? null : data.place,
+        };
         renderOverview(data);
         if (stale && onlineLabel) onlineLabel.textContent = '状态已过期';
         if (offline) markStale();
         invalidateReceipt();
       }
-      const next = Math.min(data.presence?.expiresAt ?? Infinity, data.notice?.untilMs || Infinity);
+      const next = Math.min(data.presence?.expiresAt ?? Infinity, data.notice?.untilMs || Infinity, data.place?.expiresAt ?? Infinity);
       if (Number.isFinite(next)) {
         expiresTimer = window.setTimeout(() => scheduleExpiry(data, started), Math.min(next - now, 2_000_000_000));
       }
@@ -1467,10 +1478,14 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
         if (!ov.ok) throw new Error('状态暂不可用');
         const prev = currentOverview;
         const visibilityChanged = prev && JSON.stringify(prev.hidden) !== JSON.stringify(ov.hidden);
-        const changed = !prev || offline || visibilityChanged || JSON.stringify(prev.healthToday) !== JSON.stringify(ov.healthToday)
-          || prev.hasAnyHealth !== ov.hasAnyHealth || formatLocalDateKey(ov.serverNow) !== formatLocalDateKey(prev.serverNow);
-        if (visibilityChanged || (prev?.presence && !ov.presence) || (prev?.notice && !ov.notice)) invalidateReceipt();
-        if (visibilityChanged) discardHealth();
+        const newDay = prev && formatLocalDateKey(ov.serverNow) !== formatLocalDateKey(prev.serverNow);
+        const changed = !prev || offline || visibilityChanged || newDay || JSON.stringify(prev.healthToday) !== JSON.stringify(ov.healthToday)
+          || prev.hasAnyHealth !== ov.hasAnyHealth;
+        if (visibilityChanged || newDay) discardHealth();
+        else if ((prev?.presence && !ov.presence) || (prev?.notice && !ov.notice)
+          || (prev?.place && (!ov.place || ov.place.latCell !== prev.place.latCell || ov.place.lonCell !== prev.place.lonCell))) {
+          invalidateReceipt();
+        }
         offline = false;
         loadingEl?.classList.add('hidden');
         errorEl?.classList.add('hidden');
