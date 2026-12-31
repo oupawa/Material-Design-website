@@ -495,6 +495,57 @@ function mapHcSleepStage(stageRaw: unknown): SleepStageKind | null {
   return null;
 }
 
+export interface ParsedSleepSession {
+  order: number;
+  recordId: string;
+  spanStart: number | null;
+  spanEnd: number | null;
+  asleepMinutes: number;
+  stages: SleepStageSpan[];
+}
+
+type IntervalCounts = Map<number, { end: number; count: number }>;
+export interface HealthDayParts {
+  stepsComplete?: boolean;
+  sleepComplete?: boolean;
+  exerciseComplete?: boolean;
+  steps?: IntervalCounts;
+  exercise?: IntervalCounts;
+  sleep?: ParsedSleepSession[];
+  heart?: Map<number, HeartAggregate>;
+}
+interface HeartAggregate {
+  date: string;
+  sum: number;
+  count: number;
+  min: number;
+  max: number;
+  seen: Set<number>;
+  complete?: boolean;
+}
+export interface HealthHistory {
+  day: (date: string) => HealthDayParts;
+}
+
+function totalIntervals(parts: IntervalCounts, max: number): number {
+  // One source may resend an interval or expand a running total from midnight.
+  // Prefer the wider interval; never add overlapping counts together.
+  let sum = 0;
+  let until = -Infinity;
+  for (const [start, value] of [...parts].sort((a, b) => a[0] - b[0])) {
+    if (start < until) continue;
+    until = value.end;
+    sum += value.count;
+  }
+  return Math.min(max, sum);
+}
+
+function rememberInterval(parts: IntervalCounts, start: number, end: number | null, count: number) {
+  const prev = parts.get(start);
+  const until = end && end > start ? end : start + 1;
+  if (!prev || prev.end <= until) parts.set(start, { end: until, count });
+}
+
 export interface NormalizedHealthIngest {
   daily: HealthDailyPoint[];
   sleepNights: SleepNight[];
@@ -544,7 +595,7 @@ function parseTimestampMs(raw: unknown): number | null {
  *    { timestamp, app_version, steps, sleep: [{ session_end_time, duration_seconds, stages }], heart_rate: [{ time, avg, min, max, bpm }], resting_heart_rate, exercise }
  * 3) AndroidX / TaskerHealthConnect raw Health Connect payloads (snake_case & camelCase, optional `records`/`data` wrapper).
  */
-export function sanitizeHealthPayload(raw: unknown, nowMs: number, tzOffsetMinutes = DEFAULT_STATUS_TZ_OFFSET_MIN): { ok: true; value: NormalizedHealthIngest } | { ok: false; error: string } {
+export function sanitizeHealthPayload(raw: unknown, nowMs: number, tzOffsetMinutes = DEFAULT_STATUS_TZ_OFFSET_MIN, history?: HealthHistory): { ok: true; value: NormalizedHealthIngest } | { ok: false; error: string } {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return { ok: false, error: 'Invalid JSON payload' };
   }
@@ -560,7 +611,12 @@ export function sanitizeHealthPayload(raw: unknown, nowMs: number, tzOffsetMinut
   const dailyMap = new Map<string, HealthDailyPoint>();
   const sleepMap = new Map<string, SleepNight>();
   const incrementalStepsSet = new Set<string>();
-  const hrBucketMap = new Map<number, { date: string; sum: number; count: number; min: number; max: number }>();
+  const hrBucketMap = new Map<number, HeartAggregate>();
+  const partsMap = new Map<string, HealthDayParts>();
+  const parts = (date: string) => {
+    if (!partsMap.has(date)) partsMap.set(date, history?.day(date) ?? {});
+    return partsMap.get(date)!;
+  };
 
   const touchDaily = (date: string): HealthDailyPoint => {
     let entry = dailyMap.get(date);
@@ -605,8 +661,7 @@ export function sanitizeHealthPayload(raw: unknown, nowMs: number, tzOffsetMinut
 
   // 3. Health Connect webhook `steps` records array
   if (Array.isArray(obj.steps)) {
-    const stepSums = new Map<string, number>();
-    const fullDayDates = new Set<string>();
+    const touched = new Set<string>();
     for (const item of obj.steps.slice(0, 5000)) {
       if (!item || typeof item !== 'object') continue;
       const r = item as Record<string, unknown>;
@@ -616,22 +671,24 @@ export function sanitizeHealthPayload(raw: unknown, nowMs: number, tzOffsetMinut
       const ts = startTs ?? endTs ?? parseTimestampMs(r.time);
       if (count === null || ts === null) continue;
       const dk = formatLocalDateKey(ts, tzOffsetMinutes);
-      stepSums.set(dk, (stepSums.get(dk) || 0) + count);
-      // Detect HC Webhook Daily aggregation (starts at local 00:00 or spans >= 12h)
-      if (startTs !== null) {
-        const localShifted = new Date(startTs + tzOffsetMinutes * 60_000);
-        const startsAtLocalMidnight = localShifted.getUTCHours() === 0 && localShifted.getUTCMinutes() === 0;
-        const longSpan = endTs !== null && endTs - startTs >= 12 * 3600_000;
-        if (startsAtLocalMidnight || longSpan) {
-          fullDayDates.add(dk);
-        }
+      const entry = touchDaily(dk);
+      const fullDay = startTs !== null && endTs !== null &&
+        startTs === endOfLocalDayMs(startTs, tzOffsetMinutes) + 1 - 86_400_000 &&
+        Math.abs(endTs - startTs - 86_400_000) <= 1000;
+      if (fullDay) {
+        entry.steps = count;
+      } else {
+        if (parts(dk).stepsComplete) continue;
+        const ranges = parts(dk).steps ??= new Map();
+        rememberInterval(ranges, ts, endTs, count);
+        touched.add(dk);
       }
     }
-    for (const [dk, sum] of stepSums) {
-      touchDaily(dk).steps = Math.min(250_000, sum);
-      if (!fullDayDates.has(dk)) {
-        incrementalStepsSet.add(dk);
-      }
+    for (const date of touched) {
+      const entry = touchDaily(date);
+      if (entry.steps !== null) continue;
+      entry.steps = totalIntervals(parts(date).steps!, 250_000);
+      incrementalStepsSet.add(date);
     }
   }
 
@@ -674,14 +731,6 @@ export function sanitizeHealthPayload(raw: unknown, nowMs: number, tzOffsetMinut
       : Array.isArray(obj.sleep)
         ? obj.sleep
         : [];
-  interface ParsedSleepSession {
-    order: number;
-    recordId: string;
-    spanStart: number | null;
-    spanEnd: number | null;
-    asleepMinutes: number;
-    stages: SleepStageSpan[];
-  }
   const sessionsByDate = new Map<string, ParsedSleepSession[]>();
   for (let idx = 0; idx < Math.min(rawSleepSessions.length, 200); idx++) {
     const sess = rawSleepSessions[idx];
@@ -755,6 +804,14 @@ export function sanitizeHealthPayload(raw: unknown, nowMs: number, tzOffsetMinut
   }
 
   for (const [dk, rawList] of sessionsByDate) {
+    if (touchDaily(dk).sleepMinutes !== null) {
+      delete parts(dk).sleep;
+      parts(dk).sleepComplete = true;
+      continue;
+    }
+    if (parts(dk).sleepComplete) continue;
+    const prior = parts(dk).sleep ?? [];
+    rawList.unshift(...prior);
     rawList.sort((a, b) => {
       const ta = a.spanStart ?? a.spanEnd ?? a.order;
       const tb = b.spanStart ?? b.spanEnd ?? b.order;
@@ -766,7 +823,9 @@ export function sanitizeHealthPayload(raw: unknown, nowMs: number, tzOffsetMinut
       let dupIdx = -1;
       for (let i = 0; i < kept.length; i++) {
         const cur = kept[i];
-        if (cand.recordId && cur.recordId && cand.recordId === cur.recordId) {
+        const undated = cand.spanStart === null && cand.spanEnd === null &&
+          cur.spanStart === null && cur.spanEnd === null && cand.order === cur.order;
+        if (undated || (cand.recordId && cur.recordId && cand.recordId === cur.recordId)) {
           dupIdx = i;
           break;
         }
@@ -800,6 +859,11 @@ export function sanitizeHealthPayload(raw: unknown, nowMs: number, tzOffsetMinut
       }
     }
 
+    parts(dk).sleep = kept.map(session => ({
+      ...session, recordId: '',
+      spanStart: session.spanStart === null ? null : Math.floor(session.spanStart / 60000) * 60000,
+      spanEnd: session.spanEnd === null ? null : Math.ceil(session.spanEnd / 60000) * 60000,
+    }));
     const totalAsleep = Math.min(1440, kept.reduce((acc, s) => acc + s.asleepMinutes, 0));
     if (totalAsleep > 0) {
       touchDaily(dk).sleepMinutes = totalAsleep;
@@ -825,20 +889,26 @@ export function sanitizeHealthPayload(raw: unknown, nowMs: number, tzOffsetMinut
   }
 
   // 6. Heart rate buckets (compact `heartRate`, Health Connect `heart_rate`, or TaskerHealthConnect `heartRate` records)
-  const addHrPoint = (ts: number, avg: number, minVal: number | null, maxVal: number | null, explicitDate?: unknown) => {
+  const addHrPoint = (ts: number, avg: number, minVal: number | null, maxVal: number | null, explicitDate?: unknown, complete = false) => {
     const bucketStart = Math.floor(ts / 1_800_000) * 1_800_000;
     const dk = isValidDateKey(explicitDate) ? explicitDate : formatLocalDateKey(bucketStart, tzOffsetMinutes);
     const lo = Math.min(minVal ?? avg, avg);
     const hi = Math.max(maxVal ?? avg, avg);
-    const b = hrBucketMap.get(bucketStart);
-    if (b) {
+    const buckets = parts(dk).heart ??= new Map();
+    const old = buckets.get(bucketStart);
+    const b: HeartAggregate = (!complete && old) || {
+      date: dk, sum: 0, count: 0, min: lo, max: hi, seen: new Set(), complete,
+    };
+    // Keep sums and sample identities, not individual heart rate readings.
+    if (complete || (!b.complete && !b.seen.has(ts))) {
+      b.seen.add(ts);
       b.sum += avg;
-      b.count += 1;
+      b.count++;
       b.min = Math.min(b.min, lo);
       b.max = Math.max(b.max, hi);
-    } else {
-      hrBucketMap.set(bucketStart, { date: dk, sum: avg, count: 1, min: lo, max: hi });
     }
+    buckets.set(bucketStart, b);
+    hrBucketMap.set(bucketStart, b);
   };
 
   const rawHrCompact = Array.isArray(obj.heartRate) ? obj.heartRate : Array.isArray(obj.heart_rate_buckets) ? obj.heart_rate_buckets : [];
@@ -865,7 +935,7 @@ export function sanitizeHealthPayload(raw: unknown, nowMs: number, tzOffsetMinut
     if (ts === null || avg === null) continue;
     const min = clampNullableNum(h.minBpm ?? h.min_bpm ?? h.min, 25, 240);
     const max = clampNullableNum(h.maxBpm ?? h.max_bpm ?? h.max, 25, 240);
-    addHrPoint(ts, avg, min, max, h.date);
+    addHrPoint(ts, avg, min, max, h.date, h.bucketStart != null || h.bucket_start != null);
   }
 
   if (Array.isArray(obj.heart_rate)) {
@@ -917,8 +987,8 @@ export function sanitizeHealthPayload(raw: unknown, nowMs: number, tzOffsetMinut
       : Array.isArray(obj.exercise)
         ? obj.exercise
         : [];
+  const exerciseDates = new Set<string>();
   if (rawExercise.length > 0) {
-    const exSums = new Map<string, number>();
     for (const rec of rawExercise.slice(0, 400)) {
       if (!rec || typeof rec !== 'object') continue;
       const r = rec as Record<string, unknown>;
@@ -935,13 +1005,31 @@ export function sanitizeHealthPayload(raw: unknown, nowMs: number, tzOffsetMinut
       const tsForDate = en ?? st ?? fallbackTs;
       if (mins === null || tsForDate === null) continue;
       const dk = formatLocalDateKey(tsForDate, tzOffsetMinutes);
-      exSums.set(dk, (exSums.get(dk) || 0) + mins);
+      if (touchDaily(dk).exerciseMinutes !== null || parts(dk).exerciseComplete) continue;
+      const intervals = parts(dk).exercise ??= new Map();
+      rememberInterval(intervals, st ?? tsForDate, en, mins);
+      exerciseDates.add(dk);
     }
-    for (const [dk, sum] of exSums) {
-      touchDaily(dk).exerciseMinutes = Math.min(1440, sum);
+    for (const dk of exerciseDates) {
+      touchDaily(dk).exerciseMinutes = totalIntervals(parts(dk).exercise!, 1440);
     }
   }
 
+  // Snapshot fields replace any outstanding partial history for the same field only.
+  for (const d of dailyMap.values()) {
+    if (d.steps !== null && !incrementalStepsSet.has(d.date)) {
+      delete parts(d.date).steps;
+      parts(d.date).stepsComplete = true;
+    }
+    if (d.exerciseMinutes !== null && !exerciseDates.has(d.date)) {
+      delete parts(d.date).exercise;
+      parts(d.date).exerciseComplete = true;
+    }
+    if (d.sleepMinutes !== null && !sessionsByDate.has(d.date)) {
+      delete parts(d.date).sleep;
+      parts(d.date).sleepComplete = true;
+    }
+  }
   const daily = Array.from(dailyMap.values()).sort((a, b) => a.date.localeCompare(b.date));
   const sleepNights = Array.from(sleepMap.values()).sort((a, b) => a.date.localeCompare(b.date));
   const heartRateBuckets: HeartRateBucket[] = Array.from(hrBucketMap.entries())
