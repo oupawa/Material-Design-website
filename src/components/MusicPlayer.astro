@@ -586,65 +586,90 @@ const initialLabel =
 )}
 
 <script>
-  let musicBooted = false;
-  let musicLoading: Promise<void> | null = null;
-  let musicCleanup: (() => void) | null = null;
-  let pendingOpen = false;
+  import type { SonettoMusicEngine } from '../utils/musicEngine';
+  import { musicShortcut } from '../utils/musicShortcuts';
 
-  function syncMusicRouteFlag() {
-    document.documentElement.dataset.routeMusic = window.location.pathname.startsWith('/music') ? 'true' : 'false';
-  }
+  // The player persists across Astro navigations. Only its pending UI belongs to a page.
+  let player: SonettoMusicEngine | undefined;
+  let loading: Promise<void> | undefined;
+  let pending: 'card' | 'fullscreen' | undefined;
+  const commands: Array<(engine: SonettoMusicEngine) => void> = [];
 
-  function bootMusicPlayer(openInitially = false) {
-    if (openInitially) pendingOpen = true;
-    if (musicBooted || musicLoading) return;
-    musicLoading = import('../scripts/musicPlayerRuntime')
+  function bootMusicPlayer() {
+    if (player || loading) return;
+    loading = import('../scripts/musicPlayerRuntime')
       .then(({ initMusicPlayer }) => {
-        musicBooted = true;
-        musicCleanup?.();
-        musicCleanup = null;
-        initMusicPlayer({ openInitially: pendingOpen });
-        pendingOpen = false;
+        player = initMusicPlayer({ openInitially: pending === 'card' });
+        if (!player) throw new Error('Music player unavailable');
+        // Only a mounted overlay with working close controls may lock scrolling.
+        if (pending === 'fullscreen') player.setFullscreenOpen(true);
+        for (const command of commands) command(player);
       })
-      .catch(() => {})
+      .catch(() => {
+        if (pending || commands.length) {
+          const api = (window as Window & { __LUMINA__?: { showSnackbar(message: string): void } }).__LUMINA__;
+          api?.showSnackbar('音乐播放器加载失败，请刷新页面后重试');
+        }
+      })
       .finally(() => {
-        musicLoading = null;
+        loading = undefined;
+        pending = undefined;
+        commands.length = 0;
       });
   }
 
   function setupLazyMusicPlayer() {
-    syncMusicRouteFlag();
+    const onMusicPage = window.location.pathname.startsWith('/music');
+    document.documentElement.dataset.routeMusic = String(onMusicPage);
     const root = document.getElementById('lumina-music-root');
-    if (!root || root.dataset.bound === 'true') return;
-
-    const hasExistingEngine = Boolean((window as unknown as Record<string, unknown>).__SONETTO_MUSIC_ENGINE__);
-    if (window.location.pathname.startsWith('/music') || hasExistingEngine) {
-      bootMusicPlayer(false);
-      return;
-    }
-
+    if (!root) return;
+    const getEngine = () => (window as Window & { __SONETTO_MUSIC__?: SonettoMusicEngine }).__SONETTO_MUSIC__;
+    if (onMusicPage || getEngine()) bootMusicPlayer();
     if (root.dataset.lazyBound === 'true') return;
     root.dataset.lazyBound = 'true';
 
-    const pillToggle = document.getElementById('music-pill-toggle');
-    const miniLyricBtn = document.getElementById('music-mini-lyric');
-
-    const onTriggerClick = () => {
-      if (musicBooted || root.dataset.bound === 'true') return;
-      bootMusicPlayer(true);
+    const requestCard = () => {
+      if (player) return; // The runtime owns the regular toggle once mounted.
+      pending = pending === 'card' ? undefined : 'card';
+      bootMusicPlayer();
     };
-    musicCleanup = () => {
-      pillToggle?.removeEventListener('click', onTriggerClick);
-      miniLyricBtn?.removeEventListener('click', onTriggerClick);
-    };
+    document.getElementById('music-pill-toggle')?.addEventListener('click', requestCard);
+    document.getElementById('music-mini-lyric')?.addEventListener('click', requestCard);
 
-    pillToggle?.addEventListener('click', onTriggerClick);
-    miniLyricBtn?.addEventListener('click', onTriggerClick);
+    function requestFullscreen(toggle: boolean) {
+      if (player) {
+        player.setFullscreenOpen(!toggle || !player.getSnapshot().isFullscreenOpen);
+        return;
+      }
+      pending = toggle && pending === 'fullscreen' ? undefined : 'fullscreen';
+      bootMusicPlayer();
+    }
+
+    window.addEventListener('lumina:open-music-fullscreen', () => requestFullscreen(false));
+    window.addEventListener('keydown', (event) => {
+      const command = musicShortcut(event, getEngine());
+      if (!command) return;
+      event.preventDefault();
+      if (command === 'fullscreen') requestFullscreen(true);
+      else if (player) command(player);
+      else {
+        commands.push(command);
+        bootMusicPlayer();
+      }
+    });
+
+    const cancelPending = () => {
+      pending = undefined;
+      commands.length = 0;
+    };
+    window.addEventListener('lumina:close-overlays', cancelPending);
+    document.addEventListener('astro:before-swap', cancelPending);
+    document.addEventListener('pointerdown', (event) => {
+      if (pending && !event.composedPath().includes(root)) pending = undefined;
+    });
   }
 
-  if (document.readyState !== 'loading') {
-    setupLazyMusicPlayer();
-  }
+  if (document.readyState !== 'loading') setupLazyMusicPlayer();
   document.addEventListener('astro:page-load', setupLazyMusicPlayer);
 </script>
 

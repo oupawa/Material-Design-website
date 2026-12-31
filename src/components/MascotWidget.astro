@@ -228,10 +228,10 @@ const serializedConfig = JSON.stringify({
     if (mascotBooted || mascotLoading) return;
     mascotLoading = import('../scripts/mascotRuntime')
       .then(({ initMascotWidget }) => {
+        initMascotWidget();
         mascotBooted = true;
         mascotCleanup?.();
         mascotCleanup = null;
-        initMascotWidget();
         while (queuedCommands.length > 0) {
           const ev = queuedCommands.shift();
           if (ev) {
@@ -239,7 +239,14 @@ const serializedConfig = JSON.stringify({
           }
         }
       })
-      .catch(() => {})
+      .catch(() => {
+        const requested = queuedCommands.some(({ detail }) => detail?.action !== 'auto-probe' && detail?.open !== false);
+        queuedCommands.length = 0;
+        if (requested) {
+          const api = (window as Window & { __LUMINA__?: { showSnackbar(message: string): void } }).__LUMINA__;
+          api?.showSnackbar('3D 模型组件加载失败，请刷新页面后重试');
+        }
+      })
       .finally(() => {
         mascotLoading = null;
       });
@@ -249,18 +256,20 @@ const serializedConfig = JSON.stringify({
     const root = document.getElementById('lumina-mascot-root');
     if (!root || root.dataset.bound === 'true') return;
 
-    if (shouldAutoBootMascot()) {
-      bootMascotWidget();
-      return;
-    }
-
     if (root.dataset.lazyBound === 'true') return;
     root.dataset.lazyBound = 'true';
 
     const onCommand = (ev: Event) => {
       if (mascotBooted) return;
       const customEv = ev as CustomEvent<{ action?: string; open?: boolean }>;
-      if (customEv.detail?.action === 'toggle-open' && customEv.detail?.open === false) return;
+      const { action, open } = customEv.detail ?? {};
+      // Coalesce explicit visibility changes before replay so a cancelled open
+      // cannot start a model download or resurrect the stage.
+      if ((action === 'toggle-open' && typeof open === 'boolean') || action === 'resize' || action === 'auto-probe') {
+        const previous = queuedCommands.findIndex(command => command.detail?.action === action);
+        if (previous !== -1) queuedCommands.splice(previous, 1);
+        if (action === 'toggle-open' && !open && !mascotLoading) return;
+      }
       queuedCommands.push(customEv);
       bootMascotWidget();
     };
@@ -276,6 +285,7 @@ const serializedConfig = JSON.stringify({
 
     window.addEventListener('lumina:mascot-command', onCommand);
     window.addEventListener('lumina:prefs-changed', onPrefs);
+    if (shouldAutoBootMascot()) bootMascotWidget();
   }
 
   if (document.readyState !== 'loading') {
