@@ -3,7 +3,10 @@
   "device": "Windows PC",
   "intervalSeconds": 25,
   "idleClearMinutes": 10,
-  "includeMedia": true,
+  "includeHardware": true,
+  "includeRunningApps": true,
+  "includeMedia": false,
+  "mediaSources": ["cloudmusic.exe", "QQMusic.exe", "Spotify.exe"],
   "apps": {
     "Antigravity": { "appId": "antigravity", "appName": "Antigravity", "category": "coding" },
     "Codex": { "appId": "codex", "appName": "Codex", "category": "coding" },

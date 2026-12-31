@@ -1,8 +1,8 @@
 <#
 .SYNOPSIS
   Sonetto_Library Windows Presence Agent (privacy-first, zero external binaries).
-  Reads ONLY allowlisted foreground process names (NEVER window titles),
-  optional SMTC media title/artist, and CPU/RAM percentages.
+  Reports allowlisted apps and optional hardware and player metadata.
+  -Once checks configuration locally without sending or changing the live sequence.
   Clears status automatically on screen lock, 10-minute idle, or exit.
 #>
 param(
@@ -19,19 +19,14 @@ if (-not (Test-Path -LiteralPath $ConfigPath)) {
   exit 1
 }
 
-$token = [Environment]::GetEnvironmentVariable($TokenEnvName, 'User')
-if (-not $token) { $token = [Environment]::GetEnvironmentVariable($TokenEnvName, 'Process') }
-if (-not $token) {
-  Write-Error "Environment variable $TokenEnvName is not set. Run: [Environment]::SetEnvironmentVariable('$TokenEnvName', '<token>', 'User')"
-  exit 1
-}
-
 $cfg = Get-Content -LiteralPath $ConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json
 $endpoint = [string]$cfg.endpoint
 $device = if ($cfg.device) { [string]$cfg.device } else { 'Windows PC' }
 $intervalSec = if ($cfg.intervalSeconds -ge 10) { [int]$cfg.intervalSeconds } else { 25 }
 $idleClearMin = if ($cfg.idleClearMinutes -ge 1) { [int]$cfg.idleClearMinutes } else { 10 }
-$includeMedia = ($cfg.includeMedia -ne $false)
+$includeMedia = ($cfg.includeMedia -eq $true)
+$includeHardware = ($cfg.includeHardware -ne $false)
+$includeRunningApps = ($cfg.includeRunningApps -ne $false)
 
 # Case-insensitive allowlist lookup map
 $script:appMap = @{}
@@ -40,6 +35,31 @@ if ($null -ne $cfg.apps) {
     $script:appMap[$prop.Name.ToLowerInvariant()] = $prop.Value
   }
 }
+
+$script:mediaSources = @{}
+if ($null -ne $cfg.mediaSources) {
+  foreach ($id in $cfg.mediaSources) {
+    if ($id -is [string] -and $id.Trim()) { $script:mediaSources[$id.Trim()] = $true }
+  }
+} else {
+  # Legacy rules explicitly list music players by process name.
+  foreach ($name in $script:appMap.Keys) {
+    if ($script:appMap[$name].category -eq 'music') {
+      $script:mediaSources[$name] = $true
+      $script:mediaSources["$name.exe"] = $true
+    }
+  }
+}
+if (-not [Uri]::IsWellFormedUriString($endpoint, [UriKind]::Absolute) -or ([Uri]$endpoint).Scheme -ne 'https') {
+  throw 'Configure an HTTPS status endpoint.'
+}
+if ($Once) {
+  Write-Output "Local check only. Apps: $($script:appMap.Count), media sources: $($script:mediaSources.Count), hardware: $includeHardware, background apps: $includeRunningApps. Nothing sent."
+  return
+}
+$token = [Environment]::GetEnvironmentVariable($TokenEnvName, 'User')
+if (-not $token) { $token = [Environment]::GetEnvironmentVariable($TokenEnvName, 'Process') }
+if (-not $token) { throw "Environment variable $TokenEnvName is not set." }
 
 Add-Type -TypeDefinition @"
 using System;
@@ -255,8 +275,10 @@ public static class SonettoWin32 {
 "@
 
 # Prime CPU baseline, init NVML once, and cache static OS label at startup (zero WMI calls in loop)
-$null = [SonettoWin32]::SampleCpuPercent()
-[SonettoWin32]::InitGpu()
+if ($includeHardware) {
+  $null = [SonettoWin32]::SampleCpuPercent()
+  [SonettoWin32]::InitGpu()
+}
 $script:osLabel = 'Windows'
 try {
   $cv = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction Stop
@@ -330,13 +352,12 @@ function Get-SystemLoad {
   }
 }
 
-function Test-IsBrowserMediaSource([string]$sourceAppId) {
-  if (-not $sourceAppId) { return $false }
-  return ($sourceAppId -match '(?i)(chrome|msedge|edge|firefox|arc|brave|opera|vivaldi|360se|360chrome|qqbrowser|sogouexplorer|browser|webview)')
+function Test-AllowedMediaSource([string]$sourceAppId) {
+  return ($sourceAppId -and $script:mediaSources.ContainsKey($sourceAppId))
 }
 
 function Get-SmtcMedia {
-  if (-not $includeMedia) { return $null }
+  if (-not $includeMedia -or $script:mediaSources.Count -eq 0) { return $null }
   try {
     $null = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager, Windows.Media.Control, ContentType = WindowsRuntime]
     $op = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync()
@@ -347,30 +368,20 @@ function Get-SmtcMedia {
     $mgr = $asTask.MakeGenericMethod([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]).Invoke($null, @($op)).GetAwaiter().GetResult()
     $sessions = $mgr.GetSessions()
     $chosen = $null
-    $fallbackNonBrowser = $null
     if ($null -ne $sessions) {
       foreach ($s in $sessions) {
-        # Never expose browser tab titles via SMTC for strict privacy
-        if (Test-IsBrowserMediaSource ([string]$s.SourceAppUserModelId)) { continue }
+        if (-not (Test-AllowedMediaSource ([string]$s.SourceAppUserModelId))) { continue }
         $st = $s.GetPlaybackInfo()
         if ($st.PlaybackStatus -eq [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionPlaybackStatus]::Playing) {
           $chosen = $s
           break
         }
-        if ($null -eq $fallbackNonBrowser) { $fallbackNonBrowser = $s }
-      }
-    }
-    if ($null -eq $chosen) {
-      $cur = $mgr.GetCurrentSession()
-      if ($null -ne $cur -and -not (Test-IsBrowserMediaSource ([string]$cur.SourceAppUserModelId))) {
-        $chosen = $cur
-      } else {
-        $chosen = $fallbackNonBrowser
       }
     }
     if ($null -eq $chosen) { return $null }
     $info = $chosen.GetPlaybackInfo()
     $playing = ($info.PlaybackStatus -eq [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionPlaybackStatus]::Playing)
+    if (-not $playing) { return $null }
     $propsOp = $chosen.TryGetMediaPropertiesAsync()
     $props = $asTask.MakeGenericMethod([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties]).Invoke($null, @($propsOp)).GetAwaiter().GetResult()
     if (-not $props.Title) { return $null }
@@ -429,12 +440,12 @@ function Get-RunningAllowlistedApps([string]$excludeAppId) {
   return ,$out.ToArray()
 }
 
-$script:seq = [int64][DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+$script:seq = [int64]0
 $script:lastSig = ''
 $script:lastSentAt = [DateTime]::MinValue
 
 function Send-Status([hashtable]$payload) {
-  $script:seq += 1
+  $script:seq = [Math]::Max([int64]($script:seq + 1), [DateTimeOffset]::UtcNow.ToUnixTimeSeconds())
   $payload['sequence'] = $script:seq
   $json = $payload | ConvertTo-Json -Depth 5 -Compress
   $headers = @{
@@ -444,36 +455,35 @@ function Send-Status([hashtable]$payload) {
   try {
     Invoke-RestMethod -Uri $endpoint -Method Post -Headers $headers -Body ([Text.Encoding]::UTF8.GetBytes($json)) -TimeoutSec 10 | Out-Null
     $script:lastSentAt = [DateTime]::UtcNow
+    return $true
   } catch {
-    # Silent retry on next cycle
+    return $false
   }
 }
-
-if ($Once) { Start-Sleep -Milliseconds 250 }
 
 try {
   do {
     $idleSec = [SonettoWin32]::GetIdleSeconds()
     $app = Get-AllowlistedApp
-    $isLocked = ($null -ne $app -and $app.locked -eq $true)
+    $isLocked = ($null -eq $app -or $app.locked -eq $true)
     $isIdle = ($idleSec -ge ($idleClearMin * 60))
 
     if ($isLocked -or $isIdle) {
       if ($script:lastSig -ne 'CLEAR') {
-        Send-Status @{ clear = $true }
-        $script:lastSig = 'CLEAR'
+        if (Send-Status @{ clear = $true }) { $script:lastSig = 'CLEAR' }
       }
     } else {
       $media = Get-SmtcMedia
       $appName = if ($null -ne $app -and $app.appName) { [string]$app.appName } else { $null }
       $appId = if ($null -ne $app -and $app.appId) { [string]$app.appId } else { $null }
       $category = if ($null -ne $app -and $app.category) { [string]$app.category } else { 'other' }
-      $runningApps = Get-RunningAllowlistedApps $appId
+      $runningApps = @()
+      if ($includeRunningApps) { $runningApps = Get-RunningAllowlistedApps $appId }
       $runSig = ($runningApps | ForEach-Object { $_.appId }) -join ','
-      $sig = "$appId|$runSig|$($media.title)|$($media.playing)"
+      $sig = "$appId|$runSig|$($media.title)|$($media.artist)|$($media.playing)"
       $elapsed = ([DateTime]::UtcNow - $script:lastSentAt).TotalSeconds
       if ($sig -ne $script:lastSig -or $elapsed -ge $intervalSec) {
-        $load = Get-SystemLoad
+        $load = if ($includeHardware) { Get-SystemLoad } else { $null }
         $body = @{
           online = $true
           device = $device
@@ -484,17 +494,16 @@ try {
         if ($runningApps.Count -gt 0) { $body['runningApps'] = $runningApps }
         if ($null -ne $media) { $body['media'] = $media }
         if ($null -ne $load) { $body['load'] = $load }
-        Send-Status $body
-        $script:lastSig = $sig
+        if (Send-Status $body) { $script:lastSig = $sig }
       }
     }
 
-    if ($Once) { break }
     Start-Sleep -Seconds 5
   } while ($true)
 } finally {
   [SonettoWin32]::ShutdownGpu()
-  if (-not $Once) {
-    Send-Status @{ clear = $true }
+  for ($attempt = 0; $attempt -lt 3; $attempt++) {
+    if (Send-Status @{ clear = $true }) { break }
+    Start-Sleep -Milliseconds 500
   }
 }
