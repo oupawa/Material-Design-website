@@ -15,13 +15,16 @@ import M3Snackbar from '../components/M3Snackbar.astro';
 import MobileNavBar from '../components/MobileNavBar.astro';
 import { galleryConfig, isPageEnabled, siteConfig, wallpaperConfig } from '../config';
 
+const R1999_BASE = 'https://gamecms-res.sl916.com/official_website_resource/50001/4/PICTURE/';
+const encodeSeedUrl = (url: string) => (url.startsWith(R1999_BASE) ? url.slice(R1999_BASE.length) : url);
 const r1999SeedPool = {
-  landscape: galleryConfig.reverse1999.fallbackWallpapers
+  b: R1999_BASE,
+  l: galleryConfig.reverse1999.fallbackWallpapers
     .filter((w) => w.orientation === 'landscape')
-    .map((w) => w.url),
-  portrait: galleryConfig.reverse1999.fallbackWallpapers
+    .map((w) => encodeSeedUrl(w.url)),
+  p: galleryConfig.reverse1999.fallbackWallpapers
     .filter((w) => w.orientation === 'portrait')
-    .map((w) => w.url),
+    .map((w) => encodeSeedUrl(w.url)),
 };
 
 interface Props {
@@ -114,19 +117,29 @@ const jsonLd = article
     <meta name="twitter:image" content={ogImage} />
     {!noindex && <script is:inline type="application/ld+json" set:html={JSON.stringify(jsonLd).replace(/</g, '\\u003c')} />}
 
-    <!-- Pure Google Sans Typography: Preloaded compact Google Sans Flex (70 KB) + Cloudflare edge-proxied Google Sans Code & Noto Sans SC -->
+    <!-- Pure Google Sans Typography: Preloaded compact Google Sans Flex (70 KB) + non-blocking Cloudflare edge-proxied Google Sans Code & Noto Sans SC -->
     <link rel="preload" href={googleSansFlexLatinUrl} as="font" type="font/woff2" crossorigin />
     <link
       id="sonetto-webfonts-css"
       rel="stylesheet"
       href="/api/fonts/css?set=main"
+      media="print"
       data-fallback="https://fonts.googleapis.com/css2?family=Google+Sans+Code:wght@300..800&family=Noto+Sans+SC:wght@100..900&display=swap"
     />
+    <noscript>
+      <link rel="stylesheet" href="/api/fonts/css?set=main" />
+    </noscript>
     <script is:inline>
       (function bindFontCssFallback() {
         var el = document.getElementById('sonetto-webfonts-css');
         if (!el || el.dataset.fbBound) return;
         el.dataset.fbBound = '1';
+        var activate = function () {
+          if (el.media !== 'all') el.media = 'all';
+        };
+        if (el.sheet) activate();
+        el.addEventListener('load', activate);
+        window.addEventListener('load', activate, { once: true });
         el.addEventListener('error', function () {
           var fb = el.getAttribute('data-fallback');
           if (fb && el.getAttribute('href') !== fb) el.setAttribute('href', fb);
@@ -280,12 +293,23 @@ const jsonLd = article
                 }
               }
 
+              var curFontCss = document.getElementById('sonetto-webfonts-css');
+              var nextFontCss = newDoc.getElementById('sonetto-webfonts-css');
+              if (curFontCss && nextFontCss && curFontCss.getAttribute('media') === 'all') {
+                nextFontCss.setAttribute('media', 'all');
+              }
+
               var activeBg = typeof window.__SONETTO_ACTIVE_BG__ === 'string' ? window.__SONETTO_ACTIVE_BG__ : '';
+              var nextWpMode = nextRoot.getAttribute('data-wallpaper') || '';
               if (activeBg && /^(https?:\/\/|\/|data:image\/)/i.test(activeBg)) {
-                var nextBgImg = newDoc.getElementById('global-wallpaper-img');
-                if (nextBgImg) nextBgImg.setAttribute('src', activeBg);
-                var nextHeroImg = newDoc.getElementById('hero-banner-img');
-                if (nextHeroImg) nextHeroImg.setAttribute('src', activeBg);
+                if (nextWpMode === 'fullscreen' || nextWpMode === 'translucent') {
+                  var nextBgImg = newDoc.getElementById('global-wallpaper-img');
+                  if (nextBgImg) nextBgImg.setAttribute('src', activeBg);
+                }
+                if (nextWpMode !== 'solid' && nextWpMode !== 'fullscreen') {
+                  var nextHeroImg = newDoc.getElementById('hero-banner-img');
+                  if (nextHeroImg) nextHeroImg.setAttribute('src', activeBg);
+                }
               }
 
               var curMeta = document.getElementById('site-theme-color');
@@ -346,7 +370,12 @@ const jsonLd = article
         try {
           var isMob = window.matchMedia('(max-width: 768px)').matches;
           var dev = isMob ? 'mobile' : 'pc';
-          var pool = isMob && r1999SeedPool.portrait.length ? r1999SeedPool.portrait : r1999SeedPool.landscape;
+          var expandSeed = function (arr) {
+            return arr.map(function (u) {
+              return u.indexOf('http') === 0 ? u : r1999SeedPool.b + u;
+            });
+          };
+          var pool = isMob && r1999SeedPool.p.length ? expandSeed(r1999SeedPool.p) : expandSeed(r1999SeedPool.l);
           var fromSeed = true;
           try {
             var cachedPoolRaw = localStorage.getItem('sonetto_r1999_pool_v1');
@@ -435,7 +464,10 @@ const jsonLd = article
           }
           if (!resolved || !/^(https?:\/\/|\/|data:image\/)/i.test(resolved)) return;
           window.__SONETTO_ACTIVE_BG__ = resolved;
-          if (bgImg) bgImg.setAttribute('src', resolved);
+          var activeWpMode = document.documentElement.dataset.wallpaper || '';
+          if (bgImg && (activeWpMode === 'fullscreen' || activeWpMode === 'translucent')) {
+            bgImg.setAttribute('src', resolved);
+          }
 
           // Apply cached or portrait-smart initial focal position synchronously before first paint
           var autoFocus = !(prefs && prefs.wallpaperAutoFocus === false);

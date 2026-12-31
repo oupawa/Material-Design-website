@@ -7,7 +7,6 @@ import {
   type M3ContrastLevel,
   type M3SchemeVariant,
 } from '../utils/m3Theme';
-import { extractCoverPalette } from '../utils/musicTheme';
 import {
   siteConfig,
   type FontPreset,
@@ -19,16 +18,15 @@ import {
 } from '../config/siteConfig';
 import { wallpaperConfig, type RandomWallpaperApiSource } from '../config/layoutConfig';
 import { galleryConfig } from '../config/galleryConfig';
-import { mascotConfig } from '../config/mascotConfig';
+import { MASCOT_DEFAULTS } from '../config/mascotDefaults';
 import { profileConfig } from '../config/profileConfig';
 import { translations } from '../i18n/translations';
 import {
   computeCoverObjectPosition,
-  detectImageFocalPoint,
   getCachedFocalPoint,
   getHeuristicFallbackFocal,
   type FocalPoint,
-} from '../utils/smartFocal';
+} from '../utils/smartFocalLite';
 
 export type AmbientWeatherMode = 'off' | 'reverse-storm';
 
@@ -99,9 +97,9 @@ export function getDefaultPrefs(): UserPrefs {
     font: siteConfig.layout.defaultFont,
     lang: siteConfig.lang,
     mascotAutoShow: false,
-    mascotScale: mascotConfig.defaultScale,
-    mascotFraming: mascotConfig.defaultFraming,
-    mascotSubtitleLang: mascotConfig.defaultSubtitleLang,
+    mascotScale: MASCOT_DEFAULTS.defaultScale,
+    mascotFraming: MASCOT_DEFAULTS.defaultFraming,
+    mascotSubtitleLang: MASCOT_DEFAULTS.defaultSubtitleLang,
     mascotPosX: null,
     mascotPosY: null,
     mascotSceneReact: true,
@@ -627,13 +625,36 @@ export function syncSmartWallpaperFraming(urlOverride?: string, prefsOverride?: 
   const dims = resolveCurrentImageNaturalSize(null);
   applyComputedFraming(url, getHeuristicFallbackFocal(dims.w, dims.h), prefs);
 
-  // Async pixel-level face/portrait recognition (cached in localStorage after first run)
+  // Async pixel-level face/portrait recognition (cached in localStorage after first run).
+  // Deferred until after initial load + idle so `/api/image-cors` never competes with LCP hero painting.
   const seq = ++focalRequestSeq;
-  detectImageFocalPoint(url, dims).then((detected) => {
+  const runDetect = () => {
     if (seq !== focalRequestSeq) return;
     if (getRandomBgWindow().__SONETTO_ACTIVE_BG__ !== url) return;
-    applyComputedFraming(url, detected);
-  });
+    void import('../utils/smartFocal').then(({ detectImageFocalPoint }) => {
+      if (seq !== focalRequestSeq) return;
+      if (getRandomBgWindow().__SONETTO_ACTIVE_BG__ !== url) return;
+      return detectImageFocalPoint(url, resolveCurrentImageNaturalSize(null)).then((detected) => {
+        if (seq !== focalRequestSeq) return;
+        if (getRandomBgWindow().__SONETTO_ACTIVE_BG__ !== url) return;
+        applyComputedFraming(url, detected);
+      });
+    });
+  };
+  const scheduleIdleDetect = () => {
+    const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number })
+      .requestIdleCallback;
+    if (typeof ric === 'function') {
+      ric(runDetect, { timeout: 2500 });
+    } else {
+      window.setTimeout(runDetect, 400);
+    }
+  };
+  if (document.readyState === 'complete') {
+    scheduleIdleDetect();
+  } else {
+    window.addEventListener('load', scheduleIdleDetect, { once: true });
+  }
 }
 
 let wpColorRequestSeq = 0;
@@ -705,6 +726,7 @@ export async function syncWallpaperMonetColor(
 
   const seq = ++wpColorRequestSeq;
   try {
+    const { extractCoverPalette } = await import('../utils/musicTheme');
     const palette = await extractCoverPalette(url, url);
     if (seq !== wpColorRequestSeq) return null;
     if (!palette?.seedHex) return null;
@@ -718,10 +740,23 @@ export async function syncWallpaperMonetColor(
   }
 }
 
+function wallpaperUsesBackdrop(mode: WallpaperMode): boolean {
+  return mode === 'fullscreen' || mode === 'translucent';
+}
+
+function wallpaperUsesHero(mode: WallpaperMode): boolean {
+  return mode !== 'solid' && mode !== 'fullscreen';
+}
+
 function setRenderedWallpaperElements(url: string, prefsOverride?: UserPrefs): void {
+  const activePrefs = prefsOverride || loadPrefs();
+  const needsBackdrop = wallpaperUsesBackdrop(activePrefs.wallpaper);
+  const heroImgEl = document.getElementById('hero-banner-img') as HTMLImageElement | null;
+  const needsHero = Boolean(heroImgEl) && wallpaperUsesHero(activePrefs.wallpaper);
+
   getRandomBgWindow().__SONETTO_ACTIVE_BG__ = url;
   const backdropImgEl = document.getElementById('global-wallpaper-img') as HTMLImageElement | null;
-  if (backdropImgEl) {
+  if (backdropImgEl && needsBackdrop) {
     if (!backdropImgEl.dataset.errBound) {
       backdropImgEl.dataset.errBound = 'true';
       backdropImgEl.addEventListener('error', () => {
@@ -739,8 +774,7 @@ function setRenderedWallpaperElements(url: string, prefsOverride?: UserPrefs): v
     }
   }
 
-  const heroImgEl = document.getElementById('hero-banner-img') as HTMLImageElement | null;
-  if (heroImgEl) {
+  if (heroImgEl && needsHero) {
     if (!heroImgEl.dataset.errBound) {
       heroImgEl.dataset.errBound = 'true';
       heroImgEl.addEventListener('error', () => {
@@ -758,8 +792,9 @@ function setRenderedWallpaperElements(url: string, prefsOverride?: UserPrefs): v
     }
   }
 
-  syncSmartWallpaperFraming(url, prefsOverride);
-  const activePrefs = prefsOverride || loadPrefs();
+  if (needsBackdrop || needsHero) {
+    syncSmartWallpaperFraming(url, activePrefs);
+  }
   if (activePrefs.wallpaperAutoColor) {
     void syncWallpaperMonetColor(url);
   }
@@ -1047,8 +1082,8 @@ export function applyPrefs(
 
   if (options?.mascotOnly) {
     const mascotScale = Math.max(
-      mascotConfig.minScale,
-      Math.min(mascotConfig.maxScale, Number.isFinite(prefs.mascotScale) ? prefs.mascotScale : mascotConfig.defaultScale)
+      MASCOT_DEFAULTS.minScale,
+      Math.min(MASCOT_DEFAULTS.maxScale, Number.isFinite(prefs.mascotScale) ? prefs.mascotScale : MASCOT_DEFAULTS.defaultScale)
     );
     root.style.setProperty('--md-mascot-scale', String(mascotScale / 100));
     if (persist) {
@@ -1122,8 +1157,8 @@ export function applyPrefs(
     // Google Sans Flex variable ROND axis (when font === 'rounded', push higher)
     root.style.setProperty('--md-font-rond', String(effectiveRond));
     const mascotScale = Math.max(
-      mascotConfig.minScale,
-      Math.min(mascotConfig.maxScale, Number.isFinite(prefs.mascotScale) ? prefs.mascotScale : mascotConfig.defaultScale)
+      MASCOT_DEFAULTS.minScale,
+      Math.min(MASCOT_DEFAULTS.maxScale, Number.isFinite(prefs.mascotScale) ? prefs.mascotScale : MASCOT_DEFAULTS.defaultScale)
     );
     root.style.setProperty('--md-mascot-scale', String(mascotScale / 100));
 
@@ -1137,33 +1172,48 @@ export function applyPrefs(
     root.style.setProperty('--md-wallpaper-pos-x', `${posX}%`);
     root.style.setProperty('--md-wallpaper-pos-y', `${posY}%`);
 
+    const pageRendersWallpaper =
+      wallpaperUsesBackdrop(prefs.wallpaper) ||
+      (Boolean(document.getElementById('hero-banner-img')) && wallpaperUsesHero(prefs.wallpaper)) ||
+      prefs.profileBgImage === '__wallpaper__' ||
+      prefs.wallpaperAutoColor;
+
     if (prefs.wallpaperImage === '__reverse1999__' || !prefs.wallpaperImage) {
       setRenderedWallpaperElements(getOrPickReverse1999Wallpaper(false), prefs);
-      // Sync full official Reverse: 1999 catalog (all landscape & portrait wallpapers) into localStorage.
-      // On a first-ever visit that painted from the 15-item SSR seed, seamlessly upgrade once the full pool arrives.
-      void loadLiveR1999Pool(false).then((pool) => {
-        const win = getRandomBgWindow();
-        const latest = loadPrefs();
-        if (
-          win.__SONETTO_R1999_FROM_SEED__ &&
-          pool.isLive &&
-          pool.total > galleryConfig.reverse1999.fallbackWallpapers.length &&
-          !latest.wallpaperLocked &&
-          (latest.wallpaperImage === '__reverse1999__' || !latest.wallpaperImage)
-        ) {
-          const device: 'pc' | 'mobile' = isMobileViewport() ? 'mobile' : 'pc';
-          const upgradedUrl = pickFromR1999Pool(pool, device, win.__SONETTO_R1999_BG__);
-          win.__SONETTO_R1999_BG__ = upgradedUrl;
-          win.__SONETTO_R1999_DEVICE__ = device;
-          win.__SONETTO_R1999_FROM_SEED__ = false;
-          win.__SONETTO_ACTIVE_BG__ = upgradedUrl;
-          setRenderedWallpaperElements(upgradedUrl, latest);
-          if (latest.profileBgImage === '__wallpaper__') {
-            setRenderedProfileBgElements(upgradedUrl, latest.profileBgPosY ?? 50);
-          }
-          window.dispatchEvent(new CustomEvent('lumina:wallpaper-resolved', { detail: { url: upgradedUrl } }));
+      // Sync full official Reverse: 1999 catalog (all landscape & portrait wallpapers) into localStorage
+      // only on pages that actually display the wallpaper, and gently after initial load.
+      if (pageRendersWallpaper) {
+        const syncPool = () => {
+          void loadLiveR1999Pool(false).then((pool) => {
+            const win = getRandomBgWindow();
+            const latest = loadPrefs();
+            if (
+              win.__SONETTO_R1999_FROM_SEED__ &&
+              pool.isLive &&
+              pool.total > galleryConfig.reverse1999.fallbackWallpapers.length &&
+              !latest.wallpaperLocked &&
+              (latest.wallpaperImage === '__reverse1999__' || !latest.wallpaperImage)
+            ) {
+              const device: 'pc' | 'mobile' = isMobileViewport() ? 'mobile' : 'pc';
+              const upgradedUrl = pickFromR1999Pool(pool, device, win.__SONETTO_R1999_BG__);
+              win.__SONETTO_R1999_BG__ = upgradedUrl;
+              win.__SONETTO_R1999_DEVICE__ = device;
+              win.__SONETTO_R1999_FROM_SEED__ = false;
+              win.__SONETTO_ACTIVE_BG__ = upgradedUrl;
+              setRenderedWallpaperElements(upgradedUrl, latest);
+              if (latest.profileBgImage === '__wallpaper__') {
+                setRenderedProfileBgElements(upgradedUrl, latest.profileBgPosY ?? 50);
+              }
+              window.dispatchEvent(new CustomEvent('lumina:wallpaper-resolved', { detail: { url: upgradedUrl } }));
+            }
+          });
+        };
+        if (document.readyState === 'complete') {
+          syncPool();
+        } else {
+          window.addEventListener('load', syncPool, { once: true });
         }
-      });
+      }
     } else if (prefs.wallpaperImage === '__random__') {
       const win = getRandomBgWindow();
       const device: 'pc' | 'mobile' = isMobileViewport() ? 'mobile' : 'pc';
@@ -1174,7 +1224,7 @@ export function applyPrefs(
         win.__SONETTO_RANDOM_SOURCE__ === activeSourceId
       ) {
         setRenderedWallpaperElements(win.__SONETTO_RANDOM_BG__, prefs);
-      } else {
+      } else if (pageRendersWallpaper) {
         fetchConcreteRandomWallpaper(false, activeSourceId).then((resolvedUrl) => {
           const latest = loadPrefs();
           if (latest.wallpaperImage === '__random__') {

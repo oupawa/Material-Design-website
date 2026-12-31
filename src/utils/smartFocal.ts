@@ -10,155 +10,32 @@
  *    above the Hero title text on mobile and never get clipped off the top/sides.
  */
 
-export interface FocalPoint {
-  /** Normalized horizontal focal center in [0, 1] */
-  x: number;
-  /** Normalized vertical focal center in [0, 1] */
-  y: number;
-  /** Natural image width if known */
-  w?: number;
-  /** Natural image height if known */
-  h?: number;
-  source: 'face' | 'saliency' | 'fallback';
-}
+import {
+  FOCAL_CACHE_KEY,
+  clampUnit as clamp,
+  computeCoverObjectPosition,
+  focalMemoryCache as memoryCache,
+  getCachedFocalPoint,
+  getHeuristicFallbackFocal,
+  hydrateFocalCacheFromStorage as hydrateCacheFromStorage,
+  normalizeFocalCacheKey as normalizeCacheKey,
+  persistFocalToStorage,
+  type FocalPoint,
+} from './smartFocalLite';
 
-interface CachedFocalRecord {
-  x: number;
-  y: number;
-  w?: number;
-  h?: number;
-  src: 'face' | 'saliency';
-  t: number;
-}
+export {
+  FOCAL_CACHE_KEY,
+  computeCoverObjectPosition,
+  getCachedFocalPoint,
+  getHeuristicFallbackFocal,
+  type FocalPoint,
+};
 
-export const FOCAL_CACHE_KEY = 'lumina_m3e_focal_cache_v1';
-const MAX_CACHE_ENTRIES = 120;
-
-const memoryCache = new Map<string, FocalPoint>();
 const inFlightCache = new Map<string, Promise<FocalPoint>>();
-let storageLoaded = false;
-
-function clamp(v: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, v));
-}
 
 function smoothstep(edge0: number, edge1: number, x: number): number {
   const t = clamp((x - edge0) / (edge1 - edge0 || 1), 0, 1);
   return t * t * (3 - 2 * t);
-}
-
-function normalizeCacheKey(url: string): string {
-  const trimmed = (url || '').trim();
-  if (!trimmed) return '';
-  // Avoid caching gigantic data URLs under full string key; hash prefix+length
-  if (trimmed.startsWith('data:image/')) {
-    return `data:${trimmed.length}:${trimmed.slice(0, 64)}:${trimmed.slice(-32)}`;
-  }
-  return trimmed;
-}
-
-function hydrateCacheFromStorage(): void {
-  if (storageLoaded || typeof window === 'undefined') return;
-  storageLoaded = true;
-  try {
-    const raw = localStorage.getItem(FOCAL_CACHE_KEY);
-    if (!raw) return;
-    const parsed = JSON.parse(raw) as Record<string, CachedFocalRecord>;
-    if (!parsed || typeof parsed !== 'object') return;
-    for (const [k, v] of Object.entries(parsed)) {
-      if (v && typeof v.x === 'number' && typeof v.y === 'number') {
-        memoryCache.set(k, {
-          x: clamp(v.x, 0.05, 0.95),
-          y: clamp(v.y, 0.05, 0.95),
-          w: typeof v.w === 'number' && v.w > 0 ? v.w : undefined,
-          h: typeof v.h === 'number' && v.h > 0 ? v.h : undefined,
-          source: v.src === 'face' ? 'face' : 'saliency',
-        });
-      }
-    }
-  } catch {
-    // Ignore storage read errors
-  }
-}
-
-function persistFocalToStorage(key: string, focal: FocalPoint): void {
-  if (typeof window === 'undefined' || !key || focal.source === 'fallback') return;
-  try {
-    const raw = localStorage.getItem(FOCAL_CACHE_KEY);
-    const parsed: Record<string, CachedFocalRecord> = raw ? JSON.parse(raw) : {};
-    parsed[key] = {
-      x: Math.round(focal.x * 1000) / 1000,
-      y: Math.round(focal.y * 1000) / 1000,
-      w: focal.w,
-      h: focal.h,
-      src: focal.source,
-      t: Date.now(),
-    };
-    const entries = Object.entries(parsed);
-    if (entries.length > MAX_CACHE_ENTRIES) {
-      entries.sort((a, b) => (b[1]?.t || 0) - (a[1]?.t || 0));
-      const trimmed = Object.fromEntries(entries.slice(0, MAX_CACHE_ENTRIES));
-      localStorage.setItem(FOCAL_CACHE_KEY, JSON.stringify(trimmed));
-    } else {
-      localStorage.setItem(FOCAL_CACHE_KEY, JSON.stringify(parsed));
-    }
-  } catch {
-    // Ignore quota errors
-  }
-}
-
-export function getCachedFocalPoint(url: string): FocalPoint | null {
-  hydrateCacheFromStorage();
-  const key = normalizeCacheKey(url);
-  if (!key) return null;
-  return memoryCache.get(key) || null;
-}
-
-/**
- * Compute portrait-aware default focal point before pixel analysis finishes or if offline.
- */
-export function getHeuristicFallbackFocal(naturalW?: number, naturalH?: number): FocalPoint {
-  const isPortrait = Boolean(naturalW && naturalH && naturalH > naturalW * 1.05);
-  return {
-    x: 0.5,
-    y: isPortrait ? 0.28 : 0.36,
-    w: naturalW,
-    h: naturalH,
-    source: 'fallback',
-  };
-}
-
-/**
- * Exact `object-fit: cover` math: solves for CSS `object-position` percentages `(0..100)`
- * so the image focal point `(focal.x, focal.y)` lands at the container's safe target `(targetX, targetY)`.
- */
-export function computeCoverObjectPosition(
-  naturalW: number,
-  naturalH: number,
-  boxW: number,
-  boxH: number,
-  focal: { x: number; y: number },
-  target: { x: number; y: number }
-): { x: number; y: number } {
-  if (naturalW <= 0 || naturalH <= 0 || boxW <= 0 || boxH <= 0) {
-    return {
-      x: Math.round(clamp(focal.x, 0, 1) * 1000) / 10,
-      y: Math.round(clamp(focal.y, 0, 1) * 1000) / 10,
-    };
-  }
-  const scale = Math.max(boxW / naturalW, boxH / naturalH);
-  const renW = naturalW * scale;
-  const renH = naturalH * scale;
-  const overX = renW - boxW;
-  const overY = renH - boxH;
-
-  const posX = overX > 1 ? clamp((focal.x * renW - target.x * boxW) / overX, 0, 1) : 0.5;
-  const posY = overY > 1 ? clamp((focal.y * renH - target.y * boxH) / overY, 0, 1) : 0.5;
-
-  return {
-    x: Math.round(posX * 1000) / 10,
-    y: Math.round(posY * 1000) / 10,
-  };
 }
 
 function loadCorsImage(src: string, useCrossOrigin: boolean, timeoutMs = 8000): Promise<HTMLImageElement> {

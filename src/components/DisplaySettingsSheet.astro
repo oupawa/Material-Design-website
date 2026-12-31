@@ -530,6 +530,8 @@ const mascotEnabled = siteConfig.features.mascot && mascotConfig.enabled;
                   id="bg-pos-preview-img"
                   src={wallpaperConfig.fullscreenImage}
                   alt="背景显示范围预览"
+                  loading="lazy"
+                  decoding="async"
                   referrerpolicy="no-referrer"
                   class="pointer-events-none h-full w-full object-cover"
                 />

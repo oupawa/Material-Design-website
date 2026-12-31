@@ -25,20 +25,34 @@ const exploreLinks = [
       <div class="hero-banner-visual relative h-[236px] w-full overflow-hidden rounded-t-[26px] sm:h-[320px] sm:rounded-t-[36px]">
         <img
           id="hero-banner-img"
-          src={wallpaperConfig.bannerImage}
+          data-fallback-src={wallpaperConfig.bannerImage}
           alt={wallpaperConfig.bannerTitle}
           referrerpolicy="no-referrer"
           class="h-full w-full object-cover"
           loading="eager"
           fetchpriority="high"
         />
+        <noscript>
+          <img
+            src={wallpaperConfig.bannerImage}
+            alt={wallpaperConfig.bannerTitle}
+            referrerpolicy="no-referrer"
+            class="h-full w-full object-cover"
+          />
+        </noscript>
         <script is:inline>
           (function syncHeroBannerImmediate() {
             try {
+              var wpMode = document.documentElement.dataset.wallpaper || '';
+              if (wpMode === 'solid' || wpMode === 'fullscreen') return;
               var active = typeof window.__SONETTO_ACTIVE_BG__ === 'string' ? window.__SONETTO_ACTIVE_BG__ : '';
               var el = document.getElementById('hero-banner-img');
-              if (el && active && /^(https?:\/\/|\/|data:image\/)/i.test(active)) {
-                el.setAttribute('src', active);
+              if (!el) return;
+              var target = active && /^(https?:\/\/|\/|data:image\/)/i.test(active)
+                ? active
+                : (el.getAttribute('data-fallback-src') || '');
+              if (target) {
+                el.setAttribute('src', target);
               }
             } catch (e) {}
           })();

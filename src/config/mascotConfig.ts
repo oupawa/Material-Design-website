@@ -1,8 +1,9 @@
 import type { MascotDialogueLine, MascotSubtitleLang } from '../data/mascotDialogues';
 import { MARSHA_LOBBY_DIALOGUES } from '../data/mascotDialogues';
+import { MASCOT_DEFAULTS, type MascotFramingMode } from './mascotDefaults';
 
-export type MascotFramingMode = 'upper' | 'full' | 'closeup';
-export type { MascotDialogueLine, MascotSubtitleLang };
+export type { MascotFramingMode, MascotDialogueLine, MascotSubtitleLang };
+export { MASCOT_DEFAULTS };
 
 export interface MascotConfig {
   enabled: boolean;
@@ -17,13 +18,6 @@ export interface MascotConfig {
 }
 
 export const mascotConfig: MascotConfig = {
-  enabled: true,
-  statusEndpoint: '/api/model-asset/status',
-  localDevModelUrl: '',
-  defaultFraming: 'upper',
-  defaultSubtitleLang: 'both',
-  defaultScale: 100,
-  minScale: 60,
-  maxScale: 160,
+  ...MASCOT_DEFAULTS,
   dialogues: MARSHA_LOBBY_DIALOGUES,
 };

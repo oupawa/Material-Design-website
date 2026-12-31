@@ -79,8 +79,9 @@ const initialHeaderPosY = profileConfig.headerPosY ?? 50;
         if (prefs.profileBgImage === '__custom__') {
           src = localStorage.getItem('lumina_m3e_profile_bg_v1') || '';
         } else if (prefs.profileBgImage === '__wallpaper__') {
+          var activeBg = typeof window.__SONETTO_ACTIVE_BG__ === 'string' ? window.__SONETTO_ACTIVE_BG__ : '';
           var bgImg = document.getElementById('global-wallpaper-img');
-          src = bgImg ? bgImg.getAttribute('src') || '' : '';
+          src = activeBg || (bgImg ? bgImg.getAttribute('src') || '' : '');
         } else if (/^(https?:\/\/|\/|data:image\/)/i.test(prefs.profileBgImage)) {
           src = prefs.profileBgImage;
         }
