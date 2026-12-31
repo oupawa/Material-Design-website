@@ -1,9 +1,12 @@
 ---
 import Icon from './Icon.astro';
 import ExpressiveShape from './ExpressiveShape.astro';
-import { navBarConfig, siteConfig } from '../config';
+import { isPageEnabled, navBarConfig, siteConfig } from '../config';
 
 const currentPath = Astro.url.pathname;
+const navItems = navBarConfig.items
+  .map((item) => ({ ...item, children: item.children?.filter((child) => isPageEnabled(child.href)) }))
+  .filter((item) => item.children ? item.children.length > 0 : item.href && isPageEnabled(item.href));
 
 function isActive(href?: string): boolean {
   if (!href) return false;
@@ -78,7 +81,7 @@ function getBadgeTone(key?: string, fallbackIdx = 0): string {
 
     <!-- Center: M3 Expressive Navigation Bar Pills (with adjacent gliding indicator & graceful click/hover menus) -->
     <nav class="m3e-nav-group hidden items-center gap-1 lg:flex" aria-label="主导航">
-      {navBarConfig.items.map((item) => {
+      {navItems.map((item) => {
         if (item.children && item.children.length > 0) {
           const childActive = item.children.some((c) => isActive(c.href));
           const menuId = `nav-menu-${item.key.replace(/[^a-z0-9]+/gi, '-')}`;
@@ -242,7 +245,7 @@ function getBadgeTone(key?: string, fallbackIdx = 0): string {
     </div>
 
     <div class="mobile-drawer-body flex-1 space-y-1.5 overflow-y-auto overscroll-contain px-1">
-      {navBarConfig.items.map((item, itemIdx) => {
+      {navItems.map((item, itemIdx) => {
         if (item.children) {
           return (
             <div class="pt-2.5">

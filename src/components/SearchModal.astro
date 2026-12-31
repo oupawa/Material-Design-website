@@ -1,5 +1,17 @@
 ---
 import Icon from './Icon.astro';
+import { siteConfig } from '../config/siteConfig';
+
+const { features } = siteConfig;
+const scopes = [
+  { id: 'all', label: '全部' },
+  { id: 'post', label: '文章' },
+  { id: 'moment', label: '动态', enabled: features.moments },
+  { id: 'rss', label: 'RSS', enabled: features.rss },
+  { id: 'anime', label: '追番', enabled: features.anime },
+  { id: 'project', label: '项目', enabled: features.projects },
+  { id: 'gallery', label: '展览室', enabled: features.gallery },
+].filter((scope) => scope.enabled !== false);
 ---
 
 <div
@@ -19,6 +31,7 @@ import Icon from './Icon.astro';
         <input
           id="lumina-search-input"
           type="search"
+          aria-label="搜索全站内容"
           autocomplete="off"
           data-i18n-placeholder="action.search"
           placeholder="搜索文章、动态、追番、开源项目或展览室..."
@@ -45,13 +58,18 @@ import Icon from './Icon.astro';
     <!-- M3 Expressive Scope Filter Chips (scrollable on mobile, gliding active pill) -->
     <div class="no-scrollbar shrink-0 overflow-x-auto px-3 pb-2.5 sm:px-4">
       <div id="search-scope-chips" class="m3e-chip-group inline-flex flex-nowrap items-center gap-1.5 sm:flex sm:flex-wrap" role="tablist" aria-label="搜索范围筛选">
-        <button id="search-scope-all" type="button" role="tab" aria-controls="lumina-search-results" data-scope="all" class="md3-chip active h-8 shrink-0 whitespace-nowrap px-3.5 text-xs" aria-selected="true">全部</button>
-        <button id="search-scope-post" type="button" role="tab" aria-controls="lumina-search-results" data-scope="post" class="md3-chip h-8 shrink-0 whitespace-nowrap px-3.5 text-xs" aria-selected="false">文章</button>
-        <button id="search-scope-moment" type="button" role="tab" aria-controls="lumina-search-results" data-scope="moment" class="md3-chip h-8 shrink-0 whitespace-nowrap px-3.5 text-xs" aria-selected="false">动态</button>
-        <button id="search-scope-rss" type="button" role="tab" aria-controls="lumina-search-results" data-scope="rss" class="md3-chip h-8 shrink-0 whitespace-nowrap px-3.5 text-xs" aria-selected="false">RSS</button>
-        <button id="search-scope-anime" type="button" role="tab" aria-controls="lumina-search-results" data-scope="anime" class="md3-chip h-8 shrink-0 whitespace-nowrap px-3.5 text-xs" aria-selected="false">追番</button>
-        <button id="search-scope-project" type="button" role="tab" aria-controls="lumina-search-results" data-scope="project" class="md3-chip h-8 shrink-0 whitespace-nowrap px-3.5 text-xs" aria-selected="false">项目</button>
-        <button id="search-scope-gallery" type="button" role="tab" aria-controls="lumina-search-results" data-scope="gallery" class="md3-chip h-8 shrink-0 whitespace-nowrap px-3.5 text-xs" aria-selected="false">展览室</button>
+        {scopes.map(({ id, label }) => (
+          <button
+            id={`search-scope-${id}`}
+            type="button"
+            role="tab"
+            aria-controls="lumina-search-results"
+            data-scope={id}
+            class:list={['md3-chip h-8 shrink-0 whitespace-nowrap px-3.5 text-xs', id === 'all' && 'active']}
+            aria-selected={id === 'all' ? 'true' : 'false'}
+            tabindex={id === 'all' ? 0 : -1}
+          >{label}</button>
+        ))}
       </div>
     </div>
 
@@ -65,7 +83,8 @@ import Icon from './Icon.astro';
 
     <!-- Borderless Tonal Footer Status -->
     <div class="flex shrink-0 items-center justify-between bg-surface-container/75 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2.5 text-[11px] font-medium text-on-surface-variant sm:px-5 sm:pb-2.5">
-      <span id="search-engine-status" class="m3e-tabular truncate">Pagefind</span>
+      <span id="search-engine-status" role="status" class="m3e-tabular">正在加载索引…</span>
+      <button id="search-retry-btn" type="button" class="hidden min-h-12 shrink-0 rounded-full px-4 text-sm font-bold text-primary hover:bg-primary-container">重试</button>
     </div>
   </div>
 </div>
@@ -95,65 +114,10 @@ import Icon from './Icon.astro';
   import { createFocusTrapController } from '../utils/focusTrap';
   import { readAllCachedRssSearchItems } from '../utils/rssClient';
 
-  interface SiteIndexItem {
-    type?: string;
-    title: string;
-    url: string;
-    excerpt: string;
-    category: string;
-    tags: string[];
-    date: string;
-    body?: string;
-  }
+  import { isPageEnabled, siteConfig } from '../config/siteConfig';
+  import { createSearchSources, filterSearchItems, type PagefindItem, type SiteIndexItem } from '../utils/searchSources';
 
-  let pagefindMod: any = null;
-  let siteIndex: SiteIndexItem[] | null = null;
-  let enginePromise: Promise<void> | null = null;
-
-  function syncSearchEngineStatus() {
-    const statusEl = document.getElementById('search-engine-status');
-    if (statusEl && siteIndex !== null) {
-      statusEl.textContent = `共收录 ${siteIndex.length} 条`;
-    }
-  }
-
-  async function ensureSearchEngine() {
-    if (enginePromise) {
-      await enginePromise;
-      syncSearchEngineStatus();
-      return;
-    }
-    enginePromise = (async () => {
-      const [pfResult, jsonResult] = await Promise.allSettled([
-        (async () => {
-          const pfPath = '/pagefind/pagefind.js';
-          const mod = await import(/* @vite-ignore */ pfPath);
-          await mod.init();
-          return mod;
-        })(),
-        fetch('/search-index.json').then((r) => {
-          if (!r.ok) throw new Error(`HTTP ${r.status}`);
-          return r.json() as Promise<SiteIndexItem[]>;
-        }),
-      ]);
-
-      if (pfResult.status === 'fulfilled' && pfResult.value) {
-        pagefindMod = pfResult.value;
-      }
-      if (jsonResult.status === 'fulfilled' && Array.isArray(jsonResult.value)) {
-        siteIndex = jsonResult.value;
-      } else {
-        siteIndex = [];
-        // Allow retry on next modal open if both search engines failed transiently
-        if (!pagefindMod) {
-          enginePromise = null;
-        }
-      }
-
-      syncSearchEngineStatus();
-    })();
-    return enginePromise;
-  }
+  const sources = createSearchSources();
 
   function escapeHtml(str: string): string {
     return str
@@ -216,7 +180,7 @@ import Icon from './Icon.astro';
     { title: '图片展览室', url: '/gallery#reverse-1999', icon: 'photo_library', tone: 'tone-mix-st' },
     { title: '追番清单', url: '/anime', icon: 'movie', tone: 'tone-mix-pt' },
     { title: '动态', url: '/moments', icon: 'bolt', tone: 'tone-tertiary' },
-  ];
+  ].filter((link) => isPageEnabled(link.url));
 
   function setupSearchModal() {
     const backdrop = document.getElementById('search-modal-backdrop');
@@ -230,6 +194,9 @@ import Icon from './Icon.astro';
     const clearBtn = document.getElementById('clear-search-btn');
     const input = document.getElementById('lumina-search-input') as HTMLInputElement | null;
     const resultsEl = document.getElementById('lumina-search-results');
+    const status = document.getElementById('search-engine-status');
+    const retry = document.getElementById('search-retry-btn');
+    if (!status || !retry || !input || !resultsEl) return;
     const scopeButtons = Array.from(
       backdrop.querySelectorAll<HTMLButtonElement>('#search-scope-chips [data-scope]')
     );
@@ -249,6 +216,8 @@ import Icon from './Icon.astro';
       scopeButtons.forEach((b) => {
         const isAct = (b.dataset.scope || 'all') === nextScope;
         b.classList.toggle('active', isAct);
+        b.tabIndex = isAct ? 0 : -1;
+        if (isAct) resultsEl.setAttribute('aria-labelledby', b.id);
         b.setAttribute('aria-selected', isAct ? 'true' : 'false');
       });
     };
@@ -304,15 +273,13 @@ import Icon from './Icon.astro';
     };
 
     const getMergedIndex = (): SiteIndexItem[] => {
-      const base = siteIndex || [];
-      const cachedRss = readAllCachedRssSearchItems();
+      const base = (sources.items ?? []).filter((item) => isPageEnabled(item.url));
+      const cachedRss = siteConfig.features.rss ? readAllCachedRssSearchItems() : [];
       return cachedRss.length > 0 ? [...base, ...cachedRss] : base;
     };
 
-    const renderEmptyOverview = () => {
-      if (!resultsEl) return;
-      const merged = getMergedIndex();
-      if (activeScope !== 'all' && merged.length > 0) {
+    const renderEmptyOverview = (merged: SiteIndexItem[]) => {
+      if (activeScope !== 'all') {
         const scoped = merged.filter((item) => item.type === activeScope).slice(0, 12);
         renderSiteItems(scoped, '当前分类收录');
         return;
@@ -349,81 +316,79 @@ import Icon from './Icon.astro';
       resultsEl.innerHTML = `${recentHtml}${quickHtml}`;
     };
 
-    const runQuery = async () => {
-      if (!resultsEl || !input) return;
+    const syncStatus = () => {
+      const { items, fullText } = sources;
+      retry.classList.toggle('hidden', Boolean(items && fullText));
+      if (!items) {
+        status.textContent = fullText ? '分类索引不可用，可使用全部范围搜索' : '搜索索引暂时不可用';
+      } else {
+        status.textContent = fullText ? `共收录 ${items.length} 条` : '全文索引不可用，已切换到站内匹配';
+      }
+    };
+
+    const renderUnavailable = () => {
+      const message = sources.fullText
+        ? '当前分类暂时无法加载，请切换到全部范围或重试。'
+        : '搜索索引加载失败，请检查网络连接后重试。';
+      resultsEl.innerHTML = `
+        <div class="flex flex-col items-center gap-3 rounded-[20px] bg-surface-container px-5 py-9 text-center">
+          <span class="m3e-icon-badge tone-neutral h-12 w-12">${svgIcon('search', 22)}</span>
+          <p class="text-sm font-semibold text-on-surface">${message}</p>
+        </div>`;
+      // Keep the same keyboard-accessible action next to a blocking error.
+      resultsEl.firstElementChild?.append(retry);
+    };
+
+    const runQuery = async (reload = false) => {
+      window.clearTimeout(debounceTimer);
       const q = input.value.trim();
       clearBtn?.classList.toggle('hidden', q.length === 0);
-
       const seq = ++searchSeq;
-      if (!siteIndex) {
-        renderLoading('正在加载站点索引...');
-        await ensureSearchEngine();
-        if (seq !== searchSeq) return;
+      const isCurrent = () => !signal.aborted && seq === searchSeq;
+
+      if (resultsEl.contains(retry)) status.after(retry);
+      const loading = reload ? sources.load() : sources.loading;
+      if (loading) {
+        retry.classList.add('hidden');
+        status.textContent = '正在加载索引…';
+        renderLoading('正在加载站点索引…');
+        await loading;
+        if (!isCurrent()) return;
       }
 
+      syncStatus();
+      const merged = getMergedIndex();
+      const canQuery = () => sources.items || (activeScope === 'all' && sources.fullText);
       if (!q) {
-        renderEmptyOverview();
+        if (!canQuery() && !merged.some((item) => activeScope === 'all' || item.type === activeScope)) {
+          renderUnavailable();
+          return;
+        }
+        renderEmptyOverview(merged);
         return;
       }
 
-      // If filtering by specific scope or Pagefind unavailable, use structured siteIndex + cached RSS
-      const mergedPool = getMergedIndex();
-      if (activeScope !== 'all' || !pagefindMod) {
-        const kw = q.toLowerCase();
-        const pool = mergedPool.filter((item) => activeScope === 'all' || item.type === activeScope);
-        const matched = pool
-          .filter(
-            (item) =>
-              item.title.toLowerCase().includes(kw) ||
-              item.excerpt.toLowerCase().includes(kw) ||
-              item.category.toLowerCase().includes(kw) ||
-              item.tags.some((t) => t.toLowerCase().includes(kw)) ||
-              (item.body || '').toLowerCase().includes(kw)
-          )
-          .slice(0, 14);
-
-        if (matched.length === 0) {
-          renderNoResults(
-            `未找到与「${q}」相关的内容`,
-            activeScope !== 'all' ? '重置关键词与范围' : '清空搜索词'
-          );
-          return;
+      let items: PagefindItem[] = [];
+      if (activeScope === 'all' && sources.fullText) {
+        renderLoading('正在检索全文…');
+        try {
+          const search = await sources.fullText.search(q);
+          if (!isCurrent()) return;
+          const matches = await Promise.all(search.results.slice(0, 10).map((hit) => hit.data()));
+          if (!isCurrent()) return;
+          items = matches.filter((hit) => isPageEnabled(hit.url));
+        } catch {
+          if (!isCurrent()) return;
+          sources.discardFullText();
+          syncStatus();
         }
-        renderSiteItems(matched, '匹配结果');
-        return;
       }
 
-      renderLoading(`正在检索「${q}」...`);
-      let items: any[] = [];
-      try {
-        const search = await pagefindMod.search(q);
-        if (seq !== searchSeq) return;
-        items = await Promise.all(search.results.slice(0, 10).map((r: any) => r.data()));
-        if (seq !== searchSeq) return;
-      } catch {
-        // Gracefully degrade to structured siteIndex + cached RSS if WASM/Pagefind fails
-        pagefindMod = null;
-        if (seq !== searchSeq) return;
-        items = [];
-      }
-
-      if (items.length === 0) {
-        // Fallback to structured siteIndex + cached RSS in case query matches JSON or RSS issues
-        const kw = q.toLowerCase();
-        const fallbackHits = mergedPool
-          .filter(
-            (item) =>
-              item.title.toLowerCase().includes(kw) ||
-              item.excerpt.toLowerCase().includes(kw) ||
-              item.tags.some((t) => t.toLowerCase().includes(kw)) ||
-              (item.body || '').toLowerCase().includes(kw)
-          )
-          .slice(0, 10);
-        if (fallbackHits.length > 0) {
-          renderSiteItems(fallbackHits, '站内匹配结果');
-          return;
-        }
-        renderNoResults(`未找到与「${q}」相关的内容`, '清空搜索词');
+      if (!items.length) {
+        const matches = filterSearchItems(merged, q, activeScope);
+        if (matches.length) renderSiteItems(matches, '站内匹配结果');
+        else if (!canQuery()) renderUnavailable();
+        else renderNoResults(`未找到与「${q}」相关的内容`, activeScope === 'all' ? '清空搜索词' : '重置关键词与范围');
         return;
       }
 
@@ -435,7 +400,7 @@ import Icon from './Icon.astro';
         <div class="m3e-seg-group surface-mid">
           ${items
             .map(
-              (item: any) => `
+              (item) => `
             <a href="${escapeHtml(item.url)}" class="search-result-link m3e-seg-item flex min-h-[68px] items-center gap-3.5 py-3 pl-3.5 pr-4">
               <span class="m3e-icon-badge tone-primary h-10 w-10">${svgIcon('article', 18)}</span>
               <div class="min-w-0 flex-1">
@@ -451,18 +416,19 @@ import Icon from './Icon.astro';
 
     const focusTrap = createFocusTrapController(backdrop);
 
-    const openModal = async () => {
+    const openModal = () => {
       window.dispatchEvent(new CustomEvent('lumina:close-overlays', { detail: { except: 'search-modal' } }));
       getApi()?.lockPageScroll?.('search-modal');
       backdrop.dataset.open = 'true';
       backdrop.setAttribute('aria-hidden', 'false');
       focusTrap.activate(input);
-      await ensureSearchEngine();
-      void runQuery();
+      void runQuery(true);
     };
 
     const closeModal = (restoreFocus = true) => {
       if (backdrop.dataset.open !== 'true') return;
+      window.clearTimeout(debounceTimer);
+      searchSeq++;
       backdrop.dataset.open = 'false';
       backdrop.setAttribute('aria-hidden', 'true');
       focusTrap.deactivate(restoreFocus);
@@ -474,7 +440,6 @@ import Icon from './Icon.astro';
         'click',
         () => {
           setScope(btn.dataset.scope || 'all');
-          if (resultsEl && btn.id) resultsEl.setAttribute('aria-labelledby', btn.id);
           void runQuery();
         },
         { signal }
@@ -492,13 +457,17 @@ import Icon from './Icon.astro';
             const target = scopeButtons[nextIdx];
             target.focus();
             setScope(target.dataset.scope || 'all');
-            if (resultsEl && target.id) resultsEl.setAttribute('aria-labelledby', target.id);
             void runQuery();
           }
         },
         { signal }
       );
     });
+
+    retry.addEventListener('click', () => {
+      input.focus();
+      void runQuery(true);
+    }, { signal });
 
     clearBtn?.addEventListener(
       'click',
@@ -534,6 +503,7 @@ import Icon from './Icon.astro';
     input?.addEventListener(
       'input',
       () => {
+        searchSeq++;
         clearBtn?.classList.toggle('hidden', input.value.trim().length === 0);
         window.clearTimeout(debounceTimer);
         debounceTimer = window.setTimeout(() => {

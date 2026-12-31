@@ -13,7 +13,7 @@ import AmbientWeatherLayer from '../components/AmbientWeatherLayer.astro';
 import FloatingActions from '../components/FloatingActions.astro';
 import M3Snackbar from '../components/M3Snackbar.astro';
 import MobileNavBar from '../components/MobileNavBar.astro';
-import { galleryConfig, siteConfig, wallpaperConfig } from '../config';
+import { galleryConfig, isPageEnabled, siteConfig, wallpaperConfig } from '../config';
 
 const r1999SeedPool = {
   landscape: galleryConfig.reverse1999.fallbackWallpapers
@@ -41,9 +41,10 @@ const {
   article = false,
   publishedTime,
   updatedTime,
-  noindex = false,
+  noindex: requestedNoindex = false,
 } = Astro.props;
 
+const noindex = requestedNoindex || !isPageEnabled(Astro.url.pathname);
 const fullTitle = title ? `${title} · ${siteConfig.title}` : `${siteConfig.title} — ${siteConfig.subtitle}`;
 const canonicalURL = new URL(Astro.url.pathname, siteConfig.url);
 const ogImage = new URL(image, siteConfig.url);
@@ -484,7 +485,7 @@ const jsonLd = article
     <MobileNavBar />
 
     <DisplaySettingsSheet />
-    <SearchModal />
+    {siteConfig.features.search && <SearchModal />}
     <MusicPlayer />
     <AmbientWeatherLayer />
     <MascotWidget />

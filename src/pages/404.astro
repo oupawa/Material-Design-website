@@ -2,13 +2,14 @@
 import BaseLayout from '../layouts/BaseLayout.astro';
 import Icon from '../components/Icon.astro';
 import ExpressiveShape from '../components/ExpressiveShape.astro';
+import { isPageEnabled, siteConfig } from '../config';
 
 const recoveryLinks = [
   { href: '/', label: '首页', icon: 'home', tone: 'tone-primary' },
   { href: '/archive', label: '归档', icon: 'inventory', tone: 'tone-secondary' },
   { href: '/moments', label: '动态', icon: 'bolt', tone: 'tone-tertiary' },
   { href: '/gallery', label: '图片展览室', icon: 'photo_library', tone: 'tone-mix-st' },
-];
+].filter((link) => isPageEnabled(link.href));
 ---
 
 <BaseLayout title="404 · 页面未找到" description="抱歉，您访问的页面不存在或已被移动。" noindex>
@@ -24,10 +25,12 @@ const recoveryLinks = [
         页面不存在或已被移动。
       </p>
       <div class="mt-6 flex flex-wrap items-center justify-center gap-3">
-        <button id="notfound-search-btn" type="button" class="md3-btn md3-btn-filled">
-          <Icon name="search" size={18} />
-          <span>搜索全站</span>
-        </button>
+        {siteConfig.features.search && (
+          <button id="notfound-search-btn" type="button" class="md3-btn md3-btn-filled">
+            <Icon name="search" size={18} />
+            <span>搜索全站</span>
+          </button>
+        )}
         <a href="/" class="md3-btn md3-btn-tonal">
           <Icon name="home" size={18} />
           <span>返回首页</span>

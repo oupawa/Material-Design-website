@@ -102,3 +102,12 @@ export const siteConfig: SiteConfig = {
     umamiSrc: '',
   },
 };
+
+// Section switches control discovery, not access. Existing bookmarks remain valid.
+const sections = ['moments', 'gallery', 'anime', 'projects', 'friends', 'sponsor', 'rss'] as const;
+
+export function isPageEnabled(href: string, features = siteConfig.features): boolean {
+  const path = href.split(/[?#]/, 1)[0];
+  const section = sections.find((key) => path === `/${key}` || path.startsWith(`/${key}/`));
+  return !section || features[section];
+}

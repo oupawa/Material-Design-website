@@ -1,5 +1,5 @@
 ---
-import { footerConfig, siteConfig } from '../config';
+import { footerConfig, isPageEnabled, siteConfig } from '../config';
 
 const currentYear = new Date().getFullYear();
 const yearLabel = currentYear > siteConfig.startYear ? `${siteConfig.startYear}–${currentYear}` : `${siteConfig.startYear}`;
@@ -52,7 +52,7 @@ const yearLabel = currentYear > siteConfig.startYear ? `${siteConfig.startYear}�
       </div>
 
       <nav class="flex flex-wrap items-center justify-center gap-2 md:justify-end" aria-label="页脚链接">
-        {footerConfig.links.map((link) => (
+        {footerConfig.links.filter((link) => isPageEnabled(link.href)).map((link) => (
           <a
             href={link.href}
             target={link.external ? '_blank' : undefined}

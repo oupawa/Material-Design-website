@@ -1,8 +1,9 @@
 import type { APIRoute } from 'astro';
 import { formatDate, getPublishedMoments, getPublishedPosts } from '../utils/posts';
-import { animeConfig, friendsConfig, galleryConfig, musicConfig, projectsConfig, rssConfig } from '../config';
+import { animeConfig, friendsConfig, galleryConfig, isPageEnabled, musicConfig, projectsConfig, rssConfig, siteConfig } from '../config';
 
 export const GET: APIRoute = async () => {
+  if (!siteConfig.features.search) return Response.json([]);
   const [posts, moments] = await Promise.all([getPublishedPosts(), getPublishedMoments()]);
 
   const items = [
@@ -95,7 +96,7 @@ export const GET: APIRoute = async () => {
     })),
   ];
 
-  return new Response(JSON.stringify(items), {
+  return new Response(JSON.stringify(items.filter((item) => isPageEnabled(item.url))), {
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
     },

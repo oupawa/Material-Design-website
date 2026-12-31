@@ -5,7 +5,7 @@ import sitemap from '@astrojs/sitemap';
 import tailwindcss from '@tailwindcss/vite';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
-import { siteConfig } from './src/config/siteConfig.ts';
+import { isPageEnabled, siteConfig } from './src/config/siteConfig.ts';
 
 export default defineConfig({
   site: siteConfig.url,
@@ -19,6 +19,7 @@ export default defineConfig({
     mdx(),
     sitemap({
       filter: (page) =>
+        isPageEnabled(new URL(page).pathname) &&
         !page.endsWith('/admin/') &&
         !page.endsWith('/admin') &&
         !page.endsWith('/verify/') &&

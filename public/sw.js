@@ -18,6 +18,26 @@ const BYPASS_PREFIXES = [
 ];
 
 const IMMUTABLE_PREFIXES = ['/_astro/', '/api/fonts/file'];
+const SEARCH_ENTRIES = new Set(['/pagefind/pagefind-entry.json', '/pagefind/pagefind.js', '/search-index.json']);
+
+// Older installs cached a new ?ts= manifest on every search. Keep the latest
+// offline copy without discarding previously visited articles and index shards.
+async function migrateSearchEntries() {
+  const cache = await caches.open(CACHE_NAME);
+  const keys = await cache.keys();
+  for (const path of SEARCH_ENTRIES) {
+    const old = keys.filter((request) => {
+      const url = new URL(request.url);
+      return url.origin === self.location.origin && url.pathname === path && url.search;
+    });
+    if (!old.length) continue;
+    if (!(await cache.match(path))) {
+      const latest = await cache.match(old[old.length - 1]);
+      if (latest) await cache.put(path, latest);
+    }
+    await Promise.all(old.map((request) => cache.delete(request)));
+  }
+}
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -50,6 +70,7 @@ self.addEventListener('activate', (event) => {
             .map((k) => caches.delete(k))
         )
       )
+      .then(() => migrateSearchEntries().catch(() => {}))
       .then(() => self.clients.claim())
   );
 });
@@ -72,6 +93,25 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
 
   if (BYPASS_PREFIXES.some((prefix) => url.pathname === prefix || url.pathname.startsWith(`${prefix}/`) || url.pathname.startsWith(prefix))) {
+    return;
+  }
+
+  // Keep cache-busting parameters on the network, never in the offline key.
+  // Hashed Pagefind shards retain their full names and the normal SWR policy.
+  if (SEARCH_ENTRIES.has(url.pathname)) {
+    event.respondWith((async () => {
+      const cache = await caches.open(CACHE_NAME).catch(() => null);
+      let response;
+      try {
+        response = await fetch(req);
+      } catch {
+        return (await cache?.match(url.pathname)) || Response.error();
+      }
+      if (cache && isCacheableResponse(response)) {
+        await cache.put(url.pathname, response.clone()).catch(() => {});
+      }
+      return response;
+    })());
     return;
   }
 
@@ -112,14 +152,13 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 3. Stale-While-Revalidate for unhashed local images, manifest, font CSS, search index & Pagefind chunks
+  // 3. Stale-While-Revalidate for unhashed local images, manifest, font CSS & Pagefind chunks
   const isSwrAsset =
     url.pathname.startsWith('/images/') ||
     url.pathname === '/favicon.svg' ||
     url.pathname === '/manifest.webmanifest' ||
     url.pathname.startsWith('/api/fonts/css') ||
-    url.pathname.startsWith('/pagefind/') ||
-    url.pathname === '/search-index.json';
+    url.pathname.startsWith('/pagefind/');
 
   if (isSwrAsset) {
     event.respondWith(
