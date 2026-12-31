@@ -18,14 +18,14 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
         size={156}
         class="pointer-events-none absolute -right-10 -top-10 text-primary opacity-[0.08]"
       />
-      <div class="relative z-10 flex flex-wrap items-center justify-between gap-4">
+      <div class="relative z-10 grid grid-cols-1 items-center gap-4 sm:grid-cols-[minmax(0,1fr)_auto]">
         <div class="min-w-0">
           <div class="m3e-label-emphasized inline-flex items-center gap-1.5 rounded-full bg-primary-container px-3 py-1 text-xs text-on-primary-container">
             <Icon name="monitoring" size={14} />
             <span>Live Status</span>
           </div>
           <h1 class="m3e-headline-emphasized mt-2.5 text-on-surface sm:mt-3">实时状态</h1>
-          <p id="status-updated-label" class="mt-1 min-h-[2lh] text-xs text-on-surface-variant sm:min-h-0 sm:text-sm">
+          <p id="status-updated-label" class="mt-1 min-h-[2lh] text-xs text-on-surface-variant sm:text-sm md:min-h-0">
             仅公开白名单应用与脱敏聚合数据
           </p>
         </div>
