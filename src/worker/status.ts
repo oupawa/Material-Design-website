@@ -233,15 +233,19 @@ export class StatusPresenceDO extends DurableObject<StatusEnv> {
 /* ============================================================================
    D1 Persistence Helpers (all fail cleanly when STATUS_DB is unbound)
    ============================================================================ */
-async function readHiddenSections(db: D1Database): Promise<Set<StatusSection>> {
+async function readHiddenSections(db: D1Database): Promise<Set<StatusSection> | null> {
   const hidden = new Set<StatusSection>();
   try {
     const res = await db.prepare('SELECT section FROM status_visibility WHERE hidden = 1').all<{ section: string }>();
-    for (const row of res.results || []) {
+    if (!res.success || !Array.isArray(res.results)) return null;
+    for (const row of res.results) {
       if (VALID_SECTION_SET.has(row.section)) hidden.add(row.section as StatusSection);
     }
-  } catch {}
-  return hidden;
+    return hidden;
+  } catch {
+    // Unknown visibility is different from a successful, empty list.
+    return null;
+  }
 }
 
 async function readActiveNotice(db: D1Database, nowMs: number): Promise<NoticeState | null> {
@@ -777,9 +781,10 @@ export async function handleStatusPublicRoute(request: Request, env: StatusEnv, 
   }
 
   const now = Date.now();
-  const db = env.WORKER_PREVIEW === 'true' && !env.STATUS_DB ? undefined : env.STATUS_DB;
+  const db = env.STATUS_DB;
   const configured = Boolean(db || env.STATUS_PRESENCE_DO);
-  const hiddenSet = db ? await readHiddenSections(db) : new Set<StatusSection>();
+  const hiddenSet = db ? await readHiddenSections(db) : new Set<StatusSection>(STATUS_SECTIONS);
+  if (!hiddenSet) return jsonRes({ ok: false, error: 'Status temporarily unavailable' }, 503);
 
   if (path === '/api/status/health') {
     const rawDays = Number(url.searchParams.get('days') || '30');
@@ -872,7 +877,7 @@ export async function handleStatusPublicRoute(request: Request, env: StatusEnv, 
         heartRateToday,
         presenceDays,
       };
-      return jsonRes(body, 200, 'public, max-age=30, s-maxage=60');
+      return jsonRes(body);
     } catch {
       return jsonRes({ ok: false, error: 'Failed to read health data' }, 502);
     }
@@ -1113,11 +1118,12 @@ export async function handleAdminStatusRoute(request: Request, env: StatusEnv): 
   const db = env.STATUS_DB;
 
   if (request.method === 'GET') {
-    const [notice, place, presence, hiddenSet, meta] = await Promise.all([
+    const hiddenSet = db ? await readHiddenSections(db) : new Set<StatusSection>(STATUS_SECTIONS);
+    if (!hiddenSet) return jsonRes({ ok: false, error: '无法读取公开范围，请稍后刷新' }, 503);
+    const [notice, place, presence, meta] = await Promise.all([
       db ? readActiveNotice(db, now) : Promise.resolve(null),
       db ? readPlace(db, true) : Promise.resolve(null),
       readPresenceFromDo(env),
-      db ? readHiddenSections(db) : Promise.resolve(new Set<StatusSection>()),
       db ? readStatusMeta(db) : Promise.resolve({ lastPresenceAt: null, lastHealthAt: null, lastPlaceAt: null }),
     ]);
 
@@ -1130,7 +1136,7 @@ export async function handleAdminStatusRoute(request: Request, env: StatusEnv): 
       place,
       presence,
       hidden: Array.from(hiddenSet),
-      meta,
+      meta: { ...meta, lastPresenceAt: presence?.updatedAt ?? meta.lastPresenceAt },
     };
     return jsonRes(body);
   }
@@ -1169,8 +1175,10 @@ export async function handleAdminStatusRoute(request: Request, env: StatusEnv): 
 
     if (action === 'set_visibility') {
       if (!db) return jsonRes({ ok: false, error: '尚未绑定 STATUS_DB (D1)' }, 503);
-      const rawHidden = Array.isArray(body.hidden) ? body.hidden : [];
-      const hidden = new Set(rawHidden.filter((x): x is StatusSection => typeof x === 'string' && VALID_SECTION_SET.has(x)));
+      if (!Array.isArray(body.hidden) || body.hidden.some((x) => !VALID_SECTION_SET.has(x))) {
+        return jsonRes({ ok: false, error: '请提供完整的可见性设置' }, 400);
+      }
+      const hidden = new Set<StatusSection>(body.hidden);
       const stmts = STATUS_SECTIONS.map((sec) =>
         db
           .prepare(

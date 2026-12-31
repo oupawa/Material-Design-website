@@ -4,6 +4,12 @@ import { test } from 'node:test';
 import { build } from 'esbuild';
 import { Miniflare } from 'miniflare';
 import ts from 'typescript';
+import { addDaysToDateKey } from '../src/utils/siteStatus.ts';
+
+async function fixtureDates(mf) {
+  const { today } = await (await mf.dispatchFetch('https://sonetto.wiki/api/status/health')).json();
+  return { today, yesterday: addDaysToDateKey(today, -1), tomorrow: addDaysToDateKey(today, 1) };
+}
 
 const TOKEN = 'test-status-ingest-token-12345';
 
@@ -162,6 +168,7 @@ test('StatusPresenceDO enforces monotonic sequence, strips windowTitle, and clea
 test('place quantizes to 0.1 degree cell and health ingests both compact & Health Connect formats', async (t) => {
   const mf = await createStatusWorker(t);
 
+  const { yesterday } = await fixtureDates(mf);
   // Place with exact coordinates gets forced to 0.1° cell
   const placeRes = await mf.dispatchFetch('https://sonetto.wiki/api/status/ingest/place', {
     method: 'POST',
@@ -179,12 +186,12 @@ test('place quantizes to 0.1 degree cell and health ingests both compact & Healt
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${TOKEN}` },
     body: JSON.stringify({
       steps: [
-        { count: 2400, start_time: '2026-12-30T03:00:00Z' },
-        { count: 3600, start_time: '2026-12-30T08:00:00Z' },
+        { count: 2400, start_time: `${yesterday}T03:00:00Z` },
+        { count: 3600, start_time: `${yesterday}T08:00:00Z` },
       ],
       sleep_sessions: [
         {
-          end_time: '2026-12-30T00:00:00Z',
+          end_time: `${yesterday}T00:00:00Z`,
           stages: [
             { stage: 'light', minutes: 180 },
             { stage: 'deep', minutes: 90 },
@@ -195,8 +202,8 @@ test('place quantizes to 0.1 degree cell and health ingests both compact & Healt
       heart_rate: [
         {
           samples: [
-            { time: '2026-12-30T02:05:00Z', beats_per_minute: 62 },
-            { time: '2026-12-30T02:15:00Z', beats_per_minute: 78 },
+            { time: `${yesterday}T02:05:00Z`, beats_per_minute: 62 },
+            { time: `${yesterday}T02:15:00Z`, beats_per_minute: 78 },
           ],
         },
       ],
@@ -209,13 +216,15 @@ test('place quantizes to 0.1 degree cell and health ingests both compact & Healt
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${TOKEN}` },
     body: JSON.stringify({
-      daily: [{ date: '2026-12-30', steps: 7100, exerciseMinutes: 42, restingHr: 58 }],
+      daily: [{ date: yesterday, steps: 7100, exerciseMinutes: 42, restingHr: 58 }],
     }),
   });
   assert.equal(compactRes.status, 200);
 
-  const health = await (await mf.dispatchFetch('https://sonetto.wiki/api/status/health?days=30')).json();
-  const day = health.daily.find((d) => d.date === '2026-12-30');
+  const detail = await mf.dispatchFetch('https://sonetto.wiki/api/status/health?days=30');
+  assert.equal(detail.headers.get('Cache-Control'), 'no-store');
+  const health = await detail.json();
+  const day = health.daily.find((d) => d.date === yesterday);
   assert.ok(day);
   assert.equal(day.steps, 7100);
   assert.equal(day.sleepMinutes, 380);
@@ -250,6 +259,35 @@ test('place quantizes to 0.1 degree cell and health ingests both compact & Healt
   assert.equal(publicOv.notice.text, '正在测试状态系统');
   assert.equal(publicOv.place, null);
   assert.equal(publicOv.healthToday, null);
+
+  const settings = (body) => mf.dispatchFetch('https://sonetto.wiki/api/admin/status', {
+    method: body ? 'POST' : 'GET', headers: { Origin: 'https://sonetto.wiki', Cookie: cookie, 'Content-Type': 'application/json' },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  assert.equal((await settings({ action: 'set_visibility' })).status, 400);
+  const db = await mf.getD1Database('STATUS_DB', 'status-test');
+  await db.prepare('ALTER TABLE status_visibility RENAME TO unavailable_settings').run();
+  for (const path of ['', '/health']) {
+    const res = await mf.dispatchFetch('https://sonetto.wiki/api/status' + path);
+    assert.equal(res.status, 503);
+    assert.equal(res.headers.get('Cache-Control'), 'no-store');
+    assert.deepEqual(Object.keys(await res.json()).sort(), ['error', 'ok']);
+  }
+  assert.equal((await settings()).status, 503);
+});
+
+test('sleep history includes the fourteenth day but excludes the fifteenth', async (t) => {
+  const mf = await createStatusWorker(t);
+  const { today } = await fixtureDates(mf);
+  const dates = [-14, -13].map(delta => addDaysToDateKey(today, delta));
+  const res = await mf.dispatchFetch('https://sonetto.wiki/api/status/ingest/health', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${TOKEN}` },
+    body: JSON.stringify({ sleepNights: dates.map(date => ({ date, stages: [{ stage: 'deep', minutes: 40 }] })) }),
+  });
+  assert.equal(res.status, 200);
+  const { sleepNights } = await (await mf.dispatchFetch('https://sonetto.wiki/api/status/health')).json();
+  assert.deepEqual(sleepNights.map(n => n.date), [dates[1]]);
 });
 
 test('PR preview without STATUS_DB returns 200 gracefully on /api/status routes', async (t) => {
@@ -265,6 +303,7 @@ test('PR preview without STATUS_DB returns 200 gracefully on /api/status routes'
 
 test('HC Webhook & TaskerHealthConnect schemas parse sleep session_end_time, HR aggregates, camelCase, and empty envelopes', async (t) => {
   const mf = await createStatusWorker(t);
+  const { today, yesterday, tomorrow } = await fixtureDates(mf);
   const postHealth = (body) =>
     mf.dispatchFetch('https://sonetto.wiki/api/status/ingest/health', {
       method: 'POST',
@@ -274,33 +313,33 @@ test('HC Webhook & TaskerHealthConnect schemas parse sleep session_end_time, HR 
 
   // 1. HC Webhook realistic payload (session_end_time + duration_seconds + AWAKE_IN_BED + aggregate HR + exercise duration_seconds)
   const hcWebhookRes = await postHealth({
-    timestamp: '2026-12-31T08:00:00+08:00',
+    timestamp: `${today}T08:00:00+08:00`,
     app_version: '1.9.40',
     timezone: 'Asia/Shanghai',
     steps: [
-      { count: 8421, start_time: '2026-12-31T00:00:00+08:00', end_time: '2027-01-01T00:00:00+08:00' },
+      { count: 8421, start_time: `${today}T00:00:00+08:00`, end_time: `${tomorrow}T00:00:00+08:00` },
     ],
     sleep: [
       {
-        session_end_time: '2026-12-31T07:15:00+08:00',
+        session_end_time: `${today}T07:15:00+08:00`,
         duration_seconds: 26100,
         stages: [
-          { stage: 'LIGHT', start_time: '2026-12-31T00:00:00+08:00', end_time: '2026-12-31T03:00:00+08:00', duration_seconds: 10800 },
-          { stage: 'DEEP', start_time: '2026-12-31T03:00:00+08:00', end_time: '2026-12-31T04:30:00+08:00', duration_seconds: 5400 },
-          { stage: 'AWAKE_IN_BED', start_time: '2026-12-31T04:30:00+08:00', end_time: '2026-12-31T04:45:00+08:00', duration_seconds: 900 },
-          { stage: 'REM', start_time: '2026-12-31T04:45:00+08:00', end_time: '2026-12-31T07:15:00+08:00', duration_seconds: 9000 },
+          { stage: 'LIGHT', start_time: `${today}T00:00:00+08:00`, end_time: `${today}T03:00:00+08:00`, duration_seconds: 10800 },
+          { stage: 'DEEP', start_time: `${today}T03:00:00+08:00`, end_time: `${today}T04:30:00+08:00`, duration_seconds: 5400 },
+          { stage: 'AWAKE_IN_BED', start_time: `${today}T04:30:00+08:00`, end_time: `${today}T04:45:00+08:00`, duration_seconds: 900 },
+          { stage: 'REM', start_time: `${today}T04:45:00+08:00`, end_time: `${today}T07:15:00+08:00`, duration_seconds: 9000 },
         ],
       },
     ],
     heart_rate: [
-      { time: '2026-12-31T08:05:00+08:00', avg: 72, min: 64, max: 88, bpm: 72 },
-      { time: '2026-12-31T08:20:00+08:00', avg: 76, min: 61, max: 95, bpm: 76 },
+      { time: `${today}T08:05:00+08:00`, avg: 72, min: 64, max: 88, bpm: 72 },
+      { time: `${today}T08:20:00+08:00`, avg: 76, min: 61, max: 95, bpm: 76 },
     ],
     resting_heart_rate: [
-      { bpm: 57, time: '2026-12-31T07:20:00+08:00' },
+      { bpm: 57, time: `${today}T07:20:00+08:00` },
     ],
     exercise: [
-      { type: 'RUNNING', start_time: '2026-12-31T07:30:00+08:00', end_time: '2026-12-31T08:00:00+08:00', duration_seconds: 2100 },
+      { type: 'RUNNING', start_time: `${today}T07:30:00+08:00`, end_time: `${today}T08:00:00+08:00`, duration_seconds: 2100 },
     ],
   });
   assert.equal(hcWebhookRes.status, 200);
@@ -310,19 +349,19 @@ test('HC Webhook & TaskerHealthConnect schemas parse sleep session_end_time, HR 
   assert.equal(hcWebhookBody.heartRateBucketCount, 1);
 
   const healthRes = await (await mf.dispatchFetch('https://sonetto.wiki/api/status/health?days=30')).json();
-  const day31 = healthRes.daily.find((d) => d.date === '2026-12-31');
-  assert.ok(day31);
-  assert.equal(day31.steps, 8421);
-  assert.equal(day31.sleepMinutes, 420); // 180 + 90 + 150 asleep (excludes 15m AWAKE_IN_BED)
-  assert.equal(day31.exerciseMinutes, 35); // 2100s = 35m
-  assert.equal(day31.restingHr, 57);
+  const todayRow = healthRes.daily.find((d) => d.date === today);
+  assert.ok(todayRow);
+  assert.equal(todayRow.steps, 8421);
+  assert.equal(todayRow.sleepMinutes, 420); // 180 + 90 + 150 asleep (excludes 15m AWAKE_IN_BED)
+  assert.equal(todayRow.exerciseMinutes, 35); // 2100s = 35m
+  assert.equal(todayRow.restingHr, 57);
   assert.equal(healthRes.sleepNights.length, 1);
   assert.equal(healthRes.sleepNights[0].stages.length, 4);
   assert.equal(healthRes.sleepNights[0].stages[2].stage, 'awake');
 
   // Verify aggregate min/max survived in D1
   const db = await mf.getD1Database('STATUS_DB', 'status-test');
-  const hrRow = await db.prepare('SELECT avg_bpm, min_bpm, max_bpm FROM health_heart_rate WHERE date = ?').bind('2026-12-31').first();
+  const hrRow = await db.prepare('SELECT avg_bpm, min_bpm, max_bpm FROM health_heart_rate WHERE date = ?').bind(today).first();
   assert.equal(hrRow.avg_bpm, 74);
   assert.equal(hrRow.min_bpm, 61);
   assert.equal(hrRow.max_bpm, 95);
@@ -333,21 +372,21 @@ test('HC Webhook & TaskerHealthConnect schemas parse sleep session_end_time, HR 
       heartRate: [
         {
           samples: [
-            { time: '2026-12-31T08:25:00+08:00', beatsPerMinute: 102 },
+            { time: `${today}T08:25:00+08:00`, beatsPerMinute: 102 },
           ],
         },
       ],
-      restingHeartRate: [{ time: '2026-12-31T08:30:00+08:00', beatsPerMinute: 56 }],
+      restingHeartRate: [{ time: `${today}T08:30:00+08:00`, beatsPerMinute: 56 }],
     },
   });
   assert.equal(taskerRes.status, 200);
-  const hrMerged = await db.prepare('SELECT min_bpm, max_bpm FROM health_heart_rate WHERE date = ?').bind('2026-12-31').first();
+  const hrMerged = await db.prepare('SELECT min_bpm, max_bpm FROM health_heart_rate WHERE date = ?').bind(today).first();
   assert.equal(hrMerged.min_bpm, 61);
   assert.equal(hrMerged.max_bpm, 102);
 
   // 3. Empty HC Webhook envelope returns 200 ignored instead of triggering outbox retry loop
   const emptyHcRes = await postHealth({
-    timestamp: '2026-12-31T09:00:00+08:00',
+    timestamp: `${today}T09:00:00+08:00`,
     app_version: '1.9.40',
     timezone: 'Asia/Shanghai',
   });
@@ -362,34 +401,34 @@ test('HC Webhook & TaskerHealthConnect schemas parse sleep session_end_time, HR 
   // 5. Split sleep sessions (e.g. Nothing X splitting a night into 2 segments) merge stages & match daily.sleepMinutes,
   // while overlapping duplicate writes from another app are deduped, and small incremental step chunks never overwrite full-day totals.
   const splitRes = await postHealth({
-    timestamp: '2026-12-30T09:00:00+08:00',
+    timestamp: `${yesterday}T09:00:00+08:00`,
     app_version: '1.9.40',
     steps: [
-      { count: 16864, start_time: '2026-12-30T00:00:00+08:00', end_time: '2026-12-31T00:00:00+08:00' },
+      { count: 16864, start_time: `${yesterday}T00:00:00+08:00`, end_time: `${today}T00:00:00+08:00` },
     ],
     sleep: [
       // First segment: 01:00–04:00 (180m)
       {
-        session_end_time: '2026-12-30T04:00:00+08:00',
+        session_end_time: `${yesterday}T04:00:00+08:00`,
         duration_seconds: 10800,
         stages: [
-          { stage: 'DEEP', start_time: '2026-12-30T01:00:00+08:00', end_time: '2026-12-30T02:30:00+08:00', duration_seconds: 5400 },
-          { stage: 'LIGHT', start_time: '2026-12-30T02:30:00+08:00', end_time: '2026-12-30T04:00:00+08:00', duration_seconds: 5400 },
+          { stage: 'DEEP', start_time: `${yesterday}T01:00:00+08:00`, end_time: `${yesterday}T02:30:00+08:00`, duration_seconds: 5400 },
+          { stage: 'LIGHT', start_time: `${yesterday}T02:30:00+08:00`, end_time: `${yesterday}T04:00:00+08:00`, duration_seconds: 5400 },
         ],
       },
       // Duplicate overlapping segment from second app for 01:00–04:00 without stages (must be deduped!)
       {
-        session_end_time: '2026-12-30T04:00:00+08:00',
+        session_end_time: `${yesterday}T04:00:00+08:00`,
         duration_seconds: 10800,
         stages: [],
       },
       // Second segment: 04:20–07:20 (180m)
       {
-        session_end_time: '2026-12-30T07:20:00+08:00',
+        session_end_time: `${yesterday}T07:20:00+08:00`,
         duration_seconds: 10800,
         stages: [
-          { stage: 'LIGHT', start_time: '2026-12-30T04:20:00+08:00', end_time: '2026-12-30T05:50:00+08:00', duration_seconds: 5400 },
-          { stage: 'REM', start_time: '2026-12-30T05:50:00+08:00', end_time: '2026-12-30T07:20:00+08:00', duration_seconds: 5400 },
+          { stage: 'LIGHT', start_time: `${yesterday}T04:20:00+08:00`, end_time: `${yesterday}T05:50:00+08:00`, duration_seconds: 5400 },
+          { stage: 'REM', start_time: `${yesterday}T05:50:00+08:00`, end_time: `${yesterday}T07:20:00+08:00`, duration_seconds: 5400 },
         ],
       },
     ],
@@ -398,19 +437,19 @@ test('HC Webhook & TaskerHealthConnect schemas parse sleep session_end_time, HR 
 
   // Follow-up tiny incremental step chunk (+9 steps in 15 min) must NOT overwrite 16864 down to 9
   const tinyChunkRes = await postHealth({
-    timestamp: '2026-12-30T14:15:00+08:00',
+    timestamp: `${yesterday}T14:15:00+08:00`,
     app_version: '1.9.40',
     steps: [
-      { count: 9, start_time: '2026-12-30T14:00:00+08:00', end_time: '2026-12-30T14:15:00+08:00' },
+      { count: 9, start_time: `${yesterday}T14:00:00+08:00`, end_time: `${yesterday}T14:15:00+08:00` },
     ],
   });
   assert.equal(tinyChunkRes.status, 200);
 
   const mergedHealth = await (await mf.dispatchFetch('https://sonetto.wiki/api/status/health?days=30')).json();
-  const day30 = mergedHealth.daily.find((d) => d.date === '2026-12-30');
-  const night30 = mergedHealth.sleepNights.find((n) => n.date === '2026-12-30');
-  assert.equal(day30.steps, 16864);
-  assert.equal(day30.sleepMinutes, 360);
-  assert.equal(night30.totalMinutes, 360);
-  assert.equal(night30.stages.length, 3); // DEEP 90m, merged LIGHT 180m, REM 90m
+  const yesterdayRow = mergedHealth.daily.find((d) => d.date === yesterday);
+  const yesterdayNight = mergedHealth.sleepNights.find((n) => n.date === yesterday);
+  assert.equal(yesterdayRow.steps, 16864);
+  assert.equal(yesterdayRow.sleepMinutes, 360);
+  assert.equal(yesterdayNight.totalMinutes, 360);
+  assert.equal(yesterdayNight.stages.length, 3); // DEEP 90m, merged LIGHT 180m, REM 90m
 });

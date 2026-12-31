@@ -1530,7 +1530,7 @@ import { POST_PASSWORD_MAX } from '../utils/postPolicy';
           <div class="space-y-3 rounded-[20px] bg-surface-container p-4">
             <div class="flex items-center justify-between">
               <span class="text-xs font-bold text-on-surface">公开模块开关（关闭后接口返回 null）</span>
-              <button id="adm-status-save-vis-btn" type="button" class="md3-btn md3-btn-tonal h-8 px-3 text-[11px]">保存开关</button>
+              <button id="adm-status-save-vis-btn" type="button" disabled class="md3-btn md3-btn-tonal h-8 px-3 text-[11px] disabled:opacity-40">保存开关</button>
             </div>
             <div class="grid gap-2.5 sm:grid-cols-3">
               {[
@@ -1541,7 +1541,7 @@ import { POST_PASSWORD_MAX } from '../utils/postPolicy';
                 { key: 'receipt', label: '状态小票 (Receipt)' },
               ].map((sec) => (
                 <label class="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-surface-container-low px-3 py-2 text-xs font-semibold text-on-surface">
-                  <input type="checkbox" data-status-vis={sec.key} checked class="h-4 w-4 accent-primary" />
+                  <input type="checkbox" data-status-vis={sec.key} disabled class="h-4 w-4 accent-primary" />
                   <span>{sec.label}</span>
                 </label>
               ))}
@@ -4417,24 +4417,39 @@ import { POST_PASSWORD_MAX } from '../utils/postPolicy';
         const presStr = data.presence?.online ? `在线（${escapeHtml(data.presence.appName || '活跃中')}）` : '离线';
         const placeStr = data.place ? `${escapeHtml([data.place.city, data.place.region].filter(Boolean).join(' · ') || '已定位')} (${data.place.latCell}, ${data.place.lonCell})` : '无';
         admStatusSyncMeta.innerHTML = `
-          <p>此刻状态：<strong>${presStr}</strong> · 最近心跳：${escapeHtml(fmtAdminTs(data.meta?.lastPresenceAt ?? null))}</p>
+          <p>此刻状态：<strong>${presStr}</strong> · ${data.presence?.online ? '最近心跳' : '最近汇总'}：${escapeHtml(fmtAdminTs(data.meta?.lastPresenceAt ?? null))}</p>
           <p>模糊区域：<strong>${placeStr}</strong> · 最近位置：${escapeHtml(fmtAdminTs(data.meta?.lastPlaceAt ?? null))}</p>
           <p>健康数据最近同步：${escapeHtml(fmtAdminTs(data.meta?.lastHealthAt ?? null))}</p>
         `;
       }
     };
 
+    let statusReadVersion = 0;
+    const setVisibilityEnabled = (enabled: boolean) => {
+      if (admStatusSaveVisBtn) admStatusSaveVisBtn.disabled = !enabled;
+      document.querySelectorAll<HTMLInputElement>('[data-status-vis]').forEach((input) => {
+        input.disabled = !enabled;
+      });
+    };
     const loadAdminStatus = async () => {
+      const version = ++statusReadVersion;
+      setVisibilityEnabled(false);
       try {
-        const res = await fetch('/api/admin/status');
+        const res = await fetch('/api/admin/status', { cache: 'no-store' });
+        if (version !== statusReadVersion) return;
         if (res.status === 401) {
           enterLogin();
           return;
         }
         const data = await parseJsonSafe<any>(res);
         if (!res.ok || !data.ok) throw new Error(data.error || `读取失败 (${res.status})`);
+        if (version !== statusReadVersion) return;
+        if (!Array.isArray(data.hidden)) throw new Error('无法确认当前公开范围，请刷新');
         renderAdminStatus(data);
+        setVisibilityEnabled(data.dbConfigured === true);
       } catch (err) {
+        if (version !== statusReadVersion) return;
+        if (admStatusBadges) admStatusBadges.textContent = '读取失败，公开范围已锁定。请刷新后再编辑。';
         showBanner('error', escapeHtml(err instanceof Error ? err.message : '读取实时状态失败'));
       }
     };
@@ -4460,7 +4475,10 @@ import { POST_PASSWORD_MAX } from '../utils/postPolicy';
       }
     };
 
-    admStatusRefreshBtn?.addEventListener('click', () => void loadAdminStatus());
+    admStatusRefreshBtn?.addEventListener('click', () => {
+      hideBanner();
+      void loadAdminStatus();
+    });
     document.querySelectorAll<HTMLButtonElement>('[data-notice-ttl]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const ttl = btn.dataset.noticeTtl || 'today';
@@ -4477,6 +4495,8 @@ import { POST_PASSWORD_MAX } from '../utils/postPolicy';
       });
     });
     admStatusSaveVisBtn?.addEventListener('click', () => {
+      if (admStatusSaveVisBtn.disabled) return;
+      setVisibilityEnabled(false);
       const hidden: string[] = [];
       document.querySelectorAll<HTMLInputElement>('[data-status-vis]').forEach((input) => {
         if (!input.checked && input.dataset.statusVis) hidden.push(input.dataset.statusVis);
