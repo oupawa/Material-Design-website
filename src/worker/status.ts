@@ -117,22 +117,43 @@ function getEdgeCache(): Cache | null {
 }
 
 /* ============================================================================
-   StatusPresenceDO — Ephemeral SQLite-backed Durable Object (in-memory only)
-   Keeps latest Windows presence for 120s with monotonic sequence guard.
-   0 D1 / 0 KV writes on presence heartbeats!
+   StatusPresenceDO — Ephemeral SQLite-backed Durable Object
+   Persists latest Windows presence in embedded DO SQLite KV (survives isolate
+   eviction during 120s TTL; 0 Workers KV / 0 D1 writes on heartbeats!).
    ============================================================================ */
-export class StatusPresenceDO extends DurableObject<StatusEnv> {
-  private snapshot: PresenceSnapshot | null = null;
-  private lastSeq = 0;
-  private lastRollupAt = 0;
+interface DoPresenceStored {
+  snapshot: PresenceSnapshot | null;
+  lastSeq: number;
+  lastRollupAt: number;
+}
 
-  private readActive(nowMs: number): PresenceSnapshot | null {
-    if (!this.snapshot) return null;
-    if (!this.snapshot.online || nowMs >= this.snapshot.expiresAt) {
-      this.snapshot = null;
-      return null;
+export class StatusPresenceDO extends DurableObject<StatusEnv> {
+  private readState(): DoPresenceStored {
+    const raw = this.ctx.storage.kv.get<DoPresenceStored>('presence_state');
+    if (raw && typeof raw.lastSeq === 'number') {
+      return {
+        snapshot: raw.snapshot ?? null,
+        lastSeq: raw.lastSeq,
+        lastRollupAt: typeof raw.lastRollupAt === 'number' ? raw.lastRollupAt : 0,
+      };
     }
-    return this.snapshot;
+    return { snapshot: null, lastSeq: 0, lastRollupAt: 0 };
+  }
+
+  private writeState(state: DoPresenceStored): void {
+    this.ctx.storage.kv.put('presence_state', state);
+  }
+
+  private readActive(nowMs: number): { state: DoPresenceStored; active: PresenceSnapshot | null } {
+    const state = this.readState();
+    if (!state.snapshot || !state.snapshot.online || nowMs >= state.snapshot.expiresAt) {
+      if (state.snapshot !== null) {
+        state.snapshot = null;
+        this.writeState(state);
+      }
+      return { state, active: null };
+    }
+    return { state, active: state.snapshot };
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -140,13 +161,15 @@ export class StatusPresenceDO extends DurableObject<StatusEnv> {
     const now = Date.now();
 
     if (request.method === 'GET' || request.method === 'HEAD') {
-      const presence = this.readActive(now);
-      return jsonRes({ ok: true, presence, lastSeq: this.lastSeq, lastRollupAt: this.lastRollupAt });
+      const { state, active } = this.readActive(now);
+      return jsonRes({ ok: true, presence: active, lastSeq: state.lastSeq, lastRollupAt: state.lastRollupAt });
     }
 
     if (request.method === 'DELETE' || url.pathname === '/clear') {
-      this.snapshot = null;
-      this.lastSeq += 1;
+      const state = this.readState();
+      state.snapshot = null;
+      state.lastSeq += 1;
+      this.writeState(state);
       return jsonRes({ ok: true, presence: null, cleared: true });
     }
 
@@ -159,16 +182,18 @@ export class StatusPresenceDO extends DurableObject<StatusEnv> {
       if (!parsed || !parsed.snapshot || typeof parsed.sequence !== 'number') {
         return jsonRes({ ok: false, error: 'Invalid DO payload' }, 400);
       }
-      if (parsed.sequence <= this.lastSeq) {
-        return jsonRes({ ok: false, error: 'Stale sequence ignored', lastSeq: this.lastSeq }, 409);
+      const state = this.readState();
+      if (parsed.sequence <= state.lastSeq) {
+        return jsonRes({ ok: false, error: 'Stale sequence ignored', lastSeq: state.lastSeq }, 409);
       }
-      this.lastSeq = parsed.sequence;
+      state.lastSeq = parsed.sequence;
       if (parsed.clear || !parsed.snapshot.online) {
-        this.snapshot = null;
+        state.snapshot = null;
+        this.writeState(state);
         return jsonRes({ ok: true, presence: null, shouldRollup: false });
       }
 
-      const prevApp = this.snapshot?.appName || '';
+      const prevApp = state.snapshot?.appName || '';
       const next: PresenceSnapshot = {
         ...parsed.snapshot,
         sequence: parsed.sequence,
@@ -176,14 +201,15 @@ export class StatusPresenceDO extends DurableObject<StatusEnv> {
         updatedAt: now,
         expiresAt: now + PRESENCE_TTL_MS,
       };
-      this.snapshot = next;
+      state.snapshot = next;
       const shouldRollup =
         Boolean(next.appName) &&
-        (next.appName !== prevApp || now - this.lastRollupAt >= PRESENCE_ROLLUP_INTERVAL_MS);
-      const elapsedMinutes = this.lastRollupAt > 0
-        ? Math.max(1, Math.min(5, Math.round((now - this.lastRollupAt) / 60_000)))
+        (next.appName !== prevApp || now - state.lastRollupAt >= PRESENCE_ROLLUP_INTERVAL_MS);
+      const elapsedMinutes = state.lastRollupAt > 0
+        ? Math.max(1, Math.min(5, Math.round((now - state.lastRollupAt) / 60_000)))
         : 1;
-      if (shouldRollup) this.lastRollupAt = now;
+      if (shouldRollup) state.lastRollupAt = now;
+      this.writeState(state);
 
       try {
         await this.ctx.storage.setAlarm(now + PRESENCE_TTL_MS + 1000);
@@ -196,8 +222,10 @@ export class StatusPresenceDO extends DurableObject<StatusEnv> {
   }
 
   async alarm(): Promise<void> {
-    if (this.snapshot && Date.now() >= this.snapshot.expiresAt) {
-      this.snapshot = null;
+    const state = this.readState();
+    if (state.snapshot && Date.now() >= state.snapshot.expiresAt) {
+      state.snapshot = null;
+      this.writeState(state);
     }
   }
 }

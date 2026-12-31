@@ -12,6 +12,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
 if (-not (Test-Path -LiteralPath $ConfigPath)) {
   Write-Error "Config not found: $ConfigPath. Copy rules.example.json to $ConfigPath first."
