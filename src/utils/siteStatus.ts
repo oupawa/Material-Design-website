@@ -27,6 +27,12 @@ export interface StatusSystemLoad {
   osName?: string;
 }
 
+export interface StatusRunningApp {
+  appId?: string;
+  appName: string;
+  category: StatusAppCategory;
+}
+
 export interface PresenceSnapshot {
   sequence: number;
   online: boolean;
@@ -34,6 +40,7 @@ export interface PresenceSnapshot {
   appName?: string;
   category?: StatusAppCategory;
   device?: string;
+  runningApps?: StatusRunningApp[];
   media?: StatusMediaState | null;
   load?: StatusSystemLoad | null;
   updatedAt: number;
@@ -349,6 +356,39 @@ export function sanitizePresencePayload(raw: unknown, nowMs: number): { ok: true
     }
   }
 
+  const rawRunning = Array.isArray(obj.runningApps)
+    ? obj.runningApps
+    : obj.runningApps && typeof obj.runningApps === 'object'
+      ? [obj.runningApps]
+      : [];
+  const runningApps: StatusRunningApp[] = [];
+  const seenRunning = new Set<string>();
+  if (rawAppId) seenRunning.add(`id:${rawAppId}`);
+  if (appName) seenRunning.add(`name:${appName.toLowerCase()}`);
+  for (const item of rawRunning.slice(0, 12)) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const r = item as Record<string, unknown>;
+    const rId = cleanText(r.appId, 40).toLowerCase().replace(/[^a-z0-9._-]/g, '');
+    const rHit = rId ? STATUS_APP_CATALOG[rId] : undefined;
+    const rName = cleanText(r.appName, 36) || rHit?.name || '';
+    if (!rName) continue;
+    const idKey = rId ? `id:${rId}` : '';
+    const nameKey = `name:${rName.toLowerCase()}`;
+    if ((idKey && seenRunning.has(idKey)) || seenRunning.has(nameKey)) continue;
+    if (idKey) seenRunning.add(idKey);
+    seenRunning.add(nameKey);
+    const rRawCat = typeof r.category === 'string' ? r.category.trim().toLowerCase() : '';
+    const rCat: StatusAppCategory = VALID_CATEGORIES.has(rRawCat as StatusAppCategory)
+      ? (rRawCat as StatusAppCategory)
+      : rHit?.category || 'other';
+    runningApps.push({
+      ...(rId ? { appId: rId } : {}),
+      appName: rName,
+      category: rCat,
+    });
+    if (runningApps.length >= 10) break;
+  }
+
   return {
     ok: true,
     value: {
@@ -361,6 +401,7 @@ export function sanitizePresencePayload(raw: unknown, nowMs: number): { ok: true
         appName: appName || undefined,
         category,
         device,
+        ...(runningApps.length > 0 ? { runningApps } : {}),
         media,
         load,
         updatedAt: nowMs,

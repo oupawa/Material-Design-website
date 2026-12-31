@@ -102,6 +102,12 @@ test('StatusPresenceDO enforces monotonic sequence, strips windowTitle, and clea
     appId: 'antigravity',
     windowTitle: 'SUPER_SECRET_FILE.env',
     url: 'https://private.internal/secret',
+    runningApps: [
+      { appId: 'antigravity', appName: 'Antigravity', category: 'coding' }, // must be filtered out as foreground
+      { appId: 'chrome', appName: 'Chrome', category: 'browser' },
+      { appId: 'chrome', appName: 'Chrome', category: 'browser' }, // duplicate must be deduped
+      { appId: 'qq', appName: 'QQ', category: 'chat' },
+    ],
     media: { title: 'Test Song', artist: 'Artist', playing: true },
     load: {
       cpuPercent: 32.4,
@@ -117,6 +123,11 @@ test('StatusPresenceDO enforces monotonic sequence, strips windowTitle, and clea
   assert.equal(okRes.status, 200);
   const okBody = await okRes.json();
   assert.equal(okBody.presence.appName, 'Antigravity');
+  assert.equal(okBody.presence.runningApps.length, 2);
+  assert.deepEqual(
+    okBody.presence.runningApps.map((a) => a.appName),
+    ['Chrome', 'QQ']
+  );
   assert.equal(okBody.presence.load.uptimeMinutes, 272);
   assert.equal(okBody.presence.load.batteryPercent, 86);
   assert.equal(okBody.presence.load.osName, 'Windows 11');

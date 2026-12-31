@@ -793,27 +793,55 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
             }
             if (p.load?.osName) sysChips.push(p.load.osName);
 
+            const bgApps = (p.runningApps || []).slice(0, 10);
+
             nowBody.innerHTML = `
               <!-- Primary Foreground App Hero -->
-              <div class="flex flex-wrap items-center justify-between gap-3 rounded-[20px] bg-surface-container p-3.5 sm:p-4">
-                <div class="flex min-w-0 items-center gap-3">
-                  <span class="m3e-icon-badge tone-secondary h-11 w-11 shrink-0">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><use href="#ic-${esc(iconName)}" /></svg>
-                  </span>
-                  <div class="min-w-0">
-                    <div class="flex flex-wrap items-center gap-2">
-                      <p class="truncate text-sm font-extrabold text-on-surface sm:text-base">${esc(displayName)}</p>
-                      <span class="rounded-full bg-secondary-container/75 px-2 py-0.5 text-[10px] font-bold text-on-secondary-container">
-                        ${esc(catMeta.label)}
-                      </span>
+              <div class="space-y-3 rounded-[20px] bg-surface-container p-3.5 sm:p-4">
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                  <div class="flex min-w-0 items-center gap-3">
+                    <span class="m3e-icon-badge tone-secondary h-11 w-11 shrink-0">
+                      <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><use href="#ic-${esc(iconName)}" /></svg>
+                    </span>
+                    <div class="min-w-0">
+                      <div class="flex flex-wrap items-center gap-2">
+                        <p class="truncate text-sm font-extrabold text-on-surface sm:text-base">${esc(displayName)}</p>
+                        <span class="rounded-full bg-secondary-container/75 px-2 py-0.5 text-[10px] font-bold text-on-secondary-container">
+                          ${esc(catMeta.label)}
+                        </span>
+                      </div>
+                      <p class="mt-0.5 truncate text-[11px] text-on-surface-variant">${esc(subDesc)}</p>
                     </div>
-                    <p class="mt-0.5 truncate text-[11px] text-on-surface-variant">${esc(subDesc)}</p>
                   </div>
+                  ${activeMin ? `
+                    <div class="rounded-2xl bg-surface-container-high px-3 py-1.5 text-right">
+                      <p class="text-[10px] font-semibold text-on-surface-variant">今日活跃</p>
+                      <p class="m3e-tabular font-mono text-xs font-extrabold text-primary">${esc(fmtDuration(activeMin))}</p>
+                    </div>
+                  ` : ''}
                 </div>
-                ${activeMin ? `
-                  <div class="rounded-2xl bg-surface-container-high px-3 py-1.5 text-right">
-                    <p class="text-[10px] font-semibold text-on-surface-variant">今日活跃</p>
-                    <p class="m3e-tabular font-mono text-xs font-extrabold text-primary">${esc(fmtDuration(activeMin))}</p>
+
+                ${bgApps.length ? `
+                  <div class="border-t border-outline-variant/35 pt-2.5">
+                    <div class="mb-2 flex items-center justify-between gap-2">
+                      <span class="text-[11px] font-bold text-on-surface-variant">后台运行中（${bgApps.length}）</span>
+                      <span class="text-[10px] text-on-surface-variant">仅显示白名单应用</span>
+                    </div>
+                    <div class="flex flex-wrap gap-1.5">
+                      ${bgApps
+                        .map((bg) => {
+                          const bgMeta = bg.appId ? STATUS_APP_CATALOG[bg.appId] : undefined;
+                          const bgCat = getCategoryMeta(bg.category || bgMeta?.category);
+                          const bgIcon = bgMeta?.icon || bgCat.icon || 'devices';
+                          return `
+                            <span class="inline-flex items-center gap-1.5 rounded-full bg-surface-container-high px-2.5 py-1 text-[11px] font-bold text-on-surface">
+                              <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" class="shrink-0 text-primary" aria-hidden="true"><use href="#ic-${esc(bgIcon)}" /></svg>
+                              <span>${esc(bg.appName)}</span>
+                            </span>
+                          `;
+                        })
+                        .join('')}
+                    </div>
                   </div>
                 ` : ''}
               </div>

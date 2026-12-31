@@ -61,6 +61,56 @@ public static class SonettoWin32 {
   [DllImport("user32.dll")]
   public static extern bool GetLastInputInfo(ref LASTINPUTINFO plii);
 
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
+  public struct MEMORYSTATUSEX {
+    public uint dwLength;
+    public uint dwMemoryLoad;
+    public ulong ullTotalPhys;
+    public ulong ullAvailPhys;
+    public ulong ullTotalPageFile;
+    public ulong ullAvailPageFile;
+    public ulong ullTotalVirtual;
+    public ulong ullAvailVirtual;
+    public ulong ullAvailExtendedVirtual;
+  }
+
+  [DllImport("kernel32.dll", CharSet = CharSet.Auto, SetLastError = true)]
+  public static extern bool GlobalMemoryStatusEx(ref MEMORYSTATUSEX lpBuffer);
+
+  [StructLayout(LayoutKind.Sequential)]
+  public struct FILETIME {
+    public uint dwLowDateTime;
+    public uint dwHighDateTime;
+  }
+
+  [DllImport("kernel32.dll", SetLastError = true)]
+  public static extern bool GetSystemTimes(out FILETIME idleTime, out FILETIME kernelTime, out FILETIME userTime);
+
+  [DllImport("kernel32.dll")]
+  public static extern ulong GetTickCount64();
+
+  [StructLayout(LayoutKind.Sequential)]
+  public struct SYSTEM_POWER_STATUS {
+    public byte ACLineStatus;
+    public byte BatteryFlag;
+    public byte BatteryLifePercent;
+    public byte SystemStatusFlag;
+    public int BatteryLifeTime;
+    public int BatteryFullLifeTime;
+  }
+
+  [DllImport("kernel32.dll", SetLastError = true)]
+  public static extern bool GetSystemPowerStatus(out SYSTEM_POWER_STATUS sps);
+
+  private static ulong _prevIdle = 0;
+  private static ulong _prevKernel = 0;
+  private static ulong _prevUser = 0;
+  private static bool _hasPrevCpu = false;
+
+  private static ulong FtToU64(FILETIME ft) {
+    return (((ulong)ft.dwHighDateTime) << 32) | ft.dwLowDateTime;
+  }
+
   public static double GetIdleSeconds() {
     LASTINPUTINFO lii = new LASTINPUTINFO();
     lii.cbSize = (uint)Marshal.SizeOf(typeof(LASTINPUTINFO));
@@ -68,8 +118,66 @@ public static class SonettoWin32 {
     uint elapsed = unchecked((uint)Environment.TickCount - lii.dwTime);
     return elapsed / 1000.0;
   }
+
+  public static double SampleCpuPercent() {
+    FILETIME idleFt, kernelFt, userFt;
+    if (!GetSystemTimes(out idleFt, out kernelFt, out userFt)) return 0;
+    ulong idle = FtToU64(idleFt);
+    ulong kernel = FtToU64(kernelFt);
+    ulong user = FtToU64(userFt);
+    if (!_hasPrevCpu) {
+      _prevIdle = idle; _prevKernel = kernel; _prevUser = user; _hasPrevCpu = true;
+      return 0;
+    }
+    ulong dIdle = idle - _prevIdle;
+    ulong dKernel = kernel - _prevKernel;
+    ulong dUser = user - _prevUser;
+    _prevIdle = idle; _prevKernel = kernel; _prevUser = user;
+    ulong total = dKernel + dUser;
+    if (total == 0) return 0;
+    double busy = (double)(total > dIdle ? total - dIdle : 0) * 100.0 / (double)total;
+    if (busy < 0) busy = 0;
+    if (busy > 100) busy = 100;
+    return Math.Round(busy, 1);
+  }
+
+  public static double[] GetMemoryGb() {
+    MEMORYSTATUSEX ms = new MEMORYSTATUSEX();
+    ms.dwLength = (uint)Marshal.SizeOf(typeof(MEMORYSTATUSEX));
+    if (!GlobalMemoryStatusEx(ref ms)) return null;
+    double totalGb = Math.Round((double)ms.ullTotalPhys / 1073741824.0, 1);
+    double availGb = Math.Round((double)ms.ullAvailPhys / 1073741824.0, 1);
+    double usedGb = Math.Max(0, Math.Round(totalGb - availGb, 1));
+    double pct = totalGb > 0 ? Math.Round(usedGb * 100.0 / totalGb, 1) : (double)ms.dwMemoryLoad;
+    return new double[] { pct, usedGb, totalGb };
+  }
+
+  public static int GetUptimeMinutes() {
+    ulong ms = GetTickCount64();
+    return (int)Math.Max(1, Math.Round((double)ms / 60000.0));
+  }
+
+  // Returns null on desktop (no battery), or [percent, chargingFlag(0|1)]
+  public static int[] GetBatteryInfo() {
+    SYSTEM_POWER_STATUS sps;
+    if (!GetSystemPowerStatus(out sps)) return null;
+    if ((sps.BatteryFlag & 128) != 0 || sps.BatteryLifePercent > 100) return null;
+    int charging = (sps.ACLineStatus == 1 || (sps.BatteryFlag & 8) != 0) ? 1 : 0;
+    return new int[] { (int)sps.BatteryLifePercent, charging };
+  }
 }
 "@
+
+# Prime CPU baseline and cache static OS label once at startup (zero WMI calls in loop)
+$null = [SonettoWin32]::SampleCpuPercent()
+$script:osLabel = 'Windows'
+try {
+  $cv = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction Stop
+  $build = 0
+  if ($cv.CurrentBuildNumber) { [void][int]::TryParse([string]$cv.CurrentBuildNumber, [ref]$build) }
+  if ($build -ge 22000) { $script:osLabel = 'Windows 11' }
+  elseif ($build -ge 10240) { $script:osLabel = 'Windows 10' }
+} catch {}
 
 function Get-AllowlistedApp {
   $hwnd = [SonettoWin32]::GetForegroundWindow()
@@ -77,8 +185,9 @@ function Get-AllowlistedApp {
   [uint32]$procId = 0
   [void][SonettoWin32]::GetWindowThreadProcessId($hwnd, [ref]$procId)
   if ($procId -eq 0) { return $null }
+  $proc = $null
   try {
-    $proc = Get-Process -Id $procId -ErrorAction Stop
+    $proc = [System.Diagnostics.Process]::GetProcessById([int]$procId)
     $name = $proc.ProcessName
     if ($name -eq 'LockApp' -or $name -eq 'LogonUI') {
       return @{ locked = $true }
@@ -95,50 +204,30 @@ function Get-AllowlistedApp {
     return @{ locked = $false; appId = $null; appName = $null; category = 'other' }
   } catch {
     return $null
+  } finally {
+    if ($null -ne $proc) { $proc.Dispose() }
   }
 }
 
 function Get-SystemLoad {
   try {
-    $os = Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop
-    $totalGb = [math]::Round($os.TotalVisibleMemorySize / 1MB, 1)
-    $freeGb = [math]::Round($os.FreePhysicalMemory / 1MB, 1)
-    $usedGb = [math]::Max(0, [math]::Round($totalGb - $freeGb, 1))
-    $memPct = if ($totalGb -gt 0) { [math]::Round(($usedGb / $totalGb) * 100, 1) } else { 0 }
-    $cpuSample = (Get-CimInstance -ClassName Win32_Processor -ErrorAction Stop | Measure-Object -Property LoadPercentage -Average).Average
-    $cpuPct = if ($null -ne $cpuSample) { [math]::Round([double]$cpuSample, 1) } else { 0 }
-
-    $uptimeMin = $null
-    if ($null -ne $os.LastBootUpTime) {
-      $uptimeMin = [math]::Max(1, [int][math]::Round(((Get-Date) - $os.LastBootUpTime).TotalMinutes))
-    }
-
-    $osLabel = $null
-    if ($os.Caption) {
-      if ($os.Caption -match 'Windows\s+11') { $osLabel = 'Windows 11' }
-      elseif ($os.Caption -match 'Windows\s+10') { $osLabel = 'Windows 10' }
-      else { $osLabel = 'Windows' }
-    }
-
+    $mem = [SonettoWin32]::GetMemoryGb()
+    if ($null -eq $mem) { return $null }
+    $cpuPct = [SonettoWin32]::SampleCpuPercent()
+    $uptimeMin = [SonettoWin32]::GetUptimeMinutes()
     $res = @{
       cpuPercent = $cpuPct
-      memoryPercent = $memPct
-      memoryUsedGb = $usedGb
-      memoryTotalGb = $totalGb
+      memoryPercent = $mem[0]
+      memoryUsedGb = $mem[1]
+      memoryTotalGb = $mem[2]
+      uptimeMinutes = $uptimeMin
+      osName = $script:osLabel
     }
-    if ($null -ne $uptimeMin) { $res['uptimeMinutes'] = $uptimeMin }
-    if ($osLabel) { $res['osName'] = $osLabel }
-
-    try {
-      $bat = Get-CimInstance -ClassName Win32_Battery -ErrorAction SilentlyContinue | Select-Object -First 1
-      if ($null -ne $bat -and $null -ne $bat.EstimatedChargeRemaining) {
-        $res['batteryPercent'] = [math]::Min(100, [math]::Max(0, [int]$bat.EstimatedChargeRemaining))
-        # Win32_Battery.BatteryStatus: 2 = AC/Online, 6/7/8/9 = Charging
-        $charging = ($bat.BatteryStatus -in @(2, 6, 7, 8, 9))
-        $res['batteryCharging'] = [bool]$charging
-      }
-    } catch {}
-
+    $bat = [SonettoWin32]::GetBatteryInfo()
+    if ($null -ne $bat) {
+      $res['batteryPercent'] = [int]$bat[0]
+      $res['batteryCharging'] = ($bat[1] -eq 1)
+    }
     return $res
   } catch {
     return $null
@@ -183,6 +272,51 @@ function Get-SmtcMedia {
   }
 }
 
+function Get-RunningAllowlistedApps([string]$excludeAppId) {
+  $seen = @{}
+  if ($excludeAppId) { $seen[$excludeAppId.ToLowerInvariant()] = $true }
+  # Exclude Windows desktop shell from background noise (still shown if foreground)
+  $seen['explorer'] = $true
+  $order = @{ coding = 1; creative = 2; music = 3; game = 4; browser = 5; writing = 6; chat = 7; system = 8; other = 9 }
+  $found = New-Object System.Collections.ArrayList
+  $procs = $null
+  try {
+    $procs = [System.Diagnostics.Process]::GetProcesses()
+    foreach ($proc in $procs) {
+      try {
+        $pName = $proc.ProcessName
+        if (-not $pName) { continue }
+        $hit = $script:appMap[$pName.ToLowerInvariant()]
+        if ($null -eq $hit) { continue }
+        $id = [string]$hit.appId
+        $key = if ($id) { $id.ToLowerInvariant() } else { ([string]$hit.appName).ToLowerInvariant() }
+        if (-not $key -or $seen.ContainsKey($key)) { continue }
+        $seen[$key] = $true
+        $cat = if ($hit.category) { [string]$hit.category } else { 'other' }
+        $rank = if ($order.ContainsKey($cat)) { $order[$cat] } else { 9 }
+        [void]$found.Add([PSCustomObject]@{
+          rank = $rank
+          appId = $id
+          appName = [string]$hit.appName
+          category = $cat
+        })
+      } finally {
+        $proc.Dispose()
+      }
+    }
+  } catch {}
+  $sorted = @($found | Sort-Object rank, appName | Select-Object -First 10)
+  $out = New-Object System.Collections.ArrayList
+  foreach ($item in $sorted) {
+    [void]$out.Add(@{
+      appId = $item.appId
+      appName = $item.appName
+      category = $item.category
+    })
+  }
+  return ,$out.ToArray()
+}
+
 $script:seq = [int64][DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
 $script:lastSig = ''
 $script:lastSentAt = [DateTime]::MinValue
@@ -190,7 +324,7 @@ $script:lastSentAt = [DateTime]::MinValue
 function Send-Status([hashtable]$payload) {
   $script:seq += 1
   $payload['sequence'] = $script:seq
-  $json = $payload | ConvertTo-Json -Depth 4 -Compress
+  $json = $payload | ConvertTo-Json -Depth 5 -Compress
   $headers = @{
     Authorization = "Bearer $token"
     'Content-Type' = 'application/json; charset=utf-8'
@@ -202,6 +336,8 @@ function Send-Status([hashtable]$payload) {
     # Silent retry on next cycle
   }
 }
+
+if ($Once) { Start-Sleep -Milliseconds 250 }
 
 try {
   do {
@@ -217,13 +353,15 @@ try {
       }
     } else {
       $media = Get-SmtcMedia
-      $load = Get-SystemLoad
       $appName = if ($null -ne $app -and $app.appName) { [string]$app.appName } else { $null }
       $appId = if ($null -ne $app -and $app.appId) { [string]$app.appId } else { $null }
       $category = if ($null -ne $app -and $app.category) { [string]$app.category } else { 'other' }
-      $sig = "$appId|$($media.title)|$($media.playing)"
+      $runningApps = Get-RunningAllowlistedApps $appId
+      $runSig = ($runningApps | ForEach-Object { $_.appId }) -join ','
+      $sig = "$appId|$runSig|$($media.title)|$($media.playing)"
       $elapsed = ([DateTime]::UtcNow - $script:lastSentAt).TotalSeconds
       if ($sig -ne $script:lastSig -or $elapsed -ge $intervalSec) {
+        $load = Get-SystemLoad
         $body = @{
           online = $true
           device = $device
@@ -231,6 +369,7 @@ try {
         }
         if ($appId) { $body['appId'] = $appId }
         if ($appName) { $body['appName'] = $appName }
+        if ($runningApps.Count -gt 0) { $body['runningApps'] = $runningApps }
         if ($null -ne $media) { $body['media'] = $media }
         if ($null -ne $load) { $body['load'] = $load }
         Send-Status $body
