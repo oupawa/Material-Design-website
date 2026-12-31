@@ -904,20 +904,17 @@ export async function handleStatusPublicRoute(request: Request, env: StatusEnv, 
 
   // Default: GET /api/status overview
   const today = formatLocalDateKey(now, DEFAULT_STATUS_TZ_OFFSET_MIN);
-  const [presence, notice, place, healthTodayRow, hasAnyHealthRow, topAppsRow] = await Promise.all([
+  const [presence, notice, place, latestHealth, topAppsRow] = await Promise.all([
     hiddenSet.has('now') ? Promise.resolve(null) : readPresenceFromDo(env),
     hiddenSet.has('notice') || !db ? Promise.resolve(null) : readActiveNotice(db, now),
     hiddenSet.has('place') || !db ? Promise.resolve(null) : readPlace(db, false),
     hiddenSet.has('health') || !db
       ? Promise.resolve(null)
       : db
-          .prepare('SELECT date, steps, sleep_minutes, exercise_minutes, resting_hr FROM health_daily WHERE date = ?')
+          .prepare('SELECT date, steps, sleep_minutes, exercise_minutes, resting_hr FROM health_daily WHERE date <= ? ORDER BY date DESC LIMIT 1')
           .bind(today)
           .first<{ date: string; steps: number | null; sleep_minutes: number | null; exercise_minutes: number | null; resting_hr: number | null }>()
           .catch(() => null),
-    hiddenSet.has('health') || !db
-      ? Promise.resolve(null)
-      : db.prepare('SELECT 1 AS ok FROM health_daily LIMIT 1').first<{ ok: number }>().catch(() => null),
     hiddenSet.has('now') || !db
       ? Promise.resolve(null)
       : db
@@ -949,18 +946,18 @@ export async function handleStatusPublicRoute(request: Request, env: StatusEnv, 
     presence,
     notice,
     place,
-    healthToday: healthTodayRow
+    healthToday: latestHealth?.date === today
       ? {
-          date: healthTodayRow.date,
-          steps: healthTodayRow.steps,
-          sleepMinutes: healthTodayRow.sleep_minutes,
-          exerciseMinutes: healthTodayRow.exercise_minutes,
-          restingHr: healthTodayRow.resting_hr,
+          date: latestHealth.date,
+          steps: latestHealth.steps,
+          sleepMinutes: latestHealth.sleep_minutes,
+          exerciseMinutes: latestHealth.exercise_minutes,
+          restingHr: latestHealth.resting_hr,
         }
       : null,
     topAppsToday,
     activeMinutesToday,
-    hasAnyHealth: Boolean(hasAnyHealthRow),
+    hasAnyHealth: Boolean(latestHealth),
   };
 
   return jsonRes(overview, 200, 'no-store');
