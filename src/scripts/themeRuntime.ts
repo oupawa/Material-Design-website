@@ -1874,10 +1874,10 @@ export function initLuminaRuntime(): void {
         activeTag === 'TEXTAREA' ||
         (document.activeElement as HTMLElement | null)?.isContentEditable;
 
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      if (siteConfig.features.search && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         window.dispatchEvent(new CustomEvent('lumina:open-search'));
-      } else if (!inInput && e.key === '/') {
+      } else if (siteConfig.features.search && !inInput && e.key === '/') {
         e.preventDefault();
         window.dispatchEvent(new CustomEvent('lumina:open-search'));
       } else if (e.key === 'Escape') {

@@ -1,5 +1,6 @@
 ---
 import Icon from './Icon.astro';
+import { isPageEnabled } from '../config/siteConfig';
 
 const currentPath = Astro.url.pathname;
 
@@ -13,7 +14,7 @@ const navItems = [
   { href: '/archive', label: '归档', i18n: 'nav.archive', icon: 'inventory' },
   { href: '/moments', label: '动态', i18n: 'nav.moments', icon: 'bolt' },
   { href: '/gallery', label: '展览', i18n: 'nav.galleryShort', icon: 'photo_library' },
-];
+].filter((item) => isPageEnabled(item.href));
 
 const isMoreActive =
   !navItems.some((item) => isRouteActive(item.href)) &&
@@ -35,7 +36,7 @@ const isMoreActive =
   aria-label="移动端底部导航"
   class="m3e-mobile-navbar fixed inset-x-0 bottom-0 z-30 bg-surface-container/92 backdrop-blur-xl ring-1 ring-outline-variant/40 lg:hidden"
 >
-  <div class="m3e-mnav-inner mx-auto">
+  <div class="m3e-mnav-inner mx-auto" style={`--nav-count: ${navItems.length + 1}`}>
     {navItems.map((item) => {
       const active = isRouteActive(item.href);
       return (
@@ -84,10 +85,10 @@ const isMoreActive =
     pointer-events: none;
   }
 
-  /* Default / Compact (<600px): 5-column symmetrical vertical bar */
+  /* Compact: equal columns for enabled destinations plus More. */
   .m3e-mnav-inner {
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(var(--nav-count), minmax(0, 1fr));
     align-items: center;
     height: 64px;
     max-width: 32rem;
@@ -214,11 +215,33 @@ const isMoreActive =
 
 <script>
   function setupMobileNavBar() {
+    const bar = document.getElementById('m3-mobile-nav-bar');
     const moreBtn = document.getElementById('mobile-nav-more-btn');
-    if (!moreBtn || moreBtn.dataset.bound === 'true') return;
+    if (!bar || !moreBtn || moreBtn.dataset.bound === 'true') return;
     moreBtn.dataset.bound = 'true';
 
     const ac = new AbortController();
+    const root = document.documentElement;
+    const syncFocus = () => {
+      const { immersive, musicOpen, readerBar } = root.dataset;
+      const hidden = immersive === 'true' || musicOpen === 'true' || readerBar === 'true';
+      if (bar.inert === hidden) return;
+      if (hidden && bar.contains(document.activeElement)) {
+        const toolbar = document.querySelector<HTMLElement>('#reader-floating-toolbar[data-visible="true"]');
+        const target = toolbar ?? document.getElementById('main-content');
+        if (target) {
+          target.tabIndex = -1;
+          target.focus({ preventScroll: true });
+        }
+      }
+      bar.inert = hidden;
+    };
+    const observer = new MutationObserver(syncFocus);
+    observer.observe(root, {
+      attributes: true,
+      attributeFilter: ['data-immersive', 'data-music-open', 'data-reader-bar'],
+    });
+    syncFocus();
     moreBtn.addEventListener(
       'click',
       () => {
@@ -226,7 +249,10 @@ const isMoreActive =
       },
       { signal: ac.signal }
     );
-    document.addEventListener('astro:before-swap', () => ac.abort(), { once: true });
+    document.addEventListener('astro:before-swap', () => {
+      observer.disconnect();
+      ac.abort();
+    }, { once: true });
   }
 
   document.addEventListener('astro:page-load', setupMobileNavBar);

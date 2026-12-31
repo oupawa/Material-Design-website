@@ -74,6 +74,16 @@ pnpm run preview
 
 所有站点配置集中在 `src/config/`，动态数据集中在 `src/data/`，边缘接口集中在 `src/worker.ts`：
 
+### 搜索与栏目开关
+
+修改 `src/config/siteConfig.ts` 的 `features` 后执行 `pnpm run build`。
+
+- 关闭 `search` 会移除搜索入口、快捷键和弹窗，跳过 Pagefind 构建，并让 `/search-index.json` 返回空数组。
+- 关闭 `moments`、`gallery`、`anime`、`projects`、`friends`、`sponsor` 或 `rss` 会隐藏对应的导航和快捷入口，从搜索索引与站点地图排除该栏目，并给页面添加 `noindex`。原有公开直链仍可使用，私密内容需要另行设置访问权限。
+- `rss` 控制站内订阅阅读器，站点文章订阅源 `/rss.xml` 保持可用。`musicPlayer` 控制悬浮播放器，音乐页面独立保留。
+
+### 配置文件
+
 | 路径 | 说明 |
 | --- | --- |
 | `src/config/siteConfig.ts` | 站点标题、域名 (`url`)、默认主题色/语言、功能总开关、统计配置 |

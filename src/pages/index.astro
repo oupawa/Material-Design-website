@@ -6,10 +6,15 @@ import PostCard from '../components/PostCard.astro';
 import Icon from '../components/Icon.astro';
 import ExpressiveShape from '../components/ExpressiveShape.astro';
 import { getCategoriesMap, getPublishedPosts } from '../utils/posts';
-import { siteConfig, wallpaperConfig } from '../config';
+import { isPageEnabled, siteConfig, wallpaperConfig } from '../config';
 
 const posts = await getPublishedPosts();
 const categories = getCategoriesMap(posts);
+const exploreLinks = [
+  { href: '/gallery', icon: 'photo_library', tone: 'text-primary', label: '图片展览室' },
+  { href: '/anime', icon: 'movie', tone: 'text-tertiary', label: '追番清单' },
+  { href: '/projects', icon: 'code', tone: 'text-secondary', label: '开源项目' },
+].filter((link) => isPageEnabled(link.href));
 ---
 
 <BaseLayout>
@@ -82,13 +87,15 @@ const categories = getCategoriesMap(posts);
         </div>
 
         <div class="flex shrink-0 items-center gap-2.5">
-          <a
-            href="/moments"
-            class="md3-btn md3-btn-tonal hidden h-11 rounded-[22px] font-bold whitespace-nowrap active:rounded-[14px] sm:inline-flex"
-          >
-            <Icon name="bolt" size={18} />
-            <span>看看动态</span>
-          </a>
+          {siteConfig.features.moments && (
+            <a
+              href="/moments"
+              class="md3-btn md3-btn-tonal hidden h-11 rounded-[22px] font-bold whitespace-nowrap active:rounded-[14px] sm:inline-flex"
+            >
+              <Icon name="bolt" size={18} />
+              <span>看看动态</span>
+            </a>
+          )}
 
           <!-- Signature M3 Expressive Split Button (compact single-pill dropdown on mobile) -->
           <div class="relative" id="hero-split-wrapper">
@@ -126,18 +133,12 @@ const categories = getCategoriesMap(posts);
               id="hero-split-menu"
               class="absolute right-0 top-full z-30 mt-2 hidden w-56 rounded-[24px] border border-outline-variant/60 bg-surface-container-high p-2 shadow-2xl"
             >
-              <a href="/gallery" class="flex items-center gap-2.5 rounded-2xl px-3 py-2.5 text-xs font-bold text-on-surface transition-colors hover:bg-secondary-container hover:text-on-secondary-container">
-                <Icon name="photo_library" size={17} class="text-primary" />
-                <span>图片展览室</span>
-              </a>
-              <a href="/anime" class="flex items-center gap-2.5 rounded-2xl px-3 py-2.5 text-xs font-bold text-on-surface transition-colors hover:bg-secondary-container hover:text-on-secondary-container">
-                <Icon name="movie" size={17} class="text-tertiary" />
-                <span>追番清单</span>
-              </a>
-              <a href="/projects" class="flex items-center gap-2.5 rounded-2xl px-3 py-2.5 text-xs font-bold text-on-surface transition-colors hover:bg-secondary-container hover:text-on-secondary-container">
-                <Icon name="code" size={17} class="text-secondary" />
-                <span>开源项目</span>
-              </a>
+              {exploreLinks.map((link) => (
+                <a href={link.href} class="flex items-center gap-2.5 rounded-2xl px-3 py-2.5 text-xs font-bold text-on-surface transition-colors hover:bg-secondary-container hover:text-on-secondary-container">
+                  <Icon name={link.icon} size={17} class={link.tone} />
+                  <span>{link.label}</span>
+                </a>
+              ))}
               <button
                 id="hero-random-hue-btn"
                 type="button"
