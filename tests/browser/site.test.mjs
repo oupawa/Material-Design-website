@@ -355,3 +355,60 @@ test('private health leaves weekly activity available on demand, revoking visibi
   await page.waitForSelector('#status-receipt-backdrop[data-open="false"]', { state: 'attached' });
   await page.waitForSelector('#status-now-card', { state: 'hidden' });
 });
+
+const activePC = {
+  online: true, appId: 'code', appName: 'Editor', category: 'coding', foregroundMinutes: 42,
+  updatedAt: statusNow - 5000, expiresAt: statusNow + 115000, device: 'Test PC',
+  media: { title: 'Test track', playing: true }, load: { cpuPercent: 26, memoryPercent: 48 },
+};
+
+test('the overview respects notice priority, private sections and the mobile disclosure', async t => {
+  const { page } = await site(t, { viewport: phone });
+  const data = { ...overview, hidden: ['health', 'place'], presence: activePC, activeMinutesToday: 104 };
+  await page.route('**/api/status', r => r.fulfill({ json: data }));
+  await page.goto(origin + '/status/');
+  await page.waitForSelector('#status-overview');
+  assert.equal(await page.textContent('#status-headline'), '正在编写代码');
+  assert.match(await page.textContent('#status-foreground'), /Editor.*42 分钟/);
+  assert.match(await page.textContent('#status-active'), /1 小时 44 分钟/);
+  assert.match(await page.textContent('#status-playing'), /Test track/);
+  assert.equal(await page.getAttribute('#status-details-toggle', 'aria-expanded'), 'false');
+  await page.click('#status-details-toggle');
+  await page.waitForSelector('#status-details:not([inert])');
+  assert.match(await page.textContent('#status-now-body'), /CPU/);
+  data.notice = { text: '出门散步', untilMs: null };
+  data.hidden.push('now');
+  await page.click('#status-refresh-btn');
+  await page.waitForFunction(() => document.querySelector('#status-headline').textContent === '出门散步');
+  assert.doesNotMatch(await page.textContent('#status-overview'), /Editor|Test track|42 分钟/);
+  assert.equal(await page.isVisible('#status-now-card'), false);
+  data.hidden.push('notice');
+  await page.click('#status-refresh-btn');
+  await page.waitForSelector('#status-overview', { state: 'hidden' });
+  assert.doesNotMatch(await page.textContent('#status-overview'), /出门散步/);
+});
+
+test('heatmap offers touch-sized controls, date navigation and keyboard selection', async t => {
+  const { page } = await site(t, { viewport: phone });
+  await page.route('**/api/status', r => r.fulfill({ json: overview }));
+  await page.route('**/api/status/health*', r => r.fulfill({ json: {
+    ...history, days: Number(new URL(r.request().url()).searchParams.get('days')),
+  } }));
+  await page.goto(origin + '/status/');
+  await page.locator('#status-health-card').scrollIntoViewIfNeeded();
+  const cell = page.locator('[data-heat-date="2026-12-27"]');
+  await cell.waitFor();
+  const rect = await cell.boundingBox();
+  assert.ok(rect.width >= 48 && rect.height >= 48);
+  await page.click('#heat-next');
+  assert.equal(await page.textContent('#heat-selection'), '2026-12-28');
+  await page.locator('.heat-cell[aria-pressed=true]').press('ArrowLeft');
+  assert.equal(await page.textContent('#heat-selection'), '2026-12-27');
+  await page.click('[data-health-days="371"]');
+  await page.waitForFunction(() => document.querySelectorAll('.heat-cell').length === 371);
+  assert.equal(await cell.getAttribute('aria-pressed'), 'true');
+  await cell.press('End');
+  assert.equal(await page.textContent('#heat-selection'), history.today);
+  assert.ok(await page.isDisabled('#heat-next'));
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
+});

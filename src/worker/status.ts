@@ -1,4 +1,4 @@
-import { flushActivity, recordInterval, type ActivityDay } from './statusActivity';
+import { flushActivity, foregroundStart, recordInterval, type ActivityDay } from './statusActivity';
 import { healthHistory, expireHealthHistory } from './statusHealth';
 import { DurableObject } from 'cloudflare:workers';
 import {
@@ -130,6 +130,7 @@ function getEdgeCache(): Cache | null {
    eviction during 120s TTL; 0 Workers KV / 0 D1 writes on heartbeats!).
    ============================================================================ */
 interface DoPresenceStored {
+  foregroundSince?: number;
   snapshot: PresenceSnapshot | null;
   lastSeq: number;
   lastRollupAt: number;
@@ -141,6 +142,7 @@ export class StatusPresenceDO extends DurableObject<StatusEnv> {
     const raw = this.ctx.storage.kv.get<DoPresenceStored>('presence_state');
     if (raw && typeof raw.lastSeq === 'number') {
       return {
+        foregroundSince: raw.foregroundSince,
         days: raw.days ?? [],
         snapshot: raw.snapshot ?? null,
         lastSeq: raw.lastSeq,
@@ -159,6 +161,7 @@ export class StatusPresenceDO extends DurableObject<StatusEnv> {
     if (!state.snapshot || !state.snapshot.online || nowMs >= state.snapshot.expiresAt) {
       if (state.snapshot !== null) {
         state.snapshot = null;
+        state.foregroundSince = undefined;
         this.writeState(state);
       }
       return { state, active: null };
@@ -215,9 +218,14 @@ export class StatusPresenceDO extends DurableObject<StatusEnv> {
       }
       recordInterval(state.days, state.snapshot, now);
       state.lastSeq = sequence;
-      state.snapshot = clear || !parsed || parsed.clear || !parsed.snapshot.online ? null : {
+      const next = clear || !parsed || parsed.clear || !parsed.snapshot.online ? null : {
         ...parsed.snapshot, sequence, updatedAt: now, expiresAt: now + PRESENCE_TTL_MS,
       };
+      state.foregroundSince = foregroundStart(state.snapshot, next, state.foregroundSince, now);
+      if (next && state.foregroundSince != null) {
+        next.foregroundMinutes = Math.floor((now - state.foregroundSince) / 60_000);
+      }
+      state.snapshot = next;
       if (!state.lastRollupAt) state.lastRollupAt = now;
       await this.persist(state, now);
       return jsonRes({ ok: true, presence: state.snapshot, cleared: !state.snapshot });

@@ -40,6 +40,8 @@ export interface StatusRunningApp {
 
 export interface PresenceSnapshot {
   sequence: number;
+  /** Whole minutes confirmed by consecutive heartbeats for the same visible app. */
+  foregroundMinutes?: number;
   online: boolean;
   appId?: string;
   appName?: string;

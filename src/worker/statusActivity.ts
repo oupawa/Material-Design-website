@@ -11,6 +11,15 @@ export interface ActivityDay {
   dirty: boolean;
 }
 
+// Keep the exact start private, and never join sessions across a gap or device switch.
+export function foregroundStart(previous: PresenceSnapshot | null, next: PresenceSnapshot | null,
+  since: number | undefined, now: number): number | undefined {
+  if (!next?.online || !next.appName) return;
+  if (!previous?.online || previous.expiresAt <= now || previous.device !== next.device
+    || previous.appId !== next.appId || previous.appName !== next.appName) return now;
+  return since ?? previous.updatedAt;
+}
+
 // Credit only a confirmed interval. A timeout breaks the chain, as does a clear.
 export function recordInterval(days: ActivityDay[], previous: PresenceSnapshot | null, now: number): void {
   if (!previous?.online || !previous.appName || now >= previous.expiresAt) return;
