@@ -2,6 +2,7 @@
   "name": "sonetto-library",
   "version": "1.0.0",
   "private": true,
+  "packageManager": "pnpm@12.29.0",
   "type": "module",
   "description": "Sonetto_Library — Tranquil Repose. Personal website built with Astro 7, Tailwind CSS 4, Google Material Design 3 Expressive (2025), Babylon.js 3D MMD stage, Netease Music space, RSS reader, and Cloudflare Workers (KV & R2).",
   "engines": {
@@ -10,10 +11,14 @@
   "scripts": {
     "dev": "astro dev",
     "start": "astro dev",
-    "build": "astro build && node scripts/build-search.mjs",
-    "build:astro": "astro build",
+    "build": "pnpm run build:astro && node scripts/build-search.mjs",
+    "build:astro": "astro build --cache-dir .astro-cache",
     "preview": "astro preview",
-    "check": "astro check",
+    "types:worker": "wrangler types generated-worker.d.ts",
+    "check:web": "astro sync && tsc --noEmit && astro check",
+    "check:worker": "pnpm run types:worker && tsc --noEmit -p tsconfig.worker.json",
+    "check": "pnpm run check:web && pnpm run check:worker",
+    "verify": "pnpm run check && pnpm test && pnpm run build && wrangler deploy --dry-run",
     "test": "node --test tests/*.test.mjs",
     "cf:deploy": "pnpm run build && wrangler deploy",
     "cf:pages": "pnpm run build && wrangler pages deploy dist"
@@ -44,6 +49,6 @@
     "miniflare": "5.20261217.1",
     "pagefind": "^1.6.0",
     "typescript": "^5.8.3",
-    "wrangler": "^4.177.0"
+    "wrangler": "4.177.0"
   }
 }

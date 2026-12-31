@@ -44,16 +44,16 @@
 
 ## 本地开发与构建
 
-需要 **Node.js >= 22.23.4**（推荐 Node 24）与 **pnpm**：
+需要 **Node.js >= 22.23.4**（推荐 Node 24）与 **pnpm**。仓库用 `packageManager` 固定 pnpm 版本。
 
 ```bash
 # 安装依赖
-pnpm install
+pnpm install --frozen-lockfile
 
 # 启动本地开发服务器
 pnpm run dev
 
-# TypeScript / Astro 静态检查
+# 生成 Astro 和 Cloudflare 类型，分别检查前端与 Worker
 pnpm run check
 
 # 本地回归测试（Node 24，使用 Miniflare 模拟 KV 和 R2，GitHub 请求由测试替身处理）
@@ -64,7 +64,14 @@ pnpm run build
 
 # 本地预览构建产物
 pnpm run preview
+
+# 运行与 CI 相同的完整验证，包含 Wrangler 打包预演
+pnpm run verify
 ```
+
+提交到 `main` 或向它发起 PR 时，GitHub Actions 会在 Node 24 下执行 `pnpm run verify`。它依次检查类型和 Astro 组件，运行测试，构建静态网站与 Pagefind 索引，最后执行 `wrangler deploy --dry-run`。整个检查无需生产密钥。实际预览和部署仍由 Workers Builds 负责。
+
+前端使用 `tsconfig.json`，Worker 使用 `tsconfig.worker.json`。修改 `wrangler.jsonc` 后运行 `pnpm run check:worker`，即可重新生成本地的 `generated-worker.d.ts` 并检查 Worker。该文件由 Wrangler 管理，已加入 Git 忽略列表。R2 模型清单、版本清理和资源发现逻辑位于 `src/worker/modelAssets.ts`。
 
 如果使用 Codex 和 Antigravity 协作，可参考[本地自动交接说明](docs/handoff.md)。两份工作区可以共享同一份本地记录，协作内容不会随站点发布。
 
