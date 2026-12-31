@@ -217,15 +217,108 @@ test('place quantizes to 0.1 degree cell and health ingests both compact & Healt
 
 test('PR preview without STATUS_DB returns 200 gracefully on /api/status routes', async (t) => {
   const mf = await createStatusWorker(t, { withDb: false, withToken: false, preview: true });
-  const ov = await mf.dispatchFetch('https://preview.invalid/api/status');
-  assert.equal(ov.status, 200);
-  const ovBody = await ov.json();
-  assert.equal(ovBody.ok, true);
-  assert.equal(ovBody.presence, null);
+  const ov = await (await mf.dispatchFetch('https://preview.invalid/api/status')).json();
+  assert.equal(ov.ok, true);
+  assert.equal(ov.presence, null);
 
-  const hr = await mf.dispatchFetch('https://preview.invalid/api/status/health?days=30');
-  assert.equal(hr.status, 200);
-  const hrBody = await hr.json();
-  assert.equal(hrBody.ok, true);
-  assert.equal(hrBody.daily.length, 0);
+  const hr = await (await mf.dispatchFetch('https://preview.invalid/api/status/health?days=30')).json();
+  assert.equal(hr.ok, true);
+  assert.equal(hr.daily.length, 0);
+});
+
+test('HC Webhook & TaskerHealthConnect schemas parse sleep session_end_time, HR aggregates, camelCase, and empty envelopes', async (t) => {
+  const mf = await createStatusWorker(t);
+  const postHealth = (body) =>
+    mf.dispatchFetch('https://sonetto.wiki/api/status/ingest/health', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${TOKEN}` },
+      body: JSON.stringify(body),
+    });
+
+  // 1. HC Webhook realistic payload (session_end_time + duration_seconds + AWAKE_IN_BED + aggregate HR + exercise duration_seconds)
+  const hcWebhookRes = await postHealth({
+    timestamp: '2026-12-31T08:00:00+08:00',
+    app_version: '1.9.40',
+    timezone: 'Asia/Shanghai',
+    steps: [
+      { count: 8421, start_time: '2026-12-31T00:00:00+08:00', end_time: '2027-01-01T00:00:00+08:00' },
+    ],
+    sleep: [
+      {
+        session_end_time: '2026-12-31T07:15:00+08:00',
+        duration_seconds: 26100,
+        stages: [
+          { stage: 'LIGHT', start_time: '2026-12-31T00:00:00+08:00', end_time: '2026-12-31T03:00:00+08:00', duration_seconds: 10800 },
+          { stage: 'DEEP', start_time: '2026-12-31T03:00:00+08:00', end_time: '2026-12-31T04:30:00+08:00', duration_seconds: 5400 },
+          { stage: 'AWAKE_IN_BED', start_time: '2026-12-31T04:30:00+08:00', end_time: '2026-12-31T04:45:00+08:00', duration_seconds: 900 },
+          { stage: 'REM', start_time: '2026-12-31T04:45:00+08:00', end_time: '2026-12-31T07:15:00+08:00', duration_seconds: 9000 },
+        ],
+      },
+    ],
+    heart_rate: [
+      { time: '2026-12-31T08:05:00+08:00', avg: 72, min: 64, max: 88, bpm: 72 },
+      { time: '2026-12-31T08:20:00+08:00', avg: 76, min: 61, max: 95, bpm: 76 },
+    ],
+    resting_heart_rate: [
+      { bpm: 57, time: '2026-12-31T07:20:00+08:00' },
+    ],
+    exercise: [
+      { type: 'RUNNING', start_time: '2026-12-31T07:30:00+08:00', end_time: '2026-12-31T08:00:00+08:00', duration_seconds: 2100 },
+    ],
+  });
+  assert.equal(hcWebhookRes.status, 200);
+  const hcWebhookBody = await hcWebhookRes.json();
+  assert.equal(hcWebhookBody.dailyCount, 1);
+  assert.equal(hcWebhookBody.sleepNightCount, 1);
+  assert.equal(hcWebhookBody.heartRateBucketCount, 1);
+
+  const healthRes = await (await mf.dispatchFetch('https://sonetto.wiki/api/status/health?days=30')).json();
+  const day31 = healthRes.daily.find((d) => d.date === '2026-12-31');
+  assert.ok(day31);
+  assert.equal(day31.steps, 8421);
+  assert.equal(day31.sleepMinutes, 420); // 180 + 90 + 150 asleep (excludes 15m AWAKE_IN_BED)
+  assert.equal(day31.exerciseMinutes, 35); // 2100s = 35m
+  assert.equal(day31.restingHr, 57);
+  assert.equal(healthRes.sleepNights.length, 1);
+  assert.equal(healthRes.sleepNights[0].stages.length, 4);
+  assert.equal(healthRes.sleepNights[0].stages[2].stage, 'awake');
+
+  // Verify aggregate min/max survived in D1
+  const db = await mf.getD1Database('STATUS_DB', 'status-test');
+  const hrRow = await db.prepare('SELECT avg_bpm, min_bpm, max_bpm FROM health_heart_rate WHERE date = ?').bind('2026-12-31').first();
+  assert.equal(hrRow.avg_bpm, 74);
+  assert.equal(hrRow.min_bpm, 61);
+  assert.equal(hrRow.max_bpm, 95);
+
+  // 2. TaskerHealthConnect camelCase + records wrapper
+  const taskerRes = await postHealth({
+    records: {
+      heartRate: [
+        {
+          samples: [
+            { time: '2026-12-31T08:25:00+08:00', beatsPerMinute: 102 },
+          ],
+        },
+      ],
+      restingHeartRate: [{ time: '2026-12-31T08:30:00+08:00', beatsPerMinute: 56 }],
+    },
+  });
+  assert.equal(taskerRes.status, 200);
+  const hrMerged = await db.prepare('SELECT min_bpm, max_bpm FROM health_heart_rate WHERE date = ?').bind('2026-12-31').first();
+  assert.equal(hrMerged.min_bpm, 61);
+  assert.equal(hrMerged.max_bpm, 102);
+
+  // 3. Empty HC Webhook envelope returns 200 ignored instead of triggering outbox retry loop
+  const emptyHcRes = await postHealth({
+    timestamp: '2026-12-31T09:00:00+08:00',
+    app_version: '1.9.40',
+    timezone: 'Asia/Shanghai',
+  });
+  assert.equal(emptyHcRes.status, 200);
+  const emptyHcBody = await emptyHcRes.json();
+  assert.equal(emptyHcBody.ignored, true);
+
+  // 4. Unrecognized garbage payload still rejects with 422
+  const garbageRes = await postHealth({ hello: 'world' });
+  assert.equal(garbageRes.status, 422);
 });

@@ -1013,6 +1013,15 @@ export async function handleStatusIngestRoute(request: Request, env: StatusEnv, 
     const parsed = sanitizeHealthPayload(raw.data, now, DEFAULT_STATUS_TZ_OFFSET_MIN);
     if (!parsed.ok) return jsonRes({ ok: false, error: parsed.error }, 422);
     if (!env.STATUS_DB) return jsonRes({ ok: false, error: 'STATUS_DB is not bound' }, 503);
+    if (parsed.value.ignored) {
+      return jsonRes({
+        ok: true,
+        ignored: true,
+        dailyCount: 0,
+        sleepNightCount: 0,
+        heartRateBucketCount: 0,
+      });
+    }
 
     const stmts: D1PreparedStatement[] = [];
     for (const d of parsed.value.daily) {
@@ -1057,9 +1066,9 @@ export async function handleStatusIngestRoute(request: Request, env: StatusEnv, 
               `INSERT INTO health_heart_rate (bucket_start, date, avg_bpm, min_bpm, max_bpm)
                VALUES (?, ?, ?, ?, ?)
                ON CONFLICT(bucket_start) DO UPDATE SET
-                 avg_bpm = excluded.avg_bpm,
-                 min_bpm = excluded.min_bpm,
-                 max_bpm = excluded.max_bpm`
+                 avg_bpm = ROUND((health_heart_rate.avg_bpm + excluded.avg_bpm) / 2.0, 1),
+                 min_bpm = MIN(health_heart_rate.min_bpm, excluded.min_bpm),
+                 max_bpm = MAX(health_heart_rate.max_bpm, excluded.max_bpm)`
             )
             .bind(b.bucketStart, b.date, b.avgBpm, b.minBpm, b.maxBpm)
         );

@@ -357,16 +357,38 @@ const VALID_SLEEP_STAGES = new Set<SleepStageKind>(['deep', 'light', 'rem', 'awa
 
 function mapHcSleepStage(stageRaw: unknown): SleepStageKind | null {
   if (typeof stageRaw === 'string') {
-    const s = stageRaw.trim().toLowerCase();
+    const s = stageRaw.trim().toLowerCase().replace(/[\s-]+/g, '_');
     if (s === 'deep' || s === 'stage_type_deep' || s === '5') return 'deep';
     if (s === 'rem' || s === 'stage_type_rem' || s === '6') return 'rem';
-    if (s === 'light' || s === 'core' || s === 'stage_type_light' || s === '4' || s === '2' || s === 'sleeping') return 'light';
-    if (s === 'awake' || s === 'stage_type_awake' || s === '1' || s === '3') return 'awake';
+    if (
+      s === 'light' ||
+      s === 'core' ||
+      s === 'stage_type_light' ||
+      s === '4' ||
+      s === 'sleeping' ||
+      s === 'stage_type_sleeping' ||
+      s === '2'
+    ) {
+      return 'light';
+    }
+    if (
+      s === 'awake' ||
+      s === 'stage_type_awake' ||
+      s === '1' ||
+      s === 'out_of_bed' ||
+      s === 'stage_type_out_of_bed' ||
+      s === '3' ||
+      s === 'awake_in_bed' ||
+      s === 'stage_type_awake_in_bed' ||
+      s === '7'
+    ) {
+      return 'awake';
+    }
   } else if (typeof stageRaw === 'number') {
     if (stageRaw === 5) return 'deep';
     if (stageRaw === 6) return 'rem';
     if (stageRaw === 4 || stageRaw === 2) return 'light';
-    if (stageRaw === 1 || stageRaw === 3) return 'awake';
+    if (stageRaw === 1 || stageRaw === 3 || stageRaw === 7) return 'awake';
   }
   return null;
 }
@@ -375,6 +397,7 @@ export interface NormalizedHealthIngest {
   daily: HealthDailyPoint[];
   sleepNights: SleepNight[];
   heartRateBuckets: HeartRateBucket[];
+  ignored?: boolean;
 }
 
 function clampNullableInt(val: unknown, min: number, max: number): number | null {
@@ -391,6 +414,13 @@ function clampNullableNum(val: unknown, min: number, max: number): number | null
   return Math.max(min, Math.min(max, Math.round(n * 10) / 10));
 }
 
+function parseDurationSecondsToMinutes(raw: unknown, maxMin: number): number | null {
+  if (raw === null || raw === undefined || raw === '') return null;
+  const sec = Number(raw);
+  if (!Number.isFinite(sec) || sec <= 0) return null;
+  return Math.max(1, Math.min(maxMin, Math.round(sec / 60)));
+}
+
 function parseTimestampMs(raw: unknown): number | null {
   if (typeof raw === 'number' && Number.isFinite(raw)) {
     return raw < 1e12 ? Math.round(raw * 1000) : Math.round(raw);
@@ -405,18 +435,28 @@ function parseTimestampMs(raw: unknown): number | null {
 }
 
 /**
- * Accepts BOTH our compact JSON schema:
- *   { daily: [...], sleepNights: [...], heartRate: [...] }
- * AND common Android Health Connect webhook payloads:
- *   { steps: [{ count, start_time }], sleep_sessions: [{ end_time, stages }], heart_rate: [{ samples: [{ time, beats_per_minute }] }] }
+ * Accepts:
+ * 1) Compact schema: { daily: [...], sleepNights: [...], heartRate: [...] }
+ * 2) HC Webhook (`mcnaveen/health-connect-webhook`) JSON payloads:
+ *    { timestamp, app_version, steps, sleep: [{ session_end_time, duration_seconds, stages }], heart_rate: [{ time, avg, min, max, bpm }], resting_heart_rate, exercise }
+ * 3) AndroidX / TaskerHealthConnect raw Health Connect payloads (snake_case & camelCase, optional `records`/`data` wrapper).
  */
 export function sanitizeHealthPayload(raw: unknown, nowMs: number, tzOffsetMinutes = DEFAULT_STATUS_TZ_OFFSET_MIN): { ok: true; value: NormalizedHealthIngest } | { ok: false; error: string } {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return { ok: false, error: 'Invalid JSON payload' };
   }
-  const obj = raw as Record<string, unknown>;
+  const root = raw as Record<string, unknown>;
+  const nestedWrapper =
+    root.records && typeof root.records === 'object' && !Array.isArray(root.records)
+      ? (root.records as Record<string, unknown>)
+      : root.data && typeof root.data === 'object' && !Array.isArray(root.data)
+        ? (root.data as Record<string, unknown>)
+        : null;
+  const obj: Record<string, unknown> = nestedWrapper ? { ...nestedWrapper, ...root } : root;
+
   const dailyMap = new Map<string, HealthDailyPoint>();
   const sleepMap = new Map<string, SleepNight>();
+  const sleepMinutesByDate = new Map<string, Map<string, number>>();
   const hrBucketMap = new Map<number, { date: string; sum: number; count: number; min: number; max: number }>();
 
   const touchDaily = (date: string): HealthDailyPoint => {
@@ -506,7 +546,7 @@ export function sanitizeHealthPayload(raw: unknown, nowMs: number, tzOffsetMinut
     if (d.sleepMinutes === null) d.sleepMinutes = asleepTotal;
   }
 
-  // 5. Health Connect webhook `sleep_sessions` / `sleep` array
+  // 5. Health Connect webhook `sleep_sessions` / `sleepSessions` / `sleep` array
   const rawSleepSessions = Array.isArray(obj.sleep_sessions)
     ? obj.sleep_sessions
     : Array.isArray(obj.sleepSessions)
@@ -514,16 +554,19 @@ export function sanitizeHealthPayload(raw: unknown, nowMs: number, tzOffsetMinut
       : Array.isArray(obj.sleep)
         ? obj.sleep
         : [];
-  for (const sess of rawSleepSessions.slice(0, 60)) {
+  for (let idx = 0; idx < Math.min(rawSleepSessions.length, 60); idx++) {
+    const sess = rawSleepSessions[idx];
     if (!sess || typeof sess !== 'object') continue;
     const s = sess as Record<string, unknown>;
-    const endTs = parseTimestampMs(s.end_time ?? s.endTime);
+    const endTs = parseTimestampMs(s.session_end_time ?? s.sessionEndTime ?? s.end_time ?? s.endTime);
     const startTs = parseTimestampMs(s.start_time ?? s.startTime);
     const dk = isValidDateKey(s.date)
       ? s.date
       : endTs !== null
         ? formatLocalDateKey(endTs, tzOffsetMinutes)
-        : null;
+        : startTs !== null
+          ? formatLocalDateKey(startTs, tzOffsetMinutes)
+          : null;
     if (!dk) continue;
     const stages: SleepStageSpan[] = [];
     if (Array.isArray(s.stages)) {
@@ -532,6 +575,9 @@ export function sanitizeHealthPayload(raw: unknown, nowMs: number, tzOffsetMinut
         const stObj = st as Record<string, unknown>;
         const kind = mapHcSleepStage(stObj.stage);
         let minutes = clampNullableInt(stObj.minutes, 1, 720);
+        if (minutes === null) {
+          minutes = parseDurationSecondsToMinutes(stObj.duration_seconds ?? stObj.durationSeconds, 720);
+        }
         if (minutes === null) {
           const stStart = parseTimestampMs(stObj.start_time ?? stObj.startTime);
           const stEnd = parseTimestampMs(stObj.end_time ?? stObj.endTime);
@@ -545,29 +591,84 @@ export function sanitizeHealthPayload(raw: unknown, nowMs: number, tzOffsetMinut
         else stages.push({ stage: kind, minutes });
       }
     }
+    const sessionKey = endTs !== null ? String(endTs) : `idx-${idx}`;
     if (stages.length > 0) {
       const asleepTotal = stages.filter((x) => x.stage !== 'awake').reduce((a, b) => a + b.minutes, 0);
-      sleepMap.set(dk, { date: dk, totalMinutes: asleepTotal || 1, stages });
-      touchDaily(dk).sleepMinutes = asleepTotal;
-    } else if (startTs !== null && endTs !== null && endTs > startTs) {
-      const mins = Math.max(1, Math.min(1440, Math.round((endTs - startTs) / 60_000)));
-      touchDaily(dk).sleepMinutes = mins;
+      const fallbackDur = parseDurationSecondsToMinutes(s.duration_seconds ?? s.durationSeconds, 1440);
+      const totalMinutes = asleepTotal > 0 ? asleepTotal : (fallbackDur ?? 1);
+      const existing = sleepMap.get(dk);
+      if (!existing || totalMinutes >= existing.totalMinutes) {
+        sleepMap.set(dk, { date: dk, totalMinutes, stages });
+      }
+      let perDay = sleepMinutesByDate.get(dk);
+      if (!perDay) {
+        perDay = new Map();
+        sleepMinutesByDate.set(dk, perDay);
+      }
+      perDay.set(sessionKey, Math.max(perDay.get(sessionKey) || 0, asleepTotal || totalMinutes));
+    } else {
+      let mins = parseDurationSecondsToMinutes(s.duration_seconds ?? s.durationSeconds, 1440);
+      if (mins === null && startTs !== null && endTs !== null && endTs > startTs) {
+        mins = Math.max(1, Math.min(1440, Math.round((endTs - startTs) / 60_000)));
+      }
+      if (mins !== null) {
+        let perDay = sleepMinutesByDate.get(dk);
+        if (!perDay) {
+          perDay = new Map();
+          sleepMinutesByDate.set(dk, perDay);
+        }
+        perDay.set(sessionKey, Math.max(perDay.get(sessionKey) || 0, mins));
+      }
     }
   }
+  for (const [dk, sessions] of sleepMinutesByDate) {
+    let total = 0;
+    for (const mins of sessions.values()) total += mins;
+    if (total > 0) touchDaily(dk).sleepMinutes = Math.min(1440, total);
+  }
 
-  // 6. Heart rate buckets (compact `heartRate` or Health Connect `heart_rate`)
+  // 6. Heart rate buckets (compact `heartRate`, Health Connect `heart_rate`, or TaskerHealthConnect `heartRate` records)
+  const addHrPoint = (ts: number, avg: number, minVal: number | null, maxVal: number | null, explicitDate?: unknown) => {
+    const bucketStart = Math.floor(ts / 1_800_000) * 1_800_000;
+    const dk = isValidDateKey(explicitDate) ? explicitDate : formatLocalDateKey(bucketStart, tzOffsetMinutes);
+    const lo = Math.min(minVal ?? avg, avg);
+    const hi = Math.max(maxVal ?? avg, avg);
+    const b = hrBucketMap.get(bucketStart);
+    if (b) {
+      b.sum += avg;
+      b.count += 1;
+      b.min = Math.min(b.min, lo);
+      b.max = Math.max(b.max, hi);
+    } else {
+      hrBucketMap.set(bucketStart, { date: dk, sum: avg, count: 1, min: lo, max: hi });
+    }
+  };
+
   const rawHrCompact = Array.isArray(obj.heartRate) ? obj.heartRate : Array.isArray(obj.heart_rate_buckets) ? obj.heart_rate_buckets : [];
-  for (const item of rawHrCompact.slice(0, 96)) {
+  for (const item of rawHrCompact.slice(0, 5000)) {
     if (!item || typeof item !== 'object') continue;
     const h = item as Record<string, unknown>;
+    if (Array.isArray(h.samples)) {
+      for (const sample of h.samples.slice(0, 2000)) {
+        if (!sample || typeof sample !== 'object') continue;
+        const sm = sample as Record<string, unknown>;
+        const ts = parseTimestampMs(sm.time ?? sm.timestamp);
+        const avg = clampNullableNum(sm.avg ?? sm.beats_per_minute ?? sm.beatsPerMinute ?? sm.bpm ?? sm.value, 25, 240);
+        if (ts === null || avg === null) continue;
+        addHrPoint(ts, avg, clampNullableNum(sm.min, 25, 240), clampNullableNum(sm.max, 25, 240));
+      }
+      continue;
+    }
     const ts = parseTimestampMs(h.bucketStart ?? h.bucket_start ?? h.start ?? h.time);
-    const avg = clampNullableNum(h.avgBpm ?? h.avg_bpm ?? h.average ?? h.bpm, 25, 240);
+    const avg = clampNullableNum(
+      h.avgBpm ?? h.avg_bpm ?? h.average ?? h.avg ?? h.beats_per_minute ?? h.beatsPerMinute ?? h.bpm,
+      25,
+      240
+    );
     if (ts === null || avg === null) continue;
-    const bucketStart = Math.floor(ts / 1_800_000) * 1_800_000;
-    const min = clampNullableNum(h.minBpm ?? h.min_bpm ?? h.min, 25, 240) ?? avg;
-    const max = clampNullableNum(h.maxBpm ?? h.max_bpm ?? h.max, 25, 240) ?? avg;
-    const dk = isValidDateKey(h.date) ? h.date : formatLocalDateKey(bucketStart, tzOffsetMinutes);
-    hrBucketMap.set(bucketStart, { date: dk, sum: avg, count: 1, min: Math.min(min, avg), max: Math.max(max, avg) });
+    const min = clampNullableNum(h.minBpm ?? h.min_bpm ?? h.min, 25, 240);
+    const max = clampNullableNum(h.maxBpm ?? h.max_bpm ?? h.max, 25, 240);
+    addHrPoint(ts, avg, min, max, h.date);
   }
 
   if (Array.isArray(obj.heart_rate)) {
@@ -576,42 +677,49 @@ export function sanitizeHealthPayload(raw: unknown, nowMs: number, tzOffsetMinut
       const r = rec as Record<string, unknown>;
       const samples = Array.isArray(r.samples)
         ? r.samples
-        : [{ time: r.time ?? r.start_time ?? r.startTime, beats_per_minute: r.beats_per_minute ?? r.bpm ?? r.value }];
+        : [
+            {
+              time: r.time ?? r.start_time ?? r.startTime,
+              avg: r.avg,
+              min: r.min,
+              max: r.max,
+              beats_per_minute: r.beats_per_minute ?? r.beatsPerMinute ?? r.bpm ?? r.value,
+            },
+          ];
       for (const sample of samples.slice(0, 2000)) {
         if (!sample || typeof sample !== 'object') continue;
         const sm = sample as Record<string, unknown>;
         const ts = parseTimestampMs(sm.time ?? sm.timestamp);
-        const bpm = clampNullableNum(sm.beats_per_minute ?? sm.bpm ?? sm.value, 25, 240);
-        if (ts === null || bpm === null) continue;
-        const bucketStart = Math.floor(ts / 1_800_000) * 1_800_000;
-        const dk = formatLocalDateKey(bucketStart, tzOffsetMinutes);
-        const b = hrBucketMap.get(bucketStart);
-        if (b) {
-          b.sum += bpm;
-          b.count += 1;
-          b.min = Math.min(b.min, bpm);
-          b.max = Math.max(b.max, bpm);
-        } else {
-          hrBucketMap.set(bucketStart, { date: dk, sum: bpm, count: 1, min: bpm, max: bpm });
-        }
+        const avg = clampNullableNum(sm.avg ?? sm.beats_per_minute ?? sm.beatsPerMinute ?? sm.bpm ?? sm.value, 25, 240);
+        if (ts === null || avg === null) continue;
+        addHrPoint(ts, avg, clampNullableNum(sm.min, 25, 240), clampNullableNum(sm.max, 25, 240));
       }
     }
   }
 
-  // 7. Resting heart rate array (Health Connect `resting_heart_rate`)
-  if (Array.isArray(obj.resting_heart_rate)) {
-    for (const rec of obj.resting_heart_rate.slice(0, 400)) {
-      if (!rec || typeof rec !== 'object') continue;
-      const r = rec as Record<string, unknown>;
-      const ts = parseTimestampMs(r.time ?? r.start_time ?? r.startTime);
-      const bpm = clampNullableNum(r.beats_per_minute ?? r.bpm ?? r.value, 25, 200);
-      if (ts === null || bpm === null) continue;
-      touchDaily(formatLocalDateKey(ts, tzOffsetMinutes)).restingHr = bpm;
-    }
+  // 7. Resting heart rate array (Health Connect `resting_heart_rate` / `restingHeartRate`)
+  const rawRestingHr = Array.isArray(obj.resting_heart_rate)
+    ? obj.resting_heart_rate
+    : Array.isArray(obj.restingHeartRate)
+      ? obj.restingHeartRate
+      : [];
+  for (const rec of rawRestingHr.slice(0, 400)) {
+    if (!rec || typeof rec !== 'object') continue;
+    const r = rec as Record<string, unknown>;
+    const ts = parseTimestampMs(r.time ?? r.start_time ?? r.startTime ?? r.end_time ?? r.endTime);
+    const bpm = clampNullableNum(r.beats_per_minute ?? r.beatsPerMinute ?? r.bpm ?? r.value, 25, 200);
+    if (ts === null || bpm === null) continue;
+    touchDaily(formatLocalDateKey(ts, tzOffsetMinutes)).restingHr = bpm;
   }
 
-  // 8. Exercise sessions array (Health Connect `exercise_sessions` / `exercise`)
-  const rawExercise = Array.isArray(obj.exercise_sessions) ? obj.exercise_sessions : Array.isArray(obj.exercise) ? obj.exercise : [];
+  // 8. Exercise sessions array (Health Connect `exercise_sessions` / `exerciseSessions` / `exercise`)
+  const rawExercise = Array.isArray(obj.exercise_sessions)
+    ? obj.exercise_sessions
+    : Array.isArray(obj.exerciseSessions)
+      ? obj.exerciseSessions
+      : Array.isArray(obj.exercise)
+        ? obj.exercise
+        : [];
   if (rawExercise.length > 0) {
     const exSums = new Map<string, number>();
     for (const rec of rawExercise.slice(0, 400)) {
@@ -619,12 +727,17 @@ export function sanitizeHealthPayload(raw: unknown, nowMs: number, tzOffsetMinut
       const r = rec as Record<string, unknown>;
       const st = parseTimestampMs(r.start_time ?? r.startTime);
       const en = parseTimestampMs(r.end_time ?? r.endTime);
+      const fallbackTs = parseTimestampMs(r.time);
       let mins = clampNullableInt(r.minutes, 1, 1440);
+      if (mins === null) {
+        mins = parseDurationSecondsToMinutes(r.duration_seconds ?? r.durationSeconds, 1440);
+      }
       if (mins === null && st !== null && en !== null && en > st) {
         mins = Math.max(1, Math.min(1440, Math.round((en - st) / 60_000)));
       }
-      if (mins === null || (st === null && en === null)) continue;
-      const dk = formatLocalDateKey(en ?? st!, tzOffsetMinutes);
+      const tsForDate = en ?? st ?? fallbackTs;
+      if (mins === null || tsForDate === null) continue;
+      const dk = formatLocalDateKey(tsForDate, tzOffsetMinutes);
       exSums.set(dk, (exSums.get(dk) || 0) + mins);
     }
     for (const [dk, sum] of exSums) {
@@ -645,6 +758,13 @@ export function sanitizeHealthPayload(raw: unknown, nowMs: number, tzOffsetMinut
     .sort((a, b) => a.bucketStart - b.bucketStart);
 
   if (!daily.length && !sleepNights.length && !heartRateBuckets.length) {
+    const isHcWebhookEnvelope =
+      (typeof root.app_version === 'string' && typeof root.timestamp === 'string') ||
+      Array.isArray(root.deleted) ||
+      root.test === true;
+    if (isHcWebhookEnvelope) {
+      return { ok: true, value: { daily: [], sleepNights: [], heartRateBuckets: [], ignored: true } };
+    }
     return { ok: false, error: 'No recognized health metrics found in payload' };
   }
 
