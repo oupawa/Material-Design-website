@@ -133,17 +133,17 @@ export function resolveIsDark(mode: ThemeMode): boolean {
   return window.matchMedia('(prefers-color-scheme: dark)').matches;
 }
 
-export function applyLanguage(lang: LanguageCode): void {
+export function applyLanguage(lang: LanguageCode, root: ParentNode = document): void {
   const dict = translations[lang] ?? translations['zh-CN'];
   document.documentElement.lang = lang;
   document.documentElement.dataset.lang = lang;
-  document.querySelectorAll<HTMLElement>('[data-i18n]').forEach((el) => {
+  root.querySelectorAll<HTMLElement>('[data-i18n]').forEach((el) => {
     const key = el.dataset.i18n;
     if (key && dict[key]) {
       el.textContent = dict[key];
     }
   });
-  document.querySelectorAll<HTMLInputElement>('[data-i18n-placeholder]').forEach((el) => {
+  root.querySelectorAll<HTMLInputElement>('[data-i18n-placeholder]').forEach((el) => {
     const key = el.dataset.i18nPlaceholder;
     if (key && dict[key]) {
       el.placeholder = dict[key];
@@ -1711,20 +1711,23 @@ function mountGlidingNavHoverIndicator(nav: HTMLElement): () => void {
   };
 }
 
-export function initExpressiveButtonGroups(): void {
+export function initExpressiveButtonGroups(subtree?: ParentNode): void {
   if (typeof document === 'undefined') return;
-  activeGroupCleanups.forEach((fn) => fn());
-  activeGroupCleanups = [];
+  if (!subtree) {
+    activeGroupCleanups.forEach((fn) => fn());
+    activeGroupCleanups = [];
+  }
+  const root = subtree ?? document;
 
-  document.querySelectorAll<HTMLElement>('.md3-segmented').forEach((group) => {
+  root.querySelectorAll<HTMLElement>('.md3-segmented').forEach((group) => {
     activeGroupCleanups.push(mountGlidingSelectionIndicator(group, 'm3e-seg-indicator'));
   });
 
-  document.querySelectorAll<HTMLElement>('.m3e-chip-group').forEach((group) => {
+  root.querySelectorAll<HTMLElement>('.m3e-chip-group').forEach((group) => {
     activeGroupCleanups.push(mountGlidingSelectionIndicator(group, 'm3e-chip-indicator'));
   });
 
-  document.querySelectorAll<HTMLElement>('.m3e-nav-group').forEach((nav) => {
+  root.querySelectorAll<HTMLElement>('.m3e-nav-group').forEach((nav) => {
     activeGroupCleanups.push(mountGlidingNavHoverIndicator(nav));
   });
 }

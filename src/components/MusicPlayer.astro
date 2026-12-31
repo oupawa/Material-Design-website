@@ -42,7 +42,8 @@ const initialLabel =
         <div class="relative h-14 w-14 shrink-0 overflow-hidden rounded-2xl bg-primary-container shadow-sm">
             <img
               id="music-cover"
-              src="/images/cover-m3.jpg"
+              loading="lazy"
+              fetchpriority="low"
               alt="专辑封面"
               decoding="async"
               referrerpolicy="no-referrer"
@@ -407,10 +408,10 @@ const initialLabel =
           <div class="relative mx-auto aspect-square w-full max-w-[260px] overflow-hidden rounded-[28px] bg-primary-container shadow-2xl ring-1 ring-outline-variant/40 sm:max-w-[320px] lg:max-w-[360px]">
             <img
               id="fs-cover"
-              src="/images/cover-m3.jpg"
+              loading="lazy"
+              fetchpriority="low"
               alt="专辑封面"
               decoding="async"
-              fetchpriority="high"
               referrerpolicy="no-referrer"
               class="fs-cover-img h-full w-full object-cover transition-transform duration-500"
             />
@@ -972,6 +973,17 @@ const initialLabel =
       }
     };
 
+    const syncCover = (img: HTMLImageElement | null, track: MusicSnapshot['currentTrack'], size: number) => {
+      if (!img) return;
+      const src = track ? getSizedCoverUrl(track.cover, size) : '/images/cover-m3.jpg';
+      if (img.dataset.src !== src) {
+        img.dataset.src = src;
+        img.src = src;
+      }
+      const alt = track?.title || '专辑封面';
+      if (img.alt !== alt) img.alt = alt;
+    };
+
     const syncCardOpenState = () => {
       if (card) {
         card.dataset.open = isOpen ? 'true' : 'false';
@@ -984,6 +996,7 @@ const initialLabel =
       document.documentElement.dataset.musicOpen = isOpen ? 'true' : 'false';
       window.dispatchEvent(new CustomEvent('lumina:music-open-changed'));
       const snap = engine.getSnapshot();
+      if (isOpen) syncCover(coverEl, snap.currentTrack, 240);
       const showMini = !isOpen && snap.isPlaying && !snap.isFullscreenOpen;
       if (miniLyricBtn) miniLyricBtn.dataset.visible = showMini ? 'true' : 'false';
       if (!showMini) clearLyricSlot(miniLyricSlot, miniLyricStage, miniLyricCurrent);
@@ -1193,20 +1206,10 @@ const initialLabel =
     const renderSnapshot = (snap: MusicSnapshot) => {
       syncScopedCoverVisuals(snap);
       const t = snap.currentTrack;
+      if (isOpen) syncCover(coverEl, t, 240);
+      if (snap.isFullscreenOpen) syncCover(fsCoverEl, t, 800);
 
       if (t) {
-        const miniCover = getSizedCoverUrl(t.cover, 240);
-        const hdCover = getSizedCoverUrl(t.cover, 800);
-        if (coverEl && coverEl.dataset.src !== miniCover) {
-          coverEl.dataset.src = miniCover;
-          coverEl.src = miniCover;
-          coverEl.alt = t.title;
-        }
-        if (fsCoverEl && fsCoverEl.dataset.src !== hdCover) {
-          fsCoverEl.dataset.src = hdCover;
-          fsCoverEl.src = hdCover;
-          fsCoverEl.alt = t.title;
-        }
         if (titleEl) titleEl.textContent = t.title;
         if (artistEl) artistEl.textContent = `${t.artist} · ${t.album}`;
         if (fsTitleEl) fsTitleEl.textContent = t.title;
