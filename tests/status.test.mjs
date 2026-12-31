@@ -596,3 +596,24 @@ test('foreground time follows one public app, never a gap, idle period or differ
   assert.equal(foregroundStart(app, { ...app, appName: undefined }, 5000, 173000), undefined);
   assert.equal(foregroundStart(app, null, 5000, 174000), undefined);
 });
+
+test('overview distinguishes older health, today and private rows without using future data', async t => {
+  const mf = await createStatusWorker(t);
+  const db = await mf.getD1Database('STATUS_DB', 'status-test');
+  const { today, yesterday, tomorrow } = await fixtureDates(mf);
+  const get = async () => (await mf.dispatchFetch('https://sonetto.wiki/api/status')).json();
+  const add = (date, steps) => db.prepare('INSERT INTO health_daily (date, steps, updated_at) VALUES (?, ?, ?)')
+    .bind(date, steps, Date.now()).run();
+  await add(tomorrow, 900);
+  assert.equal((await get()).hasAnyHealth, false);
+  await add(yesterday, 400);
+  const old = await get();
+  assert.equal(old.hasAnyHealth, true);
+  assert.equal(old.healthToday, null);
+  await add(today, 100);
+  assert.equal((await get()).healthToday.steps, 100);
+  await db.prepare("INSERT INTO status_visibility VALUES ('health', 1, 0)").run();
+  const masked = await get();
+  assert.equal(masked.hasAnyHealth, false);
+  assert.equal(masked.healthToday, null);
+});

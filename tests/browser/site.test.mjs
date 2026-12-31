@@ -412,3 +412,162 @@ test('heatmap offers touch-sized controls, date navigation and keyboard selectio
   assert.ok(await page.isDisabled('#heat-next'));
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
 });
+
+test('a short viewport defers maps and charts, then loads each once on demand', async t => {
+  const { page } = await site(t, { viewport: { width: 390, height: 320 } });
+  const place = { city: 'Test', latCell: 30, lonCell: 118, expiresAt: statusNow + 3600000 };
+  const data = { ...overview, hidden: [], presence: activePC, activeMinutesToday: 94, place };
+  let maps = 0;
+  let health = 0;
+  await page.route('**/api/status', r => r.fulfill({ json: data }));
+  await page.route('**/api/status/health*', r => {
+    health++;
+    return r.fulfill({ json: history });
+  });
+  await page.route('**/api/status/map*', r => {
+    maps++;
+    return r.fulfill({ json: {
+      source: 'fallback', width: 220, height: 120, centerX: 110, centerY: 60, radiusPx: 40,
+      roads: [], parks: [], waterways: [], water: [], labels: [],
+    } });
+  });
+  await page.goto(origin + '/status/');
+  await page.waitForSelector('#status-overview');
+  await frames(page);
+  assert.deepEqual([maps, health], [0, 0]);
+  assert.equal(await page.locator('#status-now-body').innerHTML(), '');
+  await page.evaluate(() => {
+    window.addEventListener('sonetto:open-status-receipt', e => {
+      window.receiptSteps = e.detail.health?.daily[0]?.steps;
+    }, { once: true });
+  });
+  await page.click('#status-receipt-open-btn');
+  await page.waitForSelector('#status-receipt-backdrop[data-open=true]');
+  assert.equal(await page.evaluate(() => window.receiptSteps), 4200);
+  assert.deepEqual([maps, health], [0, 1]);
+  assert.equal(await page.locator('.heat-cell').count(), 0, 'receipt does not render offscreen charts');
+  await page.keyboard.press('Escape');
+  await page.locator('#status-map-frame').scrollIntoViewIfNeeded();
+  await page.waitForSelector('#status-map-frame svg');
+  await page.locator('#status-health-card').scrollIntoViewIfNeeded();
+  await page.waitForSelector('#status-kpi-sleep');
+  data.hidden = ['now'];
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await page.waitForSelector('#status-now-card', { state: 'hidden' });
+  assert.equal(await page.locator('#status-map-frame svg').count(), 1, 'place remains public independently');
+  assert.deepEqual([maps, health], [1, 1]);
+  data.hidden = ['place', 'health'];
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await page.waitForSelector('#status-place-card', { state: 'hidden' });
+  assert.equal(await page.locator('#status-map-frame').innerHTML(), '');
+  assert.equal(await page.textContent('#status-kpi-sleep'), '');
+});
+
+test('heartbeats preserve device nodes, actual updates replace them and HTTP failures clear data', async t => {
+  const { page } = await site(t);
+  let pc = activePC;
+  await page.route('**/api/status', r => r.fulfill(pc
+    ? { json: { ...overview, hidden: ['place', 'health'], presence: pc } }
+    : { status: 503, json: { ok: false } }));
+  await page.goto(origin + '/status/');
+  const detail = page.locator('#status-now-body > :first-child');
+  await detail.waitFor();
+  await detail.evaluate(el => el.dataset.original = 'true');
+  pc = { ...activePC, updatedAt: statusNow, foregroundMinutes: 43 };
+  await page.click('#status-refresh-btn');
+  await page.waitForFunction(() => document.querySelector('#status-foreground').textContent.includes('43 分钟'));
+  assert.equal(await detail.getAttribute('data-original'), 'true');
+  pc = { ...pc, load: { ...pc.load, cpuPercent: 72 } };
+  await page.click('#status-refresh-btn');
+  await page.waitForFunction(() => document.querySelector('#status-now-body').textContent.includes('72%'));
+  assert.equal(await detail.getAttribute('data-original'), null);
+  pc = null;
+  await page.click('#status-refresh-btn');
+  await page.waitForSelector('#status-error');
+  assert.equal(await page.textContent('#status-now-body'), '');
+  assert.doesNotMatch(await page.textContent('#status-overview'), /Editor|Test track/);
+  assert.ok(await page.isDisabled('#status-receipt-open-btn'));
+});
+
+test('polling adapts, expires stale data during backoff, pauses in background and retries on return', async t => {
+  const { page } = await site(t);
+  await page.clock.install({ time: new Date(statusNow) });
+  let calls = 0;
+  await page.route('**/api/status', r => {
+    calls++;
+    if (calls >= 3 && calls <= 5) return r.abort('failed');
+    return r.fulfill({ json: {
+      ...overview, hidden: ['health', 'place'],
+      presence: calls === 1 ? null : { ...activePC, expiresAt: statusNow + 39000 },
+    } });
+  });
+  await page.goto(origin + '/status/');
+  await page.waitForSelector('#status-overview');
+  const advance = async ms => {
+    await page.clock.fastForward(ms);
+    await frames(page);
+  };
+  const interrupt = async ms => {
+    const failed = page.waitForEvent('requestfailed', r => r.url() === origin + '/api/status');
+    await page.clock.fastForward(ms);
+    await failed;
+    await frames(page);
+  };
+  await advance(45_000);
+  assert.equal(calls, 1);
+  await advance(17_000);
+  await page.waitForFunction(() => document.querySelector('#status-foreground').textContent.includes('Editor'));
+  await interrupt(27_000);
+  assert.match(await page.textContent('#status-updated-label'), /中断/);
+  await advance(20_000);
+  assert.equal(calls, 3);
+  assert.doesNotMatch(await page.textContent('#status-overview'), /Editor|Test track/);
+  await interrupt(12_000);
+  await advance(45_000);
+  assert.equal(calls, 4);
+  await interrupt(17_000);
+  await advance(90_000);
+  assert.equal(calls, 5);
+  const hidden = value => page.evaluate(value => {
+    Object.defineProperty(document, 'hidden', { value, configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+    window.dispatchEvent(new Event('online'));
+  }, value);
+  await hidden(true);
+  await advance(130_000);
+  assert.equal(calls, 5);
+  await hidden(false);
+  await page.waitForFunction(() => document.querySelector('#status-foreground').textContent.includes('Editor'));
+  assert.equal(calls, 6);
+  await advance(27_000);
+  assert.equal(calls, 7, 'success resets the delay');
+});
+
+test('delayed map and receipt data cannot restore revoked public sections', { timeout: 16000 }, async t => {
+  const { page } = await site(t, { viewport: { width: 390, height: 320 } });
+  const place = { city: 'Test', latCell: 30, lonCell: 118, expiresAt: statusNow + 3600000 };
+  const data = { ...overview, hidden: [], presence: activePC, activeMinutesToday: 94, place };
+  const health = Promise.withResolvers();
+  const map = Promise.withResolvers();
+  await page.route('**/api/status', r => r.fulfill({ json: data }));
+  await page.route('**/api/status/health*', r => health.resolve(r));
+  await page.route('**/api/status/map*', r => map.resolve(r));
+  await page.goto(origin + '/status/');
+  await page.click('#status-receipt-open-btn');
+  await page.waitForSelector('#status-receipt-open-btn[aria-busy=true]');
+  await page.locator('#status-map-frame').scrollIntoViewIfNeeded();
+  const [lateHealth, lateMap] = await Promise.all([health.promise, map.promise]);
+  data.hidden = ['health', 'place', 'receipt'];
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await page.waitForSelector('#status-place-card', { state: 'hidden' });
+  await lateHealth.fulfill({ json: history });
+  await lateMap.fulfill({ json: {
+    source: 'fallback', width: 220, height: 120, centerX: 110, centerY: 60, radiusPx: 40,
+    roads: [], parks: [], waterways: [], water: [], labels: [],
+  } });
+  await frames(page);
+  assert.equal(await page.locator('#status-map-frame').innerHTML(), '');
+  assert.equal(await page.textContent('#status-kpi-sleep'), '');
+  assert.equal(await page.getAttribute('#status-receipt-backdrop', 'data-open'), 'false');
+  assert.ok(await page.isDisabled('#status-receipt-open-btn'));
+});

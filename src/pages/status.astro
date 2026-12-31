@@ -137,7 +137,7 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
           尚未收到手表健康同步数据
         </div>
 
-        <div id="status-health-body" class="space-y-4 sm:space-y-5">
+        <div id="status-health-body" class="hidden space-y-4 sm:space-y-5">
           <!-- 4-Card KPI Strip -->
           <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <div class="rounded-[20px] bg-surface-container p-3.5 sm:p-4">
@@ -475,6 +475,7 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
 </style>
 
 <script>
+  import { watchStatus } from '../scripts/statusPolling';
   import { bindStatusOverview } from '../scripts/statusOverview';
   import {
     STATUS_APP_CATALOG,
@@ -676,7 +677,10 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
     const ac = new AbortController();
     const { signal } = ac;
     setDetails(window.matchMedia('(min-width: 1024px)').matches);
-    detailsToggle.addEventListener('click', () => setDetails(details.inert), { signal });
+    detailsToggle.addEventListener('click', () => {
+      setDetails(details.inert);
+      if (!details.inert && currentOverview) renderDevice(currentOverview);
+    }, { signal });
 
     let activeDays: 30 | 371 = 30;
     let currentOverview: StatusOverviewPayload | null = null;
@@ -686,18 +690,27 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
     let selectedBucket = 0;
     let chartEvents: AbortController | undefined;
     let lastMapCell = '';
-    let pollTimer: number | null = null;
+    let mapRequest: AbortController | undefined;
+    const clearMap = () => {
+      mapRequest?.abort();
+      mapRequest = undefined;
+      lastMapCell = '';
+      mapFrame?.replaceChildren();
+    };
+    const cell = (lat: number, lon: number) => [lat.toFixed(1), lon.toFixed(1)].join(',');
 
     const renderMap = async (lat: number, lon: number) => {
       if (!mapFrame) return;
-      const cellKey = `${lat.toFixed(1)},${lon.toFixed(1)}`;
+      const cellKey = cell(lat, lon);
       if (cellKey === lastMapCell) return;
       lastMapCell = cellKey;
+      const request = mapRequest = new AbortController();
+      const timeout = window.setTimeout(() => request.abort(), 12_000);
       try {
-        const res = await fetch(`/api/status/map?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}`, { signal });
+        const res = await fetch(`/api/status/map?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}`, { signal: request.signal });
         if (!res.ok) throw new Error('map');
         const map = (await res.json()) as StatusMapPayload;
-        if (signal.aborted || lastMapCell !== cellKey) return;
+        if (signal.aborted || mapRequest !== request) return;
         const gridLines = map.source === 'fallback'
           ? Array.from({ length: 7 }, (_, i) => {
               const x = Math.round(((i + 1) * map.width) / 8);
@@ -722,8 +735,162 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
           </svg>
         `;
       } catch {
-        if (lastMapCell === cellKey) lastMapCell = '';
+        if (mapRequest === request) {
+          lastMapCell = '';
+          mapFrame.textContent = '地图暂不可用';
+        }
+      } finally {
+        window.clearTimeout(timeout);
+        if (mapRequest === request) mapRequest = undefined;
       }
+    };
+
+    let deviceSignature = '';
+    const renderDevice = (data: StatusOverviewPayload) => {
+      if (!nowCard || !nowBody) return;
+      const hidden = data.hidden.includes('now');
+      nowCard.classList.toggle('hidden', hidden);
+      const p = hidden ? null : data.presence;
+      if (nowDevice) {
+        const label = p?.online
+          ? [p.device || 'Windows PC', p.load?.osName, fmtTimeAgo(p.updatedAt, data.serverNow)].filter(Boolean).join(' · ')
+          : hidden ? '' : '未收到新的设备状态';
+        if (nowDevice.textContent !== label) nowDevice.textContent = label;
+      }
+      if (hidden || details.inert) {
+        if (deviceSignature) nowBody.replaceChildren();
+        deviceSignature = '';
+        return;
+      }
+
+      // A heartbeat only changes the caption. Keep existing DOM and focus for unchanged detail.
+      const topApps = data.topAppsToday || [];
+      const activeMin = data.activeMinutesToday ?? null;
+      const signature = JSON.stringify([p?.online, p?.load, p?.runningApps, topApps, activeMin]);
+      if (signature === deviceSignature) return;
+      if (p?.online) {
+        const cpuPct = p.load ? Math.min(100, Math.max(0, p.load.cpuPercent)) : 0;
+        const memPct = p.load ? Math.min(100, Math.max(0, p.load.memoryPercent)) : 0;
+        const memDetail =
+          p.load?.memoryUsedGb != null && p.load?.memoryTotalGb != null
+            ? `${p.load.memoryUsedGb.toFixed(1)} / ${p.load.memoryTotalGb.toFixed(1)} GB`
+            : '';
+
+        const hasGpu = p.load?.gpuPercent != null;
+        const gpuPct = hasGpu ? Math.min(100, Math.max(0, p.load!.gpuPercent!)) : 0;
+        const gpuDetailParts: string[] = [];
+        if (p.load?.gpuMemoryUsedGb != null && p.load?.gpuMemoryTotalGb != null) {
+          gpuDetailParts.push(`${p.load.gpuMemoryUsedGb.toFixed(1)}/${p.load.gpuMemoryTotalGb.toFixed(0)} GB`);
+        }
+        if (p.load?.gpuTempC != null) {
+          gpuDetailParts.push(`${Math.round(p.load.gpuTempC)}°C`);
+        }
+        const gpuDetail = gpuDetailParts.join(' · ');
+
+        const sysChips: string[] = [];
+        if (p.load?.gpuName) sysChips.push(p.load.gpuName);
+        if (p.load?.uptimeMinutes) sysChips.push(`已开机 ${fmtUptime(p.load.uptimeMinutes)}`);
+        if (p.load?.batteryPercent != null) {
+          sysChips.push(`电量 ${p.load.batteryPercent}%${p.load.batteryCharging ? ' · 充电中' : ''}`);
+        }
+        if (p.load?.osName) sysChips.push(p.load.osName);
+
+        const bgApps = (p.runningApps || []).slice(0, 10);
+
+        nowBody.innerHTML = `
+          ${bgApps.length ? `
+            <div class="rounded-[20px] bg-surface-container p-3.5 sm:p-4">
+              <div class="mb-2 flex items-center justify-between gap-2">
+                <span class="text-xs font-bold">后台运行中（${bgApps.length}）</span>
+                <span class="text-[11px] text-on-surface-variant">仅显示白名单应用</span>
+              </div>
+              <div class="flex flex-wrap gap-2">
+                ${bgApps.map(bg => {
+                  const meta = bg.appId ? STATUS_APP_CATALOG[bg.appId] : undefined;
+                  const icon = meta?.icon || getCategoryMeta(bg.category).icon;
+                  return `<span class="inline-flex max-w-full items-center gap-1.5 rounded-full bg-surface-container-high px-3 py-1.5 text-xs font-semibold">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" class="shrink-0 text-primary" aria-hidden="true"><use href="#ic-${esc(icon)}" /></svg>
+                    <span class="truncate">${esc(bg.appName)}</span>
+                  </span>`;
+                }).join('')}
+              </div>
+            </div>
+          ` : ''}
+
+          ${!bgApps.length && !p.load && !activeMin ? '<p class="text-sm text-on-surface-variant">暂时没有更多设备信息</p>' : ''}
+          ${p.load ? `
+            <div class="space-y-3 rounded-[20px] bg-surface-container p-3.5 sm:p-4">
+              <div class="grid gap-3.5 ${hasGpu ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}">
+                <div class="space-y-1.5">
+                  <div class="flex items-baseline justify-between gap-2 text-xs">
+                    <span class="font-bold text-on-surface-variant">CPU</span>
+                    <span class="m3e-tabular flex items-baseline gap-1.5">
+                      <span class="text-[10px] font-semibold text-on-surface-variant">${loadTierLabel(cpuPct)}</span>
+                      <strong class="font-mono text-sm font-extrabold text-on-surface">${cpuPct.toFixed(0)}%</strong>
+                    </span>
+                  </div>
+                  <div class="status-meter-track" role="progressbar" aria-label="CPU 使用率" aria-valuenow="${cpuPct.toFixed(0)}" aria-valuemin="0" aria-valuemax="100">
+                    <div class="status-meter-fill" style="width:${cpuPct}%"></div>
+                    <span class="status-meter-stop"></span>
+                  </div>
+                </div>
+
+                <div class="space-y-1.5">
+                  <div class="flex items-baseline justify-between gap-2 text-xs">
+                    <span class="font-bold text-on-surface-variant">内存</span>
+                    <span class="m3e-tabular flex items-baseline gap-1.5">
+                      ${memDetail ? `<span class="font-mono text-[10px] font-semibold text-on-surface-variant">${esc(memDetail)}</span>` : ''}
+                      <strong class="font-mono text-sm font-extrabold text-on-surface">${memPct.toFixed(0)}%</strong>
+                    </span>
+                  </div>
+                  <div class="status-meter-track" role="progressbar" aria-label="内存使用率" aria-valuenow="${memPct.toFixed(0)}" aria-valuemin="0" aria-valuemax="100">
+                    <div class="status-meter-fill is-secondary" style="width:${memPct}%"></div>
+                    <span class="status-meter-stop is-secondary"></span>
+                  </div>
+                </div>
+
+                ${hasGpu ? `
+                  <div class="space-y-1.5">
+                    <div class="flex items-baseline justify-between gap-2 text-xs">
+                      <span class="font-bold text-on-surface-variant">GPU</span>
+                      <span class="m3e-tabular flex items-baseline gap-1.5">
+                        ${gpuDetail ? `<span class="font-mono text-[10px] font-semibold text-on-surface-variant">${esc(gpuDetail)}</span>` : ''}
+                        <strong class="font-mono text-sm font-extrabold text-on-surface">${gpuPct.toFixed(0)}%</strong>
+                      </span>
+                    </div>
+                    <div class="status-meter-track" role="progressbar" aria-label="GPU 使用率" aria-valuenow="${gpuPct.toFixed(0)}" aria-valuemin="0" aria-valuemax="100">
+                      <div class="status-meter-fill is-tertiary" style="width:${gpuPct}%"></div>
+                      <span class="status-meter-stop is-tertiary"></span>
+                    </div>
+                  </div>
+                ` : ''}
+              </div>
+
+              ${sysChips.length ? `
+                <div class="flex flex-wrap items-center gap-1.5 border-t border-outline-variant/35 pt-2.5">
+                  ${sysChips.map((chip) => `<span class="rounded-full bg-surface-container-high px-2.5 py-0.5 text-[11px] font-semibold text-on-surface-variant">${esc(chip)}</span>`).join('')}
+                </div>
+              ` : ''}
+            </div>
+          ` : ''}
+
+          ${renderAppsBreakdown(topApps, activeMin)}
+        `;
+      } else {
+        nowBody.innerHTML = `
+          <div class="flex items-center gap-3 rounded-[20px] bg-surface-container px-4 py-5 text-xs text-on-surface-variant">
+            <span class="m3e-icon-badge tone-secondary h-9 w-9 shrink-0">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><use href="#ic-bedtime" /></svg>
+            </span>
+            <div>
+              <p class="font-bold text-on-surface">电脑当前处于离线、锁屏或空闲状态</p>
+              <p class="mt-0.5 text-[11px]">设备恢复上报后会自动更新，也可手动刷新</p>
+            </div>
+          </div>
+          ${renderAppsBreakdown(topApps, activeMin)}
+        `;
+      }
+      deviceSignature = signature;
     };
 
     const renderOverview = (data: StatusOverviewPayload) => {
@@ -736,166 +903,26 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
         updatedLabel.textContent = `${hm} 更新 · 公开摘要`;
       }
       if (receiptBtn) {
-        receiptBtn.disabled = hidden.has('receipt') || Boolean(!hidden.has('health') && !currentHealth && healthRequest);
+        receiptBtn.disabled = hidden.has('receipt') || Boolean(!hidden.has('health') && healthRequest);
         receiptBtn.classList.toggle('invisible', hidden.has('receipt'));
       }
 
       renderSummary(data);
 
       // Adaptive grid when Place is hidden or unsynced so PC card expands cleanly and Health stays visible above the fold
-      const hasPlace = !hidden.has('place') && Boolean(data.place) && !hidden.has('now');
+      const place = hidden.has('place') ? null : data.place;
+      const split = Boolean(place) && !hidden.has('now');
       document.getElementById('status-top-grid')?.classList.toggle('hidden', hidden.has('now') && hidden.has('place'));
       if (nowCard) {
-        nowCard.classList.toggle('lg:col-span-3', hasPlace);
-        nowCard.classList.toggle('lg:col-span-5', !hasPlace);
+        nowCard.classList.toggle('lg:col-span-3', split);
+        nowCard.classList.toggle('lg:col-span-5', !split);
       }
       if (placeCard) {
-        placeCard.classList.toggle('lg:col-span-2', hasPlace);
-        placeCard.classList.toggle('lg:col-span-5', !hasPlace);
+        placeCard.classList.toggle('lg:col-span-2', split);
+        placeCard.classList.toggle('lg:col-span-5', !split);
       }
 
-      // Now / Presence
-      if (nowCard && nowBody) {
-        if (hidden.has('now')) {
-          nowBody.replaceChildren();
-          if (nowDevice) nowDevice.textContent = '';
-          nowCard.classList.add('hidden');
-        } else {
-          nowCard.classList.remove('hidden');
-          const p = data.presence;
-          const topApps = data.topAppsToday || [];
-          const activeMin = data.activeMinutesToday ?? null;
-
-          if (p?.online) {
-            const devParts = [p.device || 'Windows PC'];
-            if (p.load?.osName) devParts.push(p.load.osName);
-            devParts.push(fmtTimeAgo(p.updatedAt, data.serverNow));
-            if (nowDevice) nowDevice.textContent = devParts.join(' · ');
-
-            const cpuPct = p.load ? Math.min(100, Math.max(0, p.load.cpuPercent)) : 0;
-            const memPct = p.load ? Math.min(100, Math.max(0, p.load.memoryPercent)) : 0;
-            const memDetail =
-              p.load?.memoryUsedGb != null && p.load?.memoryTotalGb != null
-                ? `${p.load.memoryUsedGb.toFixed(1)} / ${p.load.memoryTotalGb.toFixed(1)} GB`
-                : '';
-
-            const hasGpu = p.load?.gpuPercent != null;
-            const gpuPct = hasGpu ? Math.min(100, Math.max(0, p.load!.gpuPercent!)) : 0;
-            const gpuDetailParts: string[] = [];
-            if (p.load?.gpuMemoryUsedGb != null && p.load?.gpuMemoryTotalGb != null) {
-              gpuDetailParts.push(`${p.load.gpuMemoryUsedGb.toFixed(1)}/${p.load.gpuMemoryTotalGb.toFixed(0)} GB`);
-            }
-            if (p.load?.gpuTempC != null) {
-              gpuDetailParts.push(`${Math.round(p.load.gpuTempC)}°C`);
-            }
-            const gpuDetail = gpuDetailParts.join(' · ');
-
-            const sysChips: string[] = [];
-            if (p.load?.gpuName) sysChips.push(p.load.gpuName);
-            if (p.load?.uptimeMinutes) sysChips.push(`已开机 ${fmtUptime(p.load.uptimeMinutes)}`);
-            if (p.load?.batteryPercent != null) {
-              sysChips.push(`电量 ${p.load.batteryPercent}%${p.load.batteryCharging ? ' · 充电中' : ''}`);
-            }
-            if (p.load?.osName) sysChips.push(p.load.osName);
-
-            const bgApps = (p.runningApps || []).slice(0, 10);
-
-            nowBody.innerHTML = `
-              ${bgApps.length ? `
-                <div class="rounded-[20px] bg-surface-container p-3.5 sm:p-4">
-                  <div class="mb-2 flex items-center justify-between gap-2">
-                    <span class="text-xs font-bold">后台运行中（${bgApps.length}）</span>
-                    <span class="text-[11px] text-on-surface-variant">仅显示白名单应用</span>
-                  </div>
-                  <div class="flex flex-wrap gap-2">
-                    ${bgApps.map(bg => {
-                      const meta = bg.appId ? STATUS_APP_CATALOG[bg.appId] : undefined;
-                      const icon = meta?.icon || getCategoryMeta(bg.category).icon;
-                      return `<span class="inline-flex max-w-full items-center gap-1.5 rounded-full bg-surface-container-high px-3 py-1.5 text-xs font-semibold">
-                        <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" class="shrink-0 text-primary" aria-hidden="true"><use href="#ic-${esc(icon)}" /></svg>
-                        <span class="truncate">${esc(bg.appName)}</span>
-                      </span>`;
-                    }).join('')}
-                  </div>
-                </div>
-              ` : ''}
-
-              ${!bgApps.length && !p.load && !activeMin ? '<p class="text-sm text-on-surface-variant">暂时没有更多设备信息</p>' : ''}
-              ${p.load ? `
-                <div class="space-y-3 rounded-[20px] bg-surface-container p-3.5 sm:p-4">
-                  <div class="grid gap-3.5 ${hasGpu ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}">
-                    <div class="space-y-1.5">
-                      <div class="flex items-baseline justify-between gap-2 text-xs">
-                        <span class="font-bold text-on-surface-variant">CPU</span>
-                        <span class="m3e-tabular flex items-baseline gap-1.5">
-                          <span class="text-[10px] font-semibold text-on-surface-variant">${loadTierLabel(cpuPct)}</span>
-                          <strong class="font-mono text-sm font-extrabold text-on-surface">${cpuPct.toFixed(0)}%</strong>
-                        </span>
-                      </div>
-                      <div class="status-meter-track" role="progressbar" aria-label="CPU 使用率" aria-valuenow="${cpuPct.toFixed(0)}" aria-valuemin="0" aria-valuemax="100">
-                        <div class="status-meter-fill" style="width:${cpuPct}%"></div>
-                        <span class="status-meter-stop"></span>
-                      </div>
-                    </div>
-
-                    <div class="space-y-1.5">
-                      <div class="flex items-baseline justify-between gap-2 text-xs">
-                        <span class="font-bold text-on-surface-variant">内存</span>
-                        <span class="m3e-tabular flex items-baseline gap-1.5">
-                          ${memDetail ? `<span class="font-mono text-[10px] font-semibold text-on-surface-variant">${esc(memDetail)}</span>` : ''}
-                          <strong class="font-mono text-sm font-extrabold text-on-surface">${memPct.toFixed(0)}%</strong>
-                        </span>
-                      </div>
-                      <div class="status-meter-track" role="progressbar" aria-label="内存使用率" aria-valuenow="${memPct.toFixed(0)}" aria-valuemin="0" aria-valuemax="100">
-                        <div class="status-meter-fill is-secondary" style="width:${memPct}%"></div>
-                        <span class="status-meter-stop is-secondary"></span>
-                      </div>
-                    </div>
-
-                    ${hasGpu ? `
-                      <div class="space-y-1.5">
-                        <div class="flex items-baseline justify-between gap-2 text-xs">
-                          <span class="font-bold text-on-surface-variant">GPU</span>
-                          <span class="m3e-tabular flex items-baseline gap-1.5">
-                            ${gpuDetail ? `<span class="font-mono text-[10px] font-semibold text-on-surface-variant">${esc(gpuDetail)}</span>` : ''}
-                            <strong class="font-mono text-sm font-extrabold text-on-surface">${gpuPct.toFixed(0)}%</strong>
-                          </span>
-                        </div>
-                        <div class="status-meter-track" role="progressbar" aria-label="GPU 使用率" aria-valuenow="${gpuPct.toFixed(0)}" aria-valuemin="0" aria-valuemax="100">
-                          <div class="status-meter-fill is-tertiary" style="width:${gpuPct}%"></div>
-                          <span class="status-meter-stop is-tertiary"></span>
-                        </div>
-                      </div>
-                    ` : ''}
-                  </div>
-
-                  ${sysChips.length ? `
-                    <div class="flex flex-wrap items-center gap-1.5 border-t border-outline-variant/35 pt-2.5">
-                      ${sysChips.map((chip) => `<span class="rounded-full bg-surface-container-high px-2.5 py-0.5 text-[11px] font-semibold text-on-surface-variant">${esc(chip)}</span>`).join('')}
-                    </div>
-                  ` : ''}
-                </div>
-              ` : ''}
-
-              ${renderAppsBreakdown(topApps, activeMin)}
-            `;
-          } else {
-            if (nowDevice) nowDevice.textContent = '未收到新的设备状态';
-            nowBody.innerHTML = `
-              <div class="flex items-center gap-3 rounded-[20px] bg-surface-container px-4 py-5 text-xs text-on-surface-variant">
-                <span class="m3e-icon-badge tone-secondary h-9 w-9 shrink-0">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><use href="#ic-bedtime" /></svg>
-                </span>
-                <div>
-                  <p class="font-bold text-on-surface">电脑当前处于离线、锁屏或空闲状态</p>
-                  <p class="mt-0.5 text-[11px]">恢复使用后约 25 秒内自动同步实时状态</p>
-                </div>
-              </div>
-              ${renderAppsBreakdown(topApps, activeMin)}
-            `;
-          }
-        }
-      }
+      renderDevice(data);
 
       // Place (compact single-row bar when unsynced; full map card when synced)
       if (placeCard && placeLabel && placeCoords && mapFrame) {
@@ -911,21 +938,16 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
             placeCoords.textContent = '约 10 km 范围 · 同步后最多展示 24 小时';
             placeCoords.classList.remove('hidden');
             mapFrame.classList.remove('hidden');
-            void renderMap(data.place.latCell, data.place.lonCell);
           } else {
             placeLabel.textContent = '近 24 小时暂无可展示的位置';
             placeCoords.textContent = '';
             placeCoords.classList.add('hidden');
             mapFrame.classList.add('hidden');
-            mapFrame.innerHTML = '';
           }
         }
       }
 
-      if (!hasPlace) {
-        lastMapCell = '';
-        mapFrame?.replaceChildren();
-      }
+      if (!place || (lastMapCell && lastMapCell !== cell(place.latCell, place.lonCell))) clearMap();
       // Health visibility
       if (healthCard) {
         healthCard.classList.toggle('hidden', hidden.has('health'));
@@ -937,19 +959,7 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
     };
 
     const renderHealth = (data: StatusHealthPayload) => {
-      chartEvents?.abort();
-      chartEvents = new AbortController();
-      const signal = chartEvents.signal;
-      const restoreHeatFocus = heatmapGrid?.contains(document.activeElement);
-      const restoreHrFocus = hrChart?.contains(document.activeElement);
-      const restoreSleepFocus = sleepBars?.contains(document.activeElement);
-      currentHealth = data;
       if (!healthEmpty || !healthBody) return;
-      if (data.hidden) {
-        healthCard?.classList.add('hidden');
-        return;
-      }
-
       const hasData = data.daily.length > 0 || data.sleepNights.length > 0 || data.heartRateToday.length > 0;
       healthEmpty.classList.toggle('hidden', hasData);
       healthBody.classList.toggle('hidden', !hasData);
@@ -958,6 +968,15 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
           ? `CMF Watch Pro 2 · Health Connect · 已记录 ${data.daily.length} 天`
           : 'CMF Watch Pro 2 · Health Connect';
       }
+      const signature = JSON.stringify([data.days, data.today, data.daily, data.sleepNights, data.heartRateToday]);
+      if (signature === healthSignature) return;
+      healthSignature = signature;
+      chartEvents?.abort();
+      chartEvents = new AbortController();
+      const signal = chartEvents.signal;
+      const restoreHeatFocus = heatmapGrid?.contains(document.activeElement);
+      const restoreHrFocus = hrChart?.contains(document.activeElement);
+      const restoreSleepFocus = sleepBars?.contains(document.activeElement);
       if (!hasData) return;
 
       const byDate = new Map(data.daily.map((d) => [d.date, d]));
@@ -1315,7 +1334,8 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
       }
     };
 
-    let overviewRequest: AbortController | undefined;
+    let healthDirty = true;
+    let chartsPending = false;
     let healthRequest: AbortController | undefined;
     let expiresTimer: number | undefined;
     let lastHealthAt = 0;
@@ -1333,6 +1353,8 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
       if (sleepLabel) sleepLabel.textContent = '昨晚睡眠';
       currentHealth = null;
       lastHealthAt = 0;
+      healthDirty = true;
+      chartsPending = false;
       healthSignature = '';
       healthBody?.classList.add('hidden');
       healthEmpty?.classList.add('hidden');
@@ -1342,7 +1364,7 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
     const loadHealth = async () => {
       if (!currentOverview || currentOverview.hidden.includes('health')) return;
       healthRequest?.abort();
-      if (receiptBtn && !currentHealth) receiptBtn.disabled = true;
+      if (receiptBtn) receiptBtn.disabled = true;
       const request = healthRequest = new AbortController();
       const days = activeDays;
       const timer = window.setTimeout(() => request.abort(), 12_000);
@@ -1360,22 +1382,19 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
         if (h.hidden) {
           discardHealth();
           healthCard?.classList.add('hidden');
-          return;
+          return true;
         }
-        const signature = JSON.stringify([h.days, h.today, h.daily, h.sleepNights, h.heartRateToday]);
-        if (signature !== healthSignature) {
-          renderHealth(h);
-          healthSignature = signature;
-        } else {
-          currentHealth = h;
-          const hasData = Boolean(h.daily.length || h.sleepNights.length || h.heartRateToday.length);
-          healthBody?.classList.toggle('hidden', !hasData);
-          healthEmpty?.classList.toggle('hidden', hasData);
-          if (healthSubtitle) healthSubtitle.textContent = 'CMF Watch Pro 2 · Health Connect' + (hasData ? ' · 已记录 ' + h.daily.length + ' 天' : '');
-        }
+        // The receipt needs the data, but not the offscreen chart DOM.
+        currentHealth = h;
+        chartsPending = !healthNear;
+        if (healthNear) renderHealth(h);
         lastHealthAt = Date.now();
+        healthDirty = false;
+        return true;
       } catch {
-        if (healthRequest === request && !signal.aborted) discardHealth('健康数据更新失败，请稍后刷新');
+        if (healthRequest !== request || signal.aborted) return;
+        discardHealth('健康数据更新失败，请稍后刷新');
+        return true; // A PC-only receipt is still available.
       } finally {
         window.clearTimeout(timer);
         if (!healthRequest || healthRequest === request) {
@@ -1384,6 +1403,37 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
         }
       }
     };
+
+    // Keep overview polling small. Only load detail for visible cards or an explicit action.
+    let mapNear = false;
+    let healthNear = false;
+    const needsHealth = () => healthDirty || !currentHealth || Date.now() - lastHealthAt >= 300_000;
+    const syncDetails = () => {
+      if (signal.aborted || document.hidden || offline || !currentOverview) return;
+      const { hidden, place } = currentOverview;
+      if (mapNear && place && !hidden.includes('place')) void renderMap(place.latCell, place.lonCell);
+      if (healthNear && !hidden.includes('health') && !healthRequest) {
+        if (needsHealth()) void loadHealth();
+        else if (chartsPending && currentHealth) {
+          chartsPending = false;
+          renderHealth(currentHealth);
+        }
+      }
+    };
+    if (typeof IntersectionObserver === 'function') {
+      const observer = new IntersectionObserver(entries => {
+        for (const entry of entries) {
+          if (entry.target === mapFrame) mapNear = entry.isIntersecting;
+          if (entry.target === healthCard) healthNear = entry.isIntersecting;
+        }
+        syncDetails();
+      }, { rootMargin: '80px 0px' });
+      if (mapFrame) observer.observe(mapFrame);
+      if (healthCard) observer.observe(healthCard);
+      signal.addEventListener('abort', () => observer.disconnect(), { once: true });
+    } else {
+      mapNear = healthNear = true;
+    }
 
     const markStale = () => {
       if (updatedLabel) updatedLabel.textContent = '同步中断 · 数据可能已过期';
@@ -1413,31 +1463,23 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
       }
     };
 
-    const loadOverview = async (force = false) => {
-      if (!currentOverview) {
-        loadingEl?.classList.remove('hidden');
-        errorEl?.classList.add('hidden');
-        errorEl?.classList.remove('flex');
-      }
-      overviewRequest?.abort();
-      const request = overviewRequest = new AbortController();
-      const timer = window.setTimeout(() => request.abort(), 12_000);
-      const started = Date.now();
-      let unavailable = false;
-      try {
-        const res = await fetch('/api/status', { signal: request.signal, cache: 'no-store' });
-        unavailable = !res.ok;
-        if (!res.ok) throw new Error('状态暂不可用，请稍后重试');
-        const ov: StatusOverviewPayload = await res.json();
-        if (request !== overviewRequest || signal.aborted) return;
-        if (!ov.ok) throw new Error('状态暂不可用');
+    const refresh = watchStatus({
+      signal,
+      loading() {
+        if (!currentOverview) {
+          loadingEl?.classList.remove('hidden');
+          errorEl?.classList.add('hidden');
+          errorEl?.classList.remove('flex');
+        }
+      },
+      update(ov, started, force) {
         const prev = currentOverview;
         const visibilityChanged = prev && JSON.stringify(prev.hidden) !== JSON.stringify(ov.hidden);
         const newDay = prev && formatLocalDateKey(ov.serverNow) !== formatLocalDateKey(prev.serverNow);
-        const changed = !prev || offline || visibilityChanged || newDay || JSON.stringify(prev.healthToday) !== JSON.stringify(ov.healthToday)
+        const changed = !prev || offline || newDay || JSON.stringify(prev.healthToday) !== JSON.stringify(ov.healthToday)
           || prev.hasAnyHealth !== ov.hasAnyHealth;
-        if (visibilityChanged || newDay) discardHealth();
-        else if ((prev?.presence && !ov.presence) || (prev?.notice && !ov.notice)
+        if (newDay || (prev && prev.hidden.includes('health') !== ov.hidden.includes('health'))) discardHealth();
+        else if (visibilityChanged || (prev?.presence && !ov.presence) || (prev?.notice && !ov.notice)
           || (prev?.place && (!ov.place || ov.place.latCell !== prev.place.latCell || ov.place.lonCell !== prev.place.lonCell))) {
           invalidateReceipt();
         }
@@ -1450,11 +1492,17 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
         scheduleExpiry(ov, started);
         if (ov.hidden.includes('health')) {
           if (currentHealth || healthRequest) discardHealth();
-        } else if (force || changed || (!healthRequest && Date.now() - lastHealthAt >= 300_000)) {
-          void loadHealth();
+        } else if (force || changed) {
+          healthDirty = true;
+          if (changed && healthRequest) {
+            healthRequest.abort();
+            healthRequest = undefined;
+            if (receiptBtn) receiptBtn.disabled = ov.hidden.includes('receipt');
+          }
         }
-      } catch {
-        if (request !== overviewRequest || signal.aborted) return;
+        syncDetails();
+      },
+      failed(unavailable) {
         offline = true;
         if (currentOverview && !unavailable) {
           markStale();
@@ -1466,23 +1514,33 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
           renderSummary(null);
           if (receiptBtn) receiptBtn.disabled = true;
           if (updatedLabel) updatedLabel.textContent = '更新失败';
-          for (const el of [nowDevice, nowBody, placeLabel, placeCoords, mapFrame]) el?.replaceChildren();
-          lastMapCell = '';
+          for (const el of [nowDevice, nowBody, placeLabel, placeCoords]) el?.replaceChildren();
+          deviceSignature = '';
+          clearMap();
           loadingEl?.classList.add('hidden');
           contentEl?.classList.add('hidden');
           errorEl?.classList.remove('hidden');
           errorEl?.classList.add('flex');
           if (errorMsgEl) errorMsgEl.textContent = '状态暂不可用，请稍后重试';
         }
-      } finally {
-        window.clearTimeout(timer);
-        if (request === overviewRequest) overviewRequest = undefined;
-      }
-    };
+      },
+    });
 
-    retryBtn?.addEventListener('click', () => void loadOverview(true), { signal });
-    refreshBtn?.addEventListener('click', () => void loadOverview(true), { signal });
-    receiptBtn?.addEventListener('click', () => {
+    retryBtn?.addEventListener('click', refresh, { signal });
+    refreshBtn?.addEventListener('click', refresh, { signal });
+    receiptBtn?.addEventListener('click', async () => {
+      if (!currentOverview || currentOverview.hidden.includes('receipt')) return;
+      if (!currentOverview.hidden.includes('health') && needsHealth()) {
+        const label = receiptBtn.querySelector('span')!;
+        receiptBtn.setAttribute('aria-busy', 'true');
+        label.textContent = '准备小票';
+        try {
+          if (!await loadHealth() || signal.aborted || document.hidden) return;
+        } finally {
+          receiptBtn.removeAttribute('aria-busy');
+          label.textContent = '状态小票';
+        }
+      }
       if (!currentOverview || currentOverview.hidden.includes('receipt')) return;
       const overview = currentHealth || currentOverview.hidden.includes('health') ? currentOverview : {
         ...currentOverview, healthToday: null, hidden: [...currentOverview.hidden, 'health'],
@@ -1508,28 +1566,14 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
       }, { signal });
     });
 
-    void loadOverview();
-    pollTimer = window.setInterval(() => {
-      if (!document.hidden && !overviewRequest) void loadOverview();
-    }, 25_000);
-    const resume = () => {
-      if (!document.hidden) void loadOverview(true);
-    };
-    document.addEventListener('visibilitychange', resume, { signal });
-    window.addEventListener('online', resume, { signal });
-
     document.addEventListener(
       'astro:before-swap',
       () => {
         ac.abort();
         chartEvents?.abort();
-        overviewRequest?.abort();
+        mapRequest?.abort();
         healthRequest?.abort();
         window.clearTimeout(expiresTimer);
-        if (pollTimer !== null) {
-          window.clearInterval(pollTimer);
-          pollTimer = null;
-        }
       },
       { once: true }
     );
