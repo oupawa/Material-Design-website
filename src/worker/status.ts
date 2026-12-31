@@ -31,6 +31,7 @@ import {
   type StatusMapPayload,
   type StatusOverviewPayload,
   type StatusSection,
+  type StatusSummaryPayload,
   type TopAppStat,
 } from '../utils/siteStatus';
 
@@ -730,7 +731,7 @@ async function handleStatusMapRoute(request: Request, url: URL): Promise<Respons
 }
 
 /* ============================================================================
-   Public Routes: GET /api/status, /api/status/health, /api/status/map
+   Public Routes: GET /api/status, /api/status/summary, /api/status/health, /api/status/map
    ============================================================================ */
 export async function handleStatusPublicRoute(request: Request, env: StatusEnv, url: URL): Promise<Response> {
   const path = url.pathname.replace(/\/+$/, '');
@@ -746,6 +747,23 @@ export async function handleStatusPublicRoute(request: Request, env: StatusEnv, 
   const configured = Boolean(db || env.STATUS_PRESENCE_DO);
   const hiddenSet = db ? await readHiddenSections(db) : new Set<StatusSection>(STATUS_SECTIONS);
   if (!hiddenSet) return jsonRes({ ok: false, error: 'Status temporarily unavailable' }, 503);
+
+  if (path === '/api/status/summary') {
+    const [presence, notice] = await Promise.all([
+      hiddenSet.has('now') ? null : readPresenceFromDo(env),
+      hiddenSet.has('notice') || !db ? null : readActiveNotice(db, now),
+    ]);
+    const summary: StatusSummaryPayload = {
+      serverNow: now,
+      presence: presence?.online ? {
+        appName: presence.appName || '在线',
+        expiresAt: presence.expiresAt,
+        title: presence.media?.playing ? presence.media.title : undefined,
+      } : null,
+      notice: notice ? { text: notice.text, untilMs: notice.untilMs ?? null } : null,
+    };
+    return jsonRes(summary);
+  }
 
   if (path === '/api/status/health') {
     const rawDays = Number(url.searchParams.get('days') || '30');
@@ -768,19 +786,19 @@ export async function handleStatusPublicRoute(request: Request, env: StatusEnv, 
 
     const fromDate = addDaysToDateKey(today, -(days - 1));
     const sleepFrom = addDaysToDateKey(today, -13);
-    const presenceFrom = addDaysToDateKey(today, -30);
+    const presenceFrom = addDaysToDateKey(today, -29);
 
     try {
       const [dailyRes, sleepRes, hrRes, presRes] = await Promise.all([
         db
           .prepare(
-            'SELECT date, steps, sleep_minutes, exercise_minutes, resting_hr FROM health_daily WHERE date >= ? ORDER BY date ASC'
+            'SELECT date, steps, sleep_minutes, exercise_minutes, resting_hr FROM health_daily WHERE date BETWEEN ? AND ? ORDER BY date ASC'
           )
-          .bind(fromDate)
+          .bind(fromDate, today)
           .all<{ date: string; steps: number | null; sleep_minutes: number | null; exercise_minutes: number | null; resting_hr: number | null }>(),
         db
-          .prepare('SELECT date, stages_json, total_minutes FROM health_sleep_stages WHERE date >= ? ORDER BY date DESC LIMIT 14')
-          .bind(sleepFrom)
+          .prepare('SELECT date, stages_json, total_minutes FROM health_sleep_stages WHERE date BETWEEN ? AND ? ORDER BY date DESC LIMIT 14')
+          .bind(sleepFrom, today)
           .all<{ date: string; stages_json: string; total_minutes: number }>(),
         db
           .prepare('SELECT bucket_start, date, avg_bpm, min_bpm, max_bpm FROM health_heart_rate WHERE date = ? ORDER BY bucket_start ASC')
@@ -789,8 +807,8 @@ export async function handleStatusPublicRoute(request: Request, env: StatusEnv, 
         hiddenSet.has('now')
           ? Promise.resolve({ results: [] as Array<{ date: string; apps_json: string; active_minutes: number }> })
           : db
-              .prepare('SELECT date, apps_json, active_minutes FROM presence_daily_summary WHERE date >= ? ORDER BY date DESC LIMIT 31')
-              .bind(presenceFrom)
+              .prepare('SELECT date, apps_json, active_minutes FROM presence_daily_summary WHERE date BETWEEN ? AND ? ORDER BY date DESC LIMIT 30')
+              .bind(presenceFrom, today)
               .all<{ date: string; apps_json: string; active_minutes: number }>(),
       ]);
 
