@@ -590,11 +590,17 @@ function applyComputedFraming(url: string, focal: FocalPoint, prefsOverride?: Us
   window.dispatchEvent(new CustomEvent('lumina:focal-updated', { detail: lastAutoFocalState }));
 }
 
+function hasWallpaperTarget(mode: WallpaperMode): boolean {
+  return (wallpaperUsesBackdrop(mode) && Boolean(document.getElementById('global-wallpaper-img'))) ||
+    (wallpaperUsesHero(mode) && Boolean(document.getElementById('hero-banner-img')));
+}
+
 export function syncSmartWallpaperFraming(urlOverride?: string, prefsOverride?: UserPrefs): void {
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
   const url = (urlOverride || getRandomBgWindow().__SONETTO_ACTIVE_BG__ || '').trim();
   const prefs = prefsOverride || loadPrefs();
   const root = document.documentElement;
+  const seq = ++focalRequestSeq;
 
   if (prefs.wallpaperAutoFocus === false) {
     root.style.removeProperty('--md-hero-pos-x');
@@ -613,7 +619,7 @@ export function syncSmartWallpaperFraming(urlOverride?: string, prefsOverride?: 
     return;
   }
 
-  if (!url) return;
+  if (!url || !hasWallpaperTarget(prefs.wallpaper)) return;
 
   // Immediate synchronous pass using cached detection or portrait-aware heuristic
   const cached = getCachedFocalPoint(url);
@@ -627,19 +633,21 @@ export function syncSmartWallpaperFraming(urlOverride?: string, prefsOverride?: 
 
   // Async pixel-level face/portrait recognition (cached in localStorage after first run).
   // Deferred until after initial load + idle so `/api/image-cors` never competes with LCP hero painting.
-  const seq = ++focalRequestSeq;
-  const runDetect = () => {
-    if (seq !== focalRequestSeq) return;
-    if (getRandomBgWindow().__SONETTO_ACTIVE_BG__ !== url) return;
-    void import('../utils/smartFocal').then(({ detectImageFocalPoint }) => {
-      if (seq !== focalRequestSeq) return;
-      if (getRandomBgWindow().__SONETTO_ACTIVE_BG__ !== url) return;
-      return detectImageFocalPoint(url, resolveCurrentImageNaturalSize(null)).then((detected) => {
-        if (seq !== focalRequestSeq) return;
-        if (getRandomBgWindow().__SONETTO_ACTIVE_BG__ !== url) return;
-        applyComputedFraming(url, detected);
-      });
-    });
+  const isCurrent = () => {
+    if (seq !== focalRequestSeq || getRandomBgWindow().__SONETTO_ACTIVE_BG__ !== url) return false;
+    const latest = loadPrefs();
+    return latest.wallpaperAutoFocus !== false && hasWallpaperTarget(latest.wallpaper);
+  };
+  const runDetect = async () => {
+    if (!isCurrent()) return;
+    try {
+      const { detectImageFocalPoint } = await import('../utils/smartFocal');
+      if (!isCurrent()) return;
+      const detected = await detectImageFocalPoint(url, resolveCurrentImageNaturalSize(null));
+      if (isCurrent()) applyComputedFraming(url, detected);
+    } catch {
+      // Optional analysis failed. Keep the synchronous framing applied above.
+    }
   };
   const scheduleIdleDetect = () => {
     const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number })
