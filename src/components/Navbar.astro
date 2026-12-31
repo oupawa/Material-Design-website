@@ -75,7 +75,7 @@ function getBadgeTone(key?: string, fallbackIdx = 0): string {
         {navBarConfig.showLogoText && (
           <div class="flex min-w-0 flex-col leading-tight">
             <span class="truncate text-[15px] font-extrabold tracking-tight text-on-surface sm:text-base">{siteConfig.title}</span>
-            <span class="hidden text-[11px] font-semibold text-primary sm:block">Keep on, keeping on</span>
+            <span class="brand-caption hidden text-[11px] font-semibold sm:block">Keep on, keeping on</span>
           </div>
         )}
       </a>
@@ -99,7 +99,7 @@ function getBadgeTone(key?: string, fallbackIdx = 0): string {
                   'nav-pill nav-dropdown-trigger md3-ripple relative flex h-10 cursor-pointer items-center gap-1.5 overflow-hidden px-4 text-sm font-bold select-none',
                   childActive
                     ? 'is-route-active bg-secondary-container text-on-secondary-container shadow-xs'
-                    : 'text-on-surface-variant hover:text-on-surface',
+                    : 'text-on-surface',
                 ]}
               >
                 <Icon name={item.icon} size={18} class="nav-pill-icon relative z-10" />
@@ -160,7 +160,7 @@ function getBadgeTone(key?: string, fallbackIdx = 0): string {
               'nav-pill md3-ripple relative flex h-10 items-center gap-1.5 overflow-hidden px-4 text-sm font-bold select-none',
               active
                 ? 'is-route-active bg-secondary-container text-on-secondary-container shadow-xs'
-                : 'text-on-surface-variant hover:text-on-surface',
+                : 'text-on-surface',
             ]}
           >
             <Icon name={item.icon} size={18} class="nav-pill-icon relative z-10" />
@@ -307,15 +307,42 @@ function getBadgeTone(key?: string, fallbackIdx = 0): string {
 
 <style>
   #site-topbar {
-    background-color: color-mix(in srgb, var(--md-sys-color-surface) 84%, transparent);
-    backdrop-filter: blur(18px);
-    -webkit-backdrop-filter: blur(18px);
+    --bar-surface: var(--md-sys-color-surface);
+    background-color: var(--bar-surface);
     border-bottom: 1px solid transparent;
   }
   #site-topbar[data-scrolled="true"] {
-    background-color: color-mix(in srgb, var(--md-sys-color-surface-container) 92%, transparent);
-    border-bottom-color: color-mix(in srgb, var(--md-sys-color-outline-variant) 50%, transparent);
+    --bar-surface: var(--md-sys-color-surface-container);
+    border-bottom-color: color-mix(in srgb, var(--md-sys-color-outline-variant) 44%, transparent);
     box-shadow: var(--md-sys-elevation-1);
+  }
+
+  #site-topbar .brand-caption {
+    color: color-mix(in srgb, var(--md-sys-color-primary) 36%, var(--md-sys-color-on-surface));
+  }
+  #site-topbar .md3-icon-btn:not(.tonal) {
+    color: var(--md-sys-color-on-surface);
+  }
+
+  /* A single, fixed blur layer. Only the surface tint changes on scroll. */
+  @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+    #site-topbar {
+      --bar-tint: 68%;
+      --bar-filter: blur(22px) saturate(155%);
+      background-color: color-mix(in srgb, var(--bar-surface) var(--bar-tint), transparent);
+      -webkit-backdrop-filter: var(--bar-filter);
+      backdrop-filter: var(--bar-filter);
+    }
+    #site-topbar[data-scrolled="true"] {
+      --bar-tint: 70%;
+    }
+    @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+      #site-topbar {
+        background-color: var(--bar-surface);
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
+      }
+    }
   }
 
   /* M3 Expressive Top-Left Sonetto Monet Line-Art Brand Icon */
