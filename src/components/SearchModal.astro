@@ -1,4 +1,5 @@
 ---
+import FilterChip from './FilterChip.astro';
 import Icon from './Icon.astro';
 import { siteConfig } from '../config/siteConfig';
 
@@ -59,16 +60,13 @@ const scopes = [
     <div class="no-scrollbar shrink-0 overflow-x-auto px-3 pb-2.5 sm:px-4">
       <div id="search-scope-chips" class="m3e-chip-group inline-flex flex-nowrap items-center gap-1.5 sm:flex sm:flex-wrap" role="tablist" aria-label="搜索范围筛选">
         {scopes.map(({ id, label }) => (
-          <button
+          <FilterChip
             id={`search-scope-${id}`}
-            type="button"
             role="tab"
             aria-controls="lumina-search-results"
             data-scope={id}
-            class:list={['md3-chip h-8 shrink-0 whitespace-nowrap px-3.5 text-xs', id === 'all' && 'active']}
-            aria-selected={id === 'all' ? 'true' : 'false'}
-            tabindex={id === 'all' ? 0 : -1}
-          >{label}</button>
+            selected={id === 'all'}
+          >{label}</FilterChip>
         ))}
       </div>
     </div>

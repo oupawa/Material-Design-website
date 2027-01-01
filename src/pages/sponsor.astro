@@ -20,9 +20,9 @@ import { sponsorConfig } from '../config';
     <!-- M3 Interactive Sponsor Method Switcher -->
     <section class="md3-card-elevated p-6 sm:p-8">
       <div class="mb-6 flex justify-center">
-        <div class="md3-segmented" id="sponsor-method-tabs">
+        <div class="md3-segmented" id="sponsor-method-tabs" role="group" aria-label="赞助方式">
           {sponsorConfig.methods.map((m, idx) => (
-            <button type="button" data-method-idx={idx} class:list={[idx === 0 && 'active']}>
+            <button type="button" data-method-idx={idx} aria-pressed={idx === 0} class:list={[idx === 0 && 'active']}>
               {m.name}
             </button>
           ))}
@@ -123,6 +123,8 @@ import { sponsorConfig } from '../config';
 </BaseLayout>
 
 <script>
+  import { bindChoices } from '../scripts/filters';
+
   interface LiveSponsor {
     name: string;
     avatar?: string;
@@ -217,16 +219,8 @@ import { sponsorConfig } from '../config';
       tabGroup.dataset.bound = 'true';
       const tabs = Array.from(tabGroup.querySelectorAll<HTMLButtonElement>('[data-method-idx]'));
       const panels = Array.from(document.querySelectorAll<HTMLElement>('.sponsor-panel'));
-      tabs.forEach((tab) => {
-        tab.addEventListener('click', () => {
-          const idx = tab.dataset.methodIdx;
-          tabs.forEach((t) => {
-            const active = t === tab;
-            t.classList.toggle('active', active);
-            t.setAttribute('aria-selected', active ? 'true' : 'false');
-          });
-          panels.forEach((p) => p.classList.toggle('hidden', p.dataset.panelIdx !== idx));
-        });
+      bindChoices(tabs, (tab) => {
+        panels.forEach((p) => p.classList.toggle('hidden', p.dataset.panelIdx !== tab.dataset.methodIdx));
       });
     }
 

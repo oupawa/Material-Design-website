@@ -1,5 +1,6 @@
 ---
 import BaseLayout from '../layouts/BaseLayout.astro';
+import FilterChip from '../components/FilterChip.astro';
 import Icon from '../components/Icon.astro';
 import ExpressiveShape from '../components/ExpressiveShape.astro';
 import { galleryConfig } from '../config';
@@ -32,11 +33,11 @@ const carouselHighlights = r1999.fallbackWallpapers
 
         <!-- M3 Expressive Section Switcher: 光影画廊 | Reverse 1999 -->
         <div class="md3-segmented self-start" id="gallery-section-tabs" role="tablist" aria-label="相册板块切换">
-          <button type="button" role="tab" data-section="general" class="active" aria-selected="true">
+          <button type="button" role="tab" id="gallery-tab-general" aria-controls="gallery-section-general" data-section="general" class="active" aria-selected="true">
             <Icon name="photo_library" size={15} />
             <span>精选画廊</span>
           </button>
-          <button type="button" role="tab" data-section="reverse1999" aria-selected="false">
+          <button type="button" role="tab" id="gallery-tab-r1999" aria-controls="gallery-section-r1999" data-section="reverse1999" tabindex="-1" aria-selected="false">
             <Icon name="auto_awesome" size={15} />
             <span>Reverse 1999</span>
           </button>
@@ -44,12 +45,12 @@ const carouselHighlights = r1999.fallbackWallpapers
       </div>
 
       <!-- General Gallery Category Filters -->
-      <div class="m3e-chip-group no-scrollbar mt-4 flex flex-nowrap gap-1.5 overflow-x-auto border-t border-outline-variant/60 pt-3.5 sm:mt-5 sm:flex-wrap sm:pt-4" id="gallery-cat-filters">
-        <button type="button" data-gcat="all" class="md3-chip active shrink-0">
+      <div class="m3e-chip-group no-scrollbar mt-4 flex flex-nowrap gap-1.5 overflow-x-auto border-t border-outline-variant/60 pt-3.5 sm:mt-5 sm:flex-wrap sm:pt-4" id="gallery-cat-filters" role="group" aria-label="按相册分类筛选">
+        <FilterChip data-gcat="all" selected>
           全部 ({galleryConfig.photos.length})
-        </button>
+        </FilterChip>
         {categories.map((cat) => (
-          <button type="button" data-gcat={cat} class="md3-chip shrink-0">{cat}</button>
+          <FilterChip data-gcat={cat}>{cat}</FilterChip>
         ))}
       </div>
 
@@ -58,10 +59,10 @@ const carouselHighlights = r1999.fallbackWallpapers
         id="r1999-toolbar"
         class="mt-4 hidden flex-wrap items-center justify-between gap-2.5 border-t border-outline-variant/60 pt-3.5 sm:mt-5 sm:gap-3 sm:pt-4"
       >
-        <div class="m3e-chip-group no-scrollbar flex flex-nowrap items-center gap-1.5 overflow-x-auto sm:flex-wrap" id="r1999-orient-filters">
-          <button type="button" data-orient="all" class="md3-chip active shrink-0">全部壁纸</button>
-          <button type="button" data-orient="landscape" class="md3-chip shrink-0">横屏 PC</button>
-          <button type="button" data-orient="portrait" class="md3-chip shrink-0">竖屏 手机</button>
+        <div class="m3e-chip-group no-scrollbar flex flex-nowrap items-center gap-1.5 overflow-x-auto sm:flex-wrap" id="r1999-orient-filters" role="group" aria-label="按壁纸方向筛选">
+          <FilterChip data-orient="all" selected>全部壁纸</FilterChip>
+          <FilterChip data-orient="landscape">横屏 PC</FilterChip>
+          <FilterChip data-orient="portrait">竖屏 手机</FilterChip>
         </div>
 
         <div class="flex flex-wrap items-center gap-2">
@@ -96,7 +97,7 @@ const carouselHighlights = r1999.fallbackWallpapers
     <!-- =================================================================
          SECTION 1: General Gallery Masonry Grid
          ================================================================= -->
-    <section id="gallery-section-general" data-gallery-section="general">
+    <section id="gallery-section-general" role="tabpanel" aria-labelledby="gallery-tab-general" data-gallery-section="general">
       <div class="columns-1 gap-5 space-y-5 sm:columns-2 lg:columns-3" id="gallery-grid">
         {galleryConfig.photos.map((photo, idx) => (
           <figure
@@ -147,7 +148,7 @@ const carouselHighlights = r1999.fallbackWallpapers
          SECTION 2: Reverse 1999 Official Wallpaper Gallery (Synced from re.bluepoch.com)
          ================================================================= -->
     <section
-      id="gallery-section-r1999"
+      id="gallery-section-r1999" role="tabpanel" aria-labelledby="gallery-tab-r1999"
       data-gallery-section="reverse1999"
       data-fallback={JSON.stringify(r1999.fallbackWallpapers)}
       class="hidden space-y-6"
@@ -388,6 +389,7 @@ const carouselHighlights = r1999.fallbackWallpapers
 </BaseLayout>
 
 <script>
+  import { bindChoices, syncChoice } from '../scripts/filters';
   import { createFocusTrapController } from '../utils/focusTrap';
 
   interface R1999Wallpaper {
@@ -674,11 +676,7 @@ const carouselHighlights = r1999.fallbackWallpapers
 
     const switchSection = (sec: 'general' | 'reverse1999') => {
       const isR1999 = sec === 'reverse1999';
-      sectionTabs.forEach((t) => {
-        const active = t.dataset.section === sec;
-        t.classList.toggle('active', active);
-        t.setAttribute('aria-selected', active ? 'true' : 'false');
-      });
+      syncChoice(sectionTabs, sectionTabs.find((t) => t.dataset.section === sec));
       generalSection.classList.toggle('hidden', isR1999);
       r1999Section.classList.toggle('hidden', !isR1999);
       generalFiltersBar?.classList.toggle('hidden', isR1999);
@@ -691,29 +689,20 @@ const carouselHighlights = r1999.fallbackWallpapers
       }
     };
 
-    sectionTabs.forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const target = btn.dataset.section === 'reverse1999' ? 'reverse1999' : 'general';
-        switchSection(target);
+    bindChoices(sectionTabs, (btn) => {
+      switchSection(btn.dataset.section === 'reverse1999' ? 'reverse1999' : 'general');
+    });
+
+    bindChoices(filters, (btn) => {
+      const cat = btn.dataset.gcat || 'all';
+      items.forEach((item) => {
+        item.classList.toggle('hidden', cat !== 'all' && item.dataset.category !== cat);
       });
     });
 
-    filters.forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const cat = btn.dataset.gcat || 'all';
-        filters.forEach((b) => b.classList.toggle('active', b === btn));
-        items.forEach((item) => {
-          item.classList.toggle('hidden', cat !== 'all' && item.dataset.category !== cat);
-        });
-      });
-    });
-
-    orientFilters.forEach((btn) => {
-      btn.addEventListener('click', () => {
-        currentOrient = btn.dataset.orient || 'all';
-        orientFilters.forEach((b) => b.classList.toggle('active', b === btn));
-        applyOrientFilter();
-      });
+    bindChoices(orientFilters, (btn) => {
+      currentOrient = btn.dataset.orient || 'all';
+      applyOrientFilter();
     });
 
     r1999RefreshBtn?.addEventListener('click', () => fetchR1999Page(1, false, true));

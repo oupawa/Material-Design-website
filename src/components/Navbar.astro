@@ -56,11 +56,21 @@ function getBadgeTone(key?: string, fallbackIdx = 0): string {
   <div class="mx-auto flex h-full max-w-[1440px] items-center justify-between gap-2 px-3 sm:gap-3 sm:px-6">
     <!-- Left: Brand -->
     <div class="flex min-w-0 items-center">
+      <button
+        id="mobile-back-to-top"
+        type="button"
+        class="md3-icon-btn tonal h-12 w-12 shrink-0 sm:mr-1.5 lg:hidden"
+        aria-label="返回顶部"
+        hidden
+      >
+        <Icon name="arrow_upward" size={22} />
+      </button>
       <a
+        id="site-brand"
         href="/"
         class="group flex min-w-0 items-center gap-2 rounded-full py-1 pl-1 pr-2 transition-colors hover:bg-surface-container-high sm:gap-2.5 sm:py-1.5 sm:pl-1.5 sm:pr-3.5"
       >
-        <span class="relative flex h-10 w-10 shrink-0 items-center justify-center sm:h-11 sm:w-11">
+        <span class="brand-mark relative flex h-10 w-10 shrink-0 items-center justify-center sm:h-11 sm:w-11">
           <ExpressiveShape
             variant="cookie-9"
             size={44}
@@ -306,6 +316,11 @@ function getBadgeTone(key?: string, fallbackIdx = 0): string {
 </div>
 
 <style>
+  @media (width < 64rem) {
+    #mobile-back-to-top:not([hidden]) + #site-brand:has(.brand-caption) .brand-mark {
+      display: none;
+    }
+  }
   #site-topbar {
     --bar-surface: var(--md-sys-color-surface);
     background-color: var(--bar-surface);

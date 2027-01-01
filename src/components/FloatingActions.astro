@@ -2,12 +2,12 @@
 import Icon from './Icon.astro';
 ---
 
-<div class="fixed bottom-[calc(7.75rem+env(safe-area-inset-bottom,0px))] right-3 z-40 flex flex-col items-end gap-2 lg:bottom-20 lg:right-5 lg:gap-2.5">
+<div class="fixed bottom-[calc(10px+env(safe-area-inset-bottom,0px))] right-20 z-40 flex flex-col items-end gap-2 lg:bottom-20 lg:right-5 lg:gap-2.5">
   <!-- Exit Immersive Mode FAB (shown ONLY in immersive mode) -->
   <button
     id="exit-immersive-fab"
     type="button"
-    class="md3-fab hidden h-11 gap-2 px-3.5 text-xs font-bold lg:h-12 lg:px-4 lg:text-sm"
+    class="md3-fab hidden h-12 gap-2 px-3.5 text-xs font-bold lg:h-12 lg:px-4 lg:text-sm"
     aria-label="退出沉浸阅读"
   >
     <Icon name="fullscreen_exit" size={19} />
@@ -18,7 +18,8 @@ import Icon from './Icon.astro';
   <button
     id="back-to-top-fab"
     type="button"
-    class="md3-fab pointer-events-none h-11 w-11 translate-y-3 opacity-0 transition-all duration-300 lg:h-12 lg:w-12"
+    inert
+    class="md3-fab pointer-events-none h-12 w-12 translate-y-3 opacity-0 transition-all duration-300"
     aria-label="返回顶部"
     title="返回顶部"
   >
@@ -26,9 +27,19 @@ import Icon from './Icon.astro';
   </button>
 </div>
 
+<style>
+  @media (width < 64rem) {
+    #back-to-top-fab,
+    :global(html[data-reader-bar="true"]) #exit-immersive-fab {
+      display: none;
+    }
+  }
+</style>
+
 <script>
   function setupFloatingActions() {
     const topBtn = document.getElementById('back-to-top-fab');
+    const mobileTopBtn = document.getElementById('mobile-back-to-top');
     const exitImmersiveBtn = document.getElementById('exit-immersive-fab');
     if (!topBtn || topBtn.dataset.bound === 'true') return;
     topBtn.dataset.bound = 'true';
@@ -39,6 +50,8 @@ import Icon from './Icon.astro';
     const updateScrollBtn = () => {
       const musicOpen = document.documentElement.dataset.musicOpen === 'true';
       const show = window.scrollY > 320 && !musicOpen;
+      if (mobileTopBtn && mobileTopBtn.hidden === show) mobileTopBtn.hidden = !show;
+      if (topBtn.inert === show) topBtn.inert = !show;
       topBtn.classList.toggle('opacity-0', !show);
       topBtn.classList.toggle('pointer-events-none', !show);
       topBtn.classList.toggle('translate-y-3', !show);
@@ -57,13 +70,13 @@ import Icon from './Icon.astro';
     window.addEventListener('lumina:immersive-changed', syncImmersive, { signal });
     window.addEventListener('lumina:music-open-changed', updateScrollBtn, { signal });
 
-    topBtn.addEventListener(
-      'click',
-      () => {
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-      },
-      { signal }
-    );
+    const returnToTop = () => {
+      const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      document.getElementById('site-brand')?.focus({ preventScroll: true });
+      window.scrollTo({ top: 0, behavior: reduced ? 'instant' : 'smooth' });
+    };
+    topBtn.addEventListener('click', returnToTop, { signal });
+    mobileTopBtn?.addEventListener('click', returnToTop, { signal });
 
     exitImmersiveBtn?.addEventListener(
       'click',

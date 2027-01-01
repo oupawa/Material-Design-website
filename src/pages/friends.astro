@@ -1,6 +1,7 @@
 ---
 import BaseLayout from '../layouts/BaseLayout.astro';
 import CommentSection from '../components/CommentSection.astro';
+import FilterChip from '../components/FilterChip.astro';
 import Icon from '../components/Icon.astro';
 import ExpressiveShape from '../components/ExpressiveShape.astro';
 import { friendsConfig } from '../config';
@@ -28,10 +29,10 @@ const copySnippet = JSON.stringify(friendsConfig.applyInfo, null, 2);
         </p>
       </div>
 
-      <div class="m3e-chip-group relative z-10 mt-5 flex flex-wrap gap-1.5 border-t border-outline-variant/60 pt-4" id="friends-cat-filters">
-        <button type="button" data-fcat="all" class="md3-chip active">全部 ({friendsConfig.items.length})</button>
+      <div class="m3e-chip-group relative z-10 mt-5 flex flex-wrap gap-1.5 border-t border-outline-variant/60 pt-4" id="friends-cat-filters" role="group" aria-label="按友链分类筛选">
+        <FilterChip data-fcat="all" selected>全部 ({friendsConfig.items.length})</FilterChip>
         {categories.map((cat) => (
-          <button type="button" data-fcat={cat} class="md3-chip">{cat}</button>
+          <FilterChip data-fcat={cat}>{cat}</FilterChip>
         ))}
       </div>
     </header>
@@ -40,7 +41,7 @@ const copySnippet = JSON.stringify(friendsConfig.applyInfo, null, 2);
     <section>
       <div class="m3e-section-eyebrow">
         <span>收录站点与朋友</span>
-        <span id="friends-visible-count" class="m3e-count-pill">{friendsConfig.items.length}</span>
+        <span id="friends-visible-count" role="status" aria-label="当前友链数量" class="m3e-count-pill">{friendsConfig.items.length}</span>
       </div>
 
       <div class="m3e-seg-group">
@@ -136,6 +137,8 @@ const copySnippet = JSON.stringify(friendsConfig.applyInfo, null, 2);
 </BaseLayout>
 
 <script>
+  import { bindChoices } from '../scripts/filters';
+
   function setupFriendsPage() {
     const filterRoot = document.getElementById('friends-cat-filters');
     if (!filterRoot || filterRoot.dataset.bound === 'true') return;
@@ -145,18 +148,15 @@ const copySnippet = JSON.stringify(friendsConfig.applyInfo, null, 2);
     const cards = Array.from(document.querySelectorAll<HTMLElement>('.friend-card'));
 
     const countEl = document.getElementById('friends-visible-count');
-    btns.forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const cat = btn.dataset.fcat || 'all';
-        btns.forEach((b) => b.classList.toggle('active', b === btn));
-        let visible = 0;
-        cards.forEach((c) => {
-          const hide = cat !== 'all' && c.dataset.category !== cat;
-          c.classList.toggle('hidden', hide);
-          if (!hide) visible++;
-        });
-        if (countEl) countEl.textContent = String(visible);
+    bindChoices(btns, (btn) => {
+      const cat = btn.dataset.fcat || 'all';
+      let visible = 0;
+      cards.forEach((c) => {
+        const hide = cat !== 'all' && c.dataset.category !== cat;
+        c.classList.toggle('hidden', hide);
+        if (!hide) visible++;
       });
+      if (countEl) countEl.textContent = String(visible);
     });
 
     const copyBtn = document.getElementById('copy-friend-info-btn');

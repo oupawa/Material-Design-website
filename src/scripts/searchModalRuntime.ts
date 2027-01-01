@@ -1,3 +1,4 @@
+import { bindChoices, syncChoice } from './filters';
 import { readAllCachedRssSearchItems } from '../utils/rssClient';
 import { isPageEnabled, siteConfig } from '../config/siteConfig';
 import { createSearchSources, filterSearchItems, type PagefindItem, type SiteIndexItem } from '../utils/searchSources';
@@ -85,13 +86,9 @@ export function setupSearchModal(signal: AbortSignal, closeModal: () => void) {
 
   const setScope = (nextScope: string) => {
     activeScope = nextScope;
-    scopeButtons.forEach((b) => {
-      const isAct = (b.dataset.scope || 'all') === nextScope;
-      b.classList.toggle('active', isAct);
-      b.tabIndex = isAct ? 0 : -1;
-      if (isAct) resultsEl.setAttribute('aria-labelledby', b.id);
-      b.setAttribute('aria-selected', isAct ? 'true' : 'false');
-    });
+    const current = scopeButtons.find((button) => button.dataset.scope === nextScope);
+    syncChoice(scopeButtons, current);
+    if (current) resultsEl.setAttribute('aria-labelledby', current.id);
   };
 
   const renderLoading = (msg = '正在检索内容...') => {
@@ -282,34 +279,10 @@ export function setupSearchModal(signal: AbortSignal, closeModal: () => void) {
       </div>`;
   };
 
-  scopeButtons.forEach((btn, idx) => {
-    btn.addEventListener(
-      'click',
-      () => {
-        setScope(btn.dataset.scope || 'all');
-        void runQuery();
-      },
-      { signal }
-    );
-    btn.addEventListener(
-      'keydown',
-      (e) => {
-        let nextIdx = -1;
-        if (e.key === 'ArrowRight') nextIdx = (idx + 1) % scopeButtons.length;
-        else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + scopeButtons.length) % scopeButtons.length;
-        else if (e.key === 'Home') nextIdx = 0;
-        else if (e.key === 'End') nextIdx = scopeButtons.length - 1;
-        if (nextIdx >= 0) {
-          e.preventDefault();
-          const target = scopeButtons[nextIdx];
-          target.focus();
-          setScope(target.dataset.scope || 'all');
-          void runQuery();
-        }
-      },
-      { signal }
-    );
-  });
+  bindChoices(scopeButtons, (button) => {
+    setScope(button.dataset.scope || 'all');
+    void runQuery();
+  }, signal, true);
 
   resultsEl.addEventListener(
     'click',

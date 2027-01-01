@@ -1022,7 +1022,7 @@ h1, h2, h3, .m3e-display {
     opacity: 0;
     visibility: hidden;
     pointer-events: none;
-    transform: translate3d(-50%, 16px, 0) scale(0.95);
+    transform: translate3d(-50%, 16px, 0);
     will-change: opacity, transform;
     transition:
       opacity 200ms var(--md-sys-motion-emphasized),
@@ -1897,7 +1897,74 @@ html[data-immersive="true"] .layout-shell {
   outline-offset: 2px;
 }
 
+/* Full touch targets for filters, media, feed actions and reader controls.
+   Includes queue and feed rows rendered after the initial page load. */
+:is(#music-hall-root, #music-card, #music-fullscreen-overlay, #rss-hub-root, #rss-read-root) :where(
+  button, .md3-icon-btn, .md3-btn, a.md3-chip, #music-hall-link, input[type="text"], input[type="search"],
+  [role="slider"], .music-volume-slider
+),
+.md3-segmented:is([role="group"], [role="tablist"]) > button,
+.reader-floating-toolbar .md3-icon-btn {
+  min-width: 48px;
+  min-height: 48px;
+}
+.md3-segmented > button:focus-visible,
+.reader-floating-toolbar .md3-icon-btn:focus-visible,
+#music-hall-root button:focus-visible,
+#rss-hub-root button:focus-visible {
+  outline-offset: -3px;
+}
+.md3-segmented > button:is([aria-pressed="true"], [aria-selected="true"]):focus-visible,
+#music-hall-root .cirrus-seg-btn[data-active="true"]:focus-visible {
+  outline-color: var(--md-sys-color-on-primary);
+}
+@media (width < 32rem) {
+  :is(#mh-queue-list, #mh-room-queue-list) > .m3e-seg-item {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+  :is(#mh-queue-list, #mh-room-queue-list) > .m3e-seg-item > div:last-child {
+    margin-left: auto;
+  }
+  #mh-queue-list [data-mh-play-idx] { flex-basis: 9rem; }
+  #mh-room-queue-list .m3e-seg-item > span:nth-child(3) { flex-basis: 7rem; }
+}
+
+/* Keep the reading toolbar clear of the music toggle and the safe area. */
+@media (width < 64rem) {
+  html { scroll-padding-block: 72px calc(76px + env(safe-area-inset-bottom, 0px)); }
+  .reader-floating-toolbar {
+    width: max-content;
+    bottom: calc(1px + env(safe-area-inset-bottom, 0px));
+  }
+  .reader-floating-toolbar > .m3e-floating-toolbar { gap: 2px; }
+}
+@media (width < 32rem) {
+  body:has(#lumina-music-root) .reader-floating-toolbar { left: calc(50% - 28px); }
+  body:has(#lumina-music-root) .reader-toc-popover { left: calc(50% + 28px); }
+  .reader-floating-toolbar > .m3e-floating-toolbar { padding: 4px; }
+}
+@media (width < 27rem) {
+  .reader-floating-toolbar > .m3e-floating-toolbar > :has(#reader-progress-ring) { padding-inline: 6px; }
+  #reader-progress-text { display: none; }
+}
+@media (width < 23rem) {
+  .reader-floating-toolbar > .m3e-floating-toolbar > :has(#reader-progress-ring) { display: none; }
+}
+html[data-immersive="true"] main > :has(> :is(#rss-reading-progress-fill, #post-reading-progress-fill)) {
+  top: 0;
+}
+@media (width < 64rem) {
+  html[data-immersive="true"] #main-content { padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }
+}
+@media (width < 24rem) {
+  #fs-queue-scroller [data-fs-play-idx] > span:first-child { display: none; }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .reader-floating-toolbar, .reader-toc-popover, #m3-mobile-nav-bar, #back-to-top-fab {
+    transition: none;
+  }
   .m3e-modal-backdrop,
   .m3e-modal-surface,
   .m3e-lightbox-stage,

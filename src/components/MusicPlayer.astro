@@ -20,7 +20,7 @@ const initialLabel =
     id="lumina-music-root"
     transition:persist="lumina-music-player"
     data-music-config={serializedConfig}
-    class="fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] right-3 z-[45] h-11 w-11 lg:bottom-5 lg:right-5 lg:h-12 lg:w-12"
+    class="fixed bottom-[calc(10px+env(safe-area-inset-bottom,0px))] right-[calc(0.75rem+env(safe-area-inset-right,0px))] z-[45] h-11 w-11 lg:bottom-5 lg:right-5 lg:h-12 lg:w-12"
   >
     <!-- Expanded M3 Expressive Media Player Card (cover Monet + optional ambient glow) -->
     <div
@@ -28,7 +28,7 @@ const initialLabel =
       data-open="false"
       data-visual="ambient"
       aria-hidden="true"
-      class="music-card relative flex max-h-[calc(100dvh-6.25rem)] w-[364px] max-w-[calc(100vw-1.75rem)] flex-col overflow-hidden rounded-[28px] bg-surface-container-high text-on-surface shadow-2xl ring-1 ring-outline-variant/50"
+      class="music-card relative flex max-h-[calc(100dvh-6.25rem)] w-[364px] max-w-[calc(100vw-1.75rem)] flex-col overflow-x-hidden overflow-y-auto overscroll-contain rounded-[28px] bg-surface-container-high text-on-surface shadow-2xl ring-1 ring-outline-variant/50"
     >
       <!-- CirrusMusic Ambient Fluid Gradient Layer -->
       <div class="cirrus-ambient-layer" aria-hidden="true">
@@ -236,6 +236,8 @@ const initialLabel =
       <!-- Multi-Playlist Switcher Strip (auto-shown when > 1 playlists) -->
       <div
         id="music-card-playlists"
+        role="group"
+        aria-label="选择歌单"
         class="no-scrollbar relative z-10 hidden shrink-0 items-center gap-1.5 overflow-x-auto border-t border-outline-variant/40 bg-surface-container/85 px-3 py-1.5 backdrop-blur-md"
       />
 
@@ -244,6 +246,7 @@ const initialLabel =
         <Icon name="search" size={15} class="shrink-0 text-on-surface-variant" />
         <input
           id="music-playlist-filter"
+          aria-label="搜索曲目或歌手"
           type="search"
           placeholder="搜索曲目或歌手..."
           class="min-w-0 flex-1 bg-transparent text-xs text-on-surface placeholder:text-on-surface-variant focus:outline-none"
@@ -263,7 +266,7 @@ const initialLabel =
       <!-- Dynamic Playlist Rows (with Play Next quick action) -->
       <div
         id="music-playlist-rows"
-        class="relative z-10 min-h-0 max-h-48 flex-1 space-y-0.5 overflow-y-auto bg-surface-container/92 p-2 pt-1 backdrop-blur-md"
+        class="relative z-10 min-h-14 max-h-48 flex-1 space-y-0.5 overflow-y-auto bg-surface-container/92 p-2 pt-1 backdrop-blur-md"
       >
         <div class="py-6 text-center text-xs text-on-surface-variant">正在同步歌单...</div>
       </div>
@@ -303,6 +306,7 @@ const initialLabel =
       data-open="false"
       class="music-dock-fab md3-ripple relative flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden bg-surface-container-high text-on-surface shadow-lg ring-1 ring-outline-variant/50 lg:h-12 lg:w-12"
       aria-label="展开或收起音乐播放器"
+      aria-controls="music-card"
       aria-expanded="false"
       title="展开 / 收起音乐播放器"
     >
@@ -351,8 +355,8 @@ const initialLabel =
           </div>
         </div>
 
-        <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
-          <div class="cirrus-seg-switch">
+        <div class="flex flex-wrap items-center gap-1 sm:gap-2">
+          <div class="cirrus-seg-switch" role="group" aria-label="背景效果">
             <button
               id="fs-style-ambient"
               type="button"
@@ -373,8 +377,9 @@ const initialLabel =
 
           <button
             id="fs-sync-site-btn"
+            aria-label="联动全站色"
             type="button"
-            class="md3-chip h-8 px-3 text-[11px]"
+            class="md3-chip justify-center px-3 text-[11px]"
           >
             <Icon name="palette" size={14} />
             <span class="hidden sm:inline">联动全站色</span>
@@ -382,6 +387,7 @@ const initialLabel =
 
           <a
             id="fs-open-hall-btn"
+            aria-label="打开音乐页"
             href="/music"
             class="md3-btn md3-btn-tonal h-8 px-3 text-[11px]"
           >
@@ -539,7 +545,7 @@ const initialLabel =
         <!-- Right Pane: Full Scrolling Lyrics / Queue Tabs -->
         <section class="flex min-h-[340px] flex-col overflow-hidden rounded-[28px] bg-surface-container/88 p-4 ring-1 ring-outline-variant/40 lg:col-span-7 lg:h-[min(74vh,640px)] lg:p-6">
           <div class="mb-3 flex shrink-0 flex-wrap items-center justify-between gap-2">
-            <div class="cirrus-seg-switch">
+            <div class="cirrus-seg-switch" role="group" aria-label="歌词或播放队列">
               <button
                 id="fs-tab-lyrics"
                 type="button"
@@ -718,6 +724,25 @@ const initialLabel =
       max-width: min(340px, calc(100vw - 6rem));
     }
   }
+  @media (width < 64rem) {
+    .music-dock-fab[data-open="false"] {
+      box-shadow: none;
+      background-color: var(--md-sys-color-surface-container-highest);
+    }
+    .music-card {
+      max-height: calc(100dvh - 5.25rem - env(safe-area-inset-bottom, 0px));
+      max-width: calc(100vw - 1.75rem - env(safe-area-inset-right, 0px));
+    }
+    .music-mini-lyric {
+      right: 0;
+      bottom: 62px;
+      transform-origin: bottom right;
+    }
+    :global(html:is([data-reader-bar="true"], [data-immersive="true"])) .music-mini-lyric {
+      visibility: hidden;
+      pointer-events: none;
+    }
+  }
   .music-mini-lyric[data-visible="false"] {
     opacity: 0;
     transform: translateX(14px) scale(0.94);
@@ -781,6 +806,10 @@ const initialLabel =
     }
   }
 
+  @media (width < 23rem) {
+    #music-fullscreen-overlay header .cirrus-seg-btn { padding-inline: 5px; }
+    #music-card > div:has(#music-cover) { gap: 4px; padding-inline: 10px; }
+  }
   .music-dock-fab {
     border-radius: 16px;
     cursor: pointer;

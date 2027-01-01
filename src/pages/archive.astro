@@ -1,5 +1,6 @@
 ---
 import BaseLayout from '../layouts/BaseLayout.astro';
+import FilterChip from '../components/FilterChip.astro';
 import Icon from '../components/Icon.astro';
 import ExpressiveShape from '../components/ExpressiveShape.astro';
 import {
@@ -54,30 +55,30 @@ const years = Array.from(groupedByYear.entries()).sort((a, b) => b[0] - a[0]);
             id="archive-search-input"
             type="search"
             placeholder="快速筛选标题或标签..."
-            class="h-11 w-full rounded-full border border-outline-variant bg-surface-container-lowest pl-11 pr-4 text-sm text-on-surface focus:border-primary focus:outline-none"
+            class="h-12 w-full rounded-full border border-outline-variant bg-surface-container-lowest pl-11 pr-4 text-sm text-on-surface focus:border-primary focus:outline-none"
           />
         </div>
       </div>
 
       <!-- Category Chips -->
       <div class="mt-4 space-y-2 border-t border-outline-variant/60 pt-3.5 sm:mt-5 sm:space-y-2.5 sm:pt-4">
-        <div class="no-scrollbar flex flex-nowrap items-center gap-1.5 overflow-x-auto sm:flex-wrap" id="archive-cat-chips">
+        <div class="m3e-chip-group no-scrollbar flex flex-nowrap items-center gap-1.5 overflow-x-auto sm:flex-wrap" id="archive-cat-chips" role="group" aria-label="按分类筛选归档">
           <span class="mr-1 shrink-0 text-xs font-bold text-on-surface-variant">分类：</span>
-          <button type="button" data-filter-cat="all" class="md3-chip active shrink-0">全部</button>
+          <FilterChip data-filter-cat="all" selected>全部</FilterChip>
           {categories.map((c) => (
-            <button type="button" data-filter-cat={c.name} class="md3-chip shrink-0">
+            <FilterChip data-filter-cat={c.name}>
               {c.name} ({c.count})
-            </button>
+            </FilterChip>
           ))}
         </div>
 
-        <div class="no-scrollbar flex flex-nowrap items-center gap-1.5 overflow-x-auto sm:flex-wrap" id="archive-tag-chips">
+        <div class="m3e-chip-group no-scrollbar flex flex-nowrap items-center gap-1.5 overflow-x-auto sm:flex-wrap" id="archive-tag-chips" role="group" aria-label="按标签筛选归档">
           <span class="mr-1 shrink-0 text-xs font-bold text-on-surface-variant">标签：</span>
-          <button type="button" data-filter-tag="all" class="md3-chip active shrink-0">全部</button>
+          <FilterChip data-filter-tag="all" selected>全部</FilterChip>
           {tags.map((t) => (
-            <button type="button" data-filter-tag={t.name} class="md3-chip h-7 shrink-0 text-xs">
+            <FilterChip data-filter-tag={t.name}>
               # {t.name}
-            </button>
+            </FilterChip>
           ))}
         </div>
       </div>
@@ -156,7 +157,7 @@ const years = Array.from(groupedByYear.entries()).sort((a, b) => b[0] - a[0]);
         <Icon name="search" size={22} />
       </div>
       <p class="text-sm font-bold text-on-surface">没有符合条件的文章</p>
-      <button id="archive-reset-filter-btn" type="button" class="md3-btn md3-btn-tonal mt-4 h-9 px-4 text-xs">
+      <button id="archive-reset-filter-btn" type="button" class="md3-btn md3-btn-tonal mt-4 h-12 px-4 text-xs">
         <Icon name="restart_alt" size={16} />
         <span>重置筛选</span>
       </button>
@@ -165,6 +166,8 @@ const years = Array.from(groupedByYear.entries()).sort((a, b) => b[0] - a[0]);
 </BaseLayout>
 
 <script>
+  import { bindChoices, syncChoice } from '../scripts/filters';
+
   function setupArchiveFilters() {
     const timeline = document.getElementById('archive-timeline');
     if (!timeline || timeline.dataset.bound === 'true') return;
@@ -177,14 +180,11 @@ const years = Array.from(groupedByYear.entries()).sort((a, b) => b[0] - a[0]);
     const emptyEl = document.getElementById('archive-empty');
 
     const params = new URLSearchParams(window.location.search);
-    let activeCat = params.get('category') || 'all';
-    let activeTag = params.get('tag') || 'all';
+    let activeCat = catBtns.find((b) => b.dataset.filterCat === params.get('category'))?.dataset.filterCat || 'all';
+    let activeTag = tagBtns.find((b) => b.dataset.filterTag === params.get('tag'))?.dataset.filterTag || 'all';
     let query = '';
 
     const apply = () => {
-      catBtns.forEach((b) => b.classList.toggle('active', b.dataset.filterCat === activeCat));
-      tagBtns.forEach((b) => b.classList.toggle('active', b.dataset.filterTag === activeTag));
-
       let totalVisible = 0;
       yearGroups.forEach((group) => {
         let groupCount = 0;
@@ -214,18 +214,18 @@ const years = Array.from(groupedByYear.entries()).sort((a, b) => b[0] - a[0]);
       emptyEl?.classList.toggle('hidden', totalVisible > 0);
     };
 
-    catBtns.forEach((btn) =>
-      btn.addEventListener('click', () => {
-        activeCat = btn.dataset.filterCat || 'all';
-        apply();
-      })
-    );
-    tagBtns.forEach((btn) =>
-      btn.addEventListener('click', () => {
-        activeTag = btn.dataset.filterTag || 'all';
-        apply();
-      })
-    );
+    bindChoices(catBtns, (btn) => {
+      activeCat = btn.dataset.filterCat || 'all';
+      apply();
+    });
+    bindChoices(tagBtns, (btn) => {
+      activeTag = btn.dataset.filterTag || 'all';
+      apply();
+    });
+    const syncFilters = () => {
+      syncChoice(catBtns, catBtns.find((b) => b.dataset.filterCat === activeCat));
+      syncChoice(tagBtns, tagBtns.find((b) => b.dataset.filterTag === activeTag));
+    };
     searchInput?.addEventListener('input', () => {
       query = searchInput.value.trim().toLowerCase();
       apply();
@@ -237,9 +237,12 @@ const years = Array.from(groupedByYear.entries()).sort((a, b) => b[0] - a[0]);
       activeTag = 'all';
       query = '';
       if (searchInput) searchInput.value = '';
+      syncFilters();
       apply();
+      searchInput?.focus();
     });
 
+    syncFilters();
     apply();
   }
 
