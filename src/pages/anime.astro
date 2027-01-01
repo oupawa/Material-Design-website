@@ -170,6 +170,8 @@ const counts = {
 </BaseLayout>
 
 <script>
+  import { bindChoices, syncChoice } from '../scripts/filters';
+
   function setupAnimeTabs() {
     const tabGroup = document.getElementById('anime-status-tabs');
     if (!tabGroup || tabGroup.dataset.bound === 'true') return;
@@ -205,12 +207,6 @@ const counts = {
     };
 
     const applyFilter = (status: string) => {
-      tabs.forEach((t) => {
-        const active = (t.dataset.status || 'all') === status;
-        t.classList.toggle('active', active);
-        t.setAttribute('aria-pressed', active ? 'true' : 'false');
-      });
-
       let visibleCount = 0;
       cards.forEach((card) => {
         const hidden = status !== 'all' && card.dataset.status !== status;
@@ -227,20 +223,14 @@ const counts = {
       }
     };
 
-    tabs.forEach((tab) => {
-      tab.addEventListener(
-        'click',
-        () => {
-          applyFilter(tab.dataset.status || 'all');
-        },
-        { signal }
-      );
-    });
+    bindChoices(tabs, (tab) => applyFilter(tab.dataset.status || 'all'), signal);
 
     resetBtn?.addEventListener(
       'click',
       () => {
+        syncChoice(tabs, tabs[0]);
         applyFilter('all');
+        tabs[0]?.focus();
       },
       { signal }
     );

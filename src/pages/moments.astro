@@ -2,6 +2,7 @@
 import { render } from 'astro:content';
 import 'katex/dist/katex.min.css';
 import BaseLayout from '../layouts/BaseLayout.astro';
+import FilterChip from '../components/FilterChip.astro';
 import Icon from '../components/Icon.astro';
 import ExpressiveShape from '../components/ExpressiveShape.astro';
 import { formatDate, getPublishedMoments } from '../utils/posts';
@@ -40,10 +41,10 @@ const allTags = Array.from(new Set(moments.flatMap((m) => m.data.tags)));
       </div>
 
       {allTags.length > 0 && (
-        <div class="m3e-chip-group no-scrollbar relative z-10 mt-4 flex flex-nowrap items-center gap-1.5 overflow-x-auto border-t border-outline-variant/60 pt-3.5 sm:mt-5 sm:flex-wrap sm:pt-4" id="moment-tag-filters">
-          <button type="button" data-mtag="all" class="md3-chip active shrink-0">全部瞬间</button>
+        <div class="m3e-chip-group no-scrollbar relative z-10 mt-4 flex flex-nowrap items-center gap-1.5 overflow-x-auto border-t border-outline-variant/60 pt-3.5 sm:mt-5 sm:flex-wrap sm:pt-4" id="moment-tag-filters" role="group" aria-label="按动态标签筛选">
+          <FilterChip data-mtag="all" selected>全部瞬间</FilterChip>
           {allTags.map((tag) => (
-            <button type="button" data-mtag={tag} class="md3-chip shrink-0"># {tag}</button>
+            <FilterChip data-mtag={tag}># {tag}</FilterChip>
           ))}
         </div>
       )}
@@ -151,6 +152,7 @@ const allTags = Array.from(new Set(moments.flatMap((m) => m.data.tags)));
 </BaseLayout>
 
 <script>
+  import { bindChoices } from '../scripts/filters';
   import { likeBatches, toggleMomentLike, type MomentLikeState } from '../utils/momentLikes';
 
   function setupMomentsPage() {
@@ -166,21 +168,13 @@ const allTags = Array.from(new Set(moments.flatMap((m) => m.data.tags)));
     const filterBtns = Array.from(document.querySelectorAll<HTMLButtonElement>('#moment-tag-filters [data-mtag]'));
     const cards = Array.from(document.querySelectorAll<HTMLElement>('.moment-card'));
 
-    filterBtns.forEach((btn) => {
-      btn.addEventListener(
-        'click',
-        () => {
-          const tag = btn.dataset.mtag || 'all';
-          filterBtns.forEach((b) => b.classList.toggle('active', b === btn));
-          cards.forEach((card) => {
-            const tags = (card.dataset.tags || '').split(',');
-            const visible = tag === 'all' || tags.includes(tag);
-            card.classList.toggle('hidden', !visible);
-          });
-        },
-        { signal }
-      );
-    });
+    bindChoices(filterBtns, (btn) => {
+      const tag = btn.dataset.mtag || 'all';
+      cards.forEach((card) => {
+        const tags = (card.dataset.tags || '').split(',');
+        card.classList.toggle('hidden', tag !== 'all' && !tags.includes(tag));
+      });
+    }, signal);
 
     const likeBtns = Array.from(document.querySelectorAll<HTMLButtonElement>('.moment-like-btn'));
     const btnState = new Map<

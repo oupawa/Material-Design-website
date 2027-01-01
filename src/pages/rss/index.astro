@@ -1,5 +1,6 @@
 ---
 import BaseLayout from '../../layouts/BaseLayout.astro';
+import FilterChip from '../../components/FilterChip.astro';
 import Icon from '../../components/Icon.astro';
 import ExpressiveShape from '../../components/ExpressiveShape.astro';
 import M3LoadingIndicator from '../../components/M3LoadingIndicator.astro';
@@ -70,8 +71,8 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
             </span>
             <div class="min-w-0 flex-1">
               <div class="flex flex-wrap items-center gap-2">
-                <span class="truncate text-sm font-extrabold text-on-surface">{siteConfig.title} · 本站更新</span>
-                <span class="shrink-0 rounded-full bg-tertiary-container px-2 py-0.5 text-[10px] font-bold text-on-tertiary-container">
+                <span class="truncate text-sm font-extrabold text-on-surface"><span class="hidden min-[480px]:inline">{siteConfig.title} · </span>本站更新</span>
+                <span class="hidden shrink-0 rounded-full bg-tertiary-container px-2 py-0.5 text-[10px] sm:inline font-bold text-on-tertiary-container">
                   本站 RSS
                 </span>
               </div>
@@ -79,7 +80,7 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
             </div>
           </div>
 
-          <div class="flex shrink-0 items-center gap-1.5">
+          <div class="ml-auto flex shrink-0 items-center gap-1.5">
             <button
               type="button"
               data-copy-rss={siteFeedFullUrl}
@@ -108,14 +109,15 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
           <div
             class:list={[
               'm3e-seg-item flex flex-wrap items-center justify-between gap-3 py-3.5 pl-4 pr-5 sm:flex-nowrap',
-              idx === 0 && 'is-active-source',
+              idx === 0 && 'is-selected',
             ]}
             data-feed-source-row={sub.id}
           >
             <button
               type="button"
               data-select-feed={sub.id}
-              class="flex min-w-0 flex-1 cursor-pointer items-center gap-3.5 text-left"
+              aria-pressed={idx === 0}
+              class="group flex min-w-0 basis-full cursor-pointer items-center gap-3.5 rounded-xl text-left sm:flex-1"
               aria-label={`切换查看 ${sub.name}`}
             >
               {sub.iconUrl ? (
@@ -146,9 +148,10 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
                 <p class="mt-0.5 line-clamp-2 text-xs leading-relaxed text-on-surface-variant">{sub.description}</p>
                 <p class="mt-0.5 break-all font-mono text-[11px] text-primary line-clamp-1">{sub.feedUrl}</p>
               </div>
+              <Icon name="check" size={18} class="text-primary group-aria-pressed:inline hidden" />
             </button>
 
-            <div class="flex shrink-0 items-center gap-1.5">
+            <div class="ml-auto flex shrink-0 items-center gap-1.5">
               <button
                 type="button"
                 data-copy-rss={sub.feedUrl}
@@ -192,7 +195,7 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
           <span id="rss-active-feed-title" class="truncate text-on-surface">
             {rssConfig.subscriptions[0]?.name || '订阅动态'}
           </span>
-          <span id="rss-sync-status" class="truncate text-xs font-medium text-on-surface-variant">
+          <span id="rss-sync-status" role="status" class="truncate text-xs font-medium text-on-surface-variant">
             正在同步最新内容...
           </span>
         </span>
@@ -201,25 +204,24 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
 
       <!-- Read State & Read-Later Filter Strip -->
       <div class="mb-4 flex flex-wrap items-center justify-between gap-2.5">
-        <div id="rss-filter-chips" class="m3e-chip-group inline-flex flex-wrap items-center gap-1.5" role="tablist" aria-label="订阅内容筛选">
-          <button type="button" role="tab" data-rss-filter="all" aria-selected="true" class="md3-chip active h-8 px-3 text-xs">
+        <div id="rss-filter-chips" class="m3e-chip-group inline-flex flex-wrap items-center gap-1.5" role="group" aria-label="订阅内容筛选">
+          <FilterChip data-rss-filter="all" selected>
             全部
-          </button>
-          <button type="button" role="tab" data-rss-filter="unread" aria-selected="false" class="md3-chip h-8 px-3 text-xs">
+          </FilterChip>
+          <FilterChip data-rss-filter="unread">
             <span>未读</span>
             <span id="rss-unread-badge" class="m3e-tabular ml-1 font-mono text-[10px] opacity-80">0</span>
-          </button>
-          <button type="button" role="tab" data-rss-filter="bookmarks" aria-selected="false" class="md3-chip h-8 px-3 text-xs">
-            <Icon name="bookmark" size={13} />
+          </FilterChip>
+          <FilterChip data-rss-filter="bookmarks">
             <span>稍后阅读</span>
             <span id="rss-bm-badge" class="m3e-tabular ml-1 font-mono text-[10px] opacity-80">0</span>
-          </button>
+          </FilterChip>
         </div>
 
         <button
           id="rss-mark-all-read-btn"
           type="button"
-          class="md3-btn md3-btn-text h-8 min-h-0 px-3 text-xs font-bold text-primary"
+          class="md3-btn md3-btn-text h-12 px-3 text-xs font-bold text-primary"
           title="将当前订阅源全部条目标记为已读"
         >
           <Icon name="done_all" size={15} />
@@ -238,6 +240,7 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
 </BaseLayout>
 
 <script>
+  import { bindChoices, syncChoice } from '../../scripts/filters';
   import type { RssSubscriptionSource } from '../../config/rssConfig';
   import {
     buildRssReadUrl,
@@ -293,6 +296,7 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
     let activePayload: RssFeedPayload | null = null;
     let activeFilter: 'all' | 'unread' | 'bookmarks' = 'all';
     let fetchSeq = 0;
+    let loadError = '';
 
     const syncFilterBadges = () => {
       const readKeys = getReadRssKeys();
@@ -304,11 +308,8 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
           : 0;
         unreadBadgeEl.textContent = String(unreadCount);
       }
-      filterChips.forEach((chip) => {
-        const active = chip.dataset.rssFilter === activeFilter;
-        chip.classList.toggle('active', active);
-        chip.setAttribute('aria-selected', active ? 'true' : 'false');
-      });
+      if (markAllReadBtn) markAllReadBtn.hidden = activeFilter === 'bookmarks' || !activePayload?.items.length;
+      syncChoice(filterChips, filterChips.find((chip) => chip.dataset.rssFilter === activeFilter));
     };
 
     const getApi = () =>
@@ -384,7 +385,7 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
               const d = formatRssDate(bm.pubDate);
               return `
                 <div class="m3e-seg-item flex min-h-[76px] items-center gap-3 py-3 pl-4 pr-4">
-                  <a href="${buildRssReadUrl(bm.feedId, bm.issueIdx, bm.key)}" class="group flex min-w-0 flex-1 items-center gap-3.5 text-left">
+                  <a href="${buildRssReadUrl(bm.feedId, bm.issueIdx, bm.key)}" class="group flex min-h-12 min-w-0 flex-1 items-center gap-3.5 text-left">
                     <span class="m3e-icon-badge tone-primary h-10 w-10">${svgIcon('bookmark', 18)}</span>
                     <span class="min-w-0 flex-1">
                       <span class="flex flex-wrap items-center gap-2">
@@ -489,7 +490,7 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
               ${latestDate ? `<span class="m3e-tabular font-mono text-xs font-semibold text-on-surface-variant">${escapeRssHtml(latestDate)}</span>` : ''}
             </div>
             <h2 class="mt-2.5 text-lg font-extrabold tracking-tight text-on-surface sm:text-xl">
-              <a href="${latestReadHref}" class="transition-colors hover:text-primary">
+              <a href="${latestReadHref}" class="inline-flex min-h-12 items-center transition-colors hover:text-primary">
                 ${escapeRssHtml(payload.title || source.name)} · ${escapeRssHtml(latest.title)}
               </a>
             </h2>
@@ -541,7 +542,7 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
                   <div class="m3e-seg-item flex min-h-[76px] items-center gap-2 py-3 pl-4 pr-3 sm:pr-4 ${isRead ? 'opacity-78' : ''}">
                     <a
                       href="${buildRssReadUrl(source.id, idx, entry.key)}"
-                      class="group flex min-w-0 flex-1 items-center gap-3.5 text-left"
+                      class="group flex min-h-12 min-w-0 flex-1 items-center gap-3.5 text-left"
                     >
                       <span class="m3e-icon-badge ${tone} relative h-10 w-10">
                         ${svgIcon('article', 18)}
@@ -575,8 +576,13 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
 
     const loadFeed = async (source: RssSubscriptionSource, forceRefresh = false) => {
       activeSource = source;
+      activePayload = null;
+      loadError = '';
+      syncFilterBadges();
       root.querySelectorAll<HTMLElement>('[data-feed-source-row]').forEach((row) => {
-        row.classList.toggle('is-active-source', row.dataset.feedSourceRow === source.id);
+        const current = row.dataset.feedSourceRow === source.id;
+        row.classList.toggle('is-selected', current);
+        row.querySelector('[data-select-feed]')?.setAttribute('aria-pressed', String(current));
       });
       const seq = ++fetchSeq;
       renderLoading(source);
@@ -590,7 +596,8 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
         }
       } catch (err) {
         if (seq !== fetchSeq) return;
-        renderError(source, err instanceof Error ? err.message : '网络请求异常，请稍后重试');
+        loadError = err instanceof Error ? err.message : '网络请求异常，请稍后重试';
+        if (activeFilter !== 'bookmarks') renderError(source, loadError);
       }
     };
 
@@ -613,23 +620,20 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
       { signal }
     );
 
-    filterChips.forEach((chip) => {
-      chip.addEventListener(
-        'click',
-        () => {
-          const next = (chip.dataset.rssFilter || 'all') as 'all' | 'unread' | 'bookmarks';
-          activeFilter = next;
-          if (next === 'bookmarks') {
-            renderBookmarksView();
-          } else if (activeSource && activePayload) {
-            renderItems(activeSource, activePayload);
-          } else {
-            syncFilterBadges();
-          }
-        },
-        { signal }
-      );
-    });
+    bindChoices(filterChips, (chip) => {
+      const filter = chip.dataset.rssFilter;
+      const leavingBookmarks = activeFilter === 'bookmarks';
+      activeFilter = filter === 'unread' || filter === 'bookmarks' ? filter : 'all';
+      if (activeFilter === 'bookmarks') {
+        renderBookmarksView();
+      } else if (activeSource && activePayload) {
+        renderItems(activeSource, activePayload);
+      } else if (leavingBookmarks && activeSource) {
+        syncFilterBadges();
+        if (loadError) renderError(activeSource, loadError);
+        else renderLoading(activeSource);
+      }
+    }, signal);
 
     root.addEventListener(
       'click',
@@ -641,6 +645,7 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
         if (filterJump) {
           activeFilter = 'all';
           if (activeSource && activePayload) renderItems(activeSource, activePayload);
+          filterChips[0]?.focus();
           return;
         }
 

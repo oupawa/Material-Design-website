@@ -78,6 +78,10 @@ const isMoreActive =
     transition: transform 240ms var(--md-sys-motion-emphasized),
                 opacity 200ms var(--md-sys-motion-emphasized);
   }
+  /* Reserve the end of the bar for the persistent player, only when enabled. */
+  :global(body:has(#lumina-music-root)) .m3e-mobile-navbar {
+    padding-right: calc(3.75rem + env(safe-area-inset-right, 0px));
+  }
   :global(html[data-immersive="true"]) .m3e-mobile-navbar,
   :global(html[data-music-open="true"]) .m3e-mobile-navbar,
   :global(html[data-reader-bar="true"]) .m3e-mobile-navbar {
@@ -97,6 +101,7 @@ const isMoreActive =
   }
   .m3e-mnav-item {
     display: flex;
+    min-width: 0;
     flex-direction: column;
     align-items: center;
     justify-content: center;
@@ -115,7 +120,7 @@ const isMoreActive =
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 56px;
+    width: min(56px, 100%);
     height: 32px;
     border-radius: 9999px;
     background-color: transparent;
@@ -172,10 +177,10 @@ const isMoreActive =
     }
     .m3e-mnav-item {
       flex-direction: row;
-      height: 40px;
-      padding: 0 1.05rem;
+      min-height: 48px;
+      padding: 0 clamp(0.5rem, calc(4vw - 1rem), 1.05rem);
       gap: 0.5rem;
-      border-radius: 20px;
+      border-radius: 24px;
     }
     .m3e-mnav-pill {
       width: auto;

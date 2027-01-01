@@ -31,7 +31,7 @@ const ROOM_STATUS_PRESETS = ['Coding', 'Chilling', 'Night Owl', 'Focus', 'Vibing
 
       <!-- Stage Top Toolbar -->
       <div class="relative z-10 mb-5 flex flex-wrap items-center justify-between gap-2.5">
-        <div class="flex min-w-0 items-center gap-2.5">
+        <div class="flex min-w-0 flex-wrap items-center gap-2.5">
           <span class="m3e-icon-badge tone-primary h-10 w-10">
             <Icon name="music_note" size={20} />
           </span>
@@ -52,7 +52,7 @@ const ROOM_STATUS_PRESETS = ['Coding', 'Chilling', 'Night Owl', 'Focus', 'Vibing
           </button>
           <div
             id="mh-stage-react-bar"
-            class="hidden items-center gap-0.5 rounded-full bg-surface-container/85 px-1.5 py-0.5 ring-1 ring-outline-variant/40 backdrop-blur-md"
+            class="hidden max-w-full flex-wrap items-center justify-center gap-0.5 rounded-full bg-surface-container/85 px-1.5 py-0.5 ring-1 ring-outline-variant/40 backdrop-blur-md"
             aria-label="快捷发送房间表情"
           >
             {ROOM_REACTION_EMOJIS.map((emoji) => (
@@ -69,12 +69,12 @@ const ROOM_STATUS_PRESETS = ['Coding', 'Chilling', 'Night Owl', 'Focus', 'Vibing
           </div>
         </div>
 
-        <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
-          <div class="cirrus-seg-switch">
+        <div class="flex w-full flex-wrap items-center justify-between gap-1 min-[380px]:gap-1.5 sm:w-auto sm:gap-2">
+          <div class="cirrus-seg-switch" role="group" aria-label="背景效果">
             <button
               id="mh-style-ambient"
               type="button"
-              data-active="true"
+              data-active="true" aria-pressed="true"
               class="cirrus-seg-btn"
             >
               流光背景
@@ -82,7 +82,7 @@ const ROOM_STATUS_PRESETS = ['Coding', 'Chilling', 'Night Owl', 'Focus', 'Vibing
             <button
               id="mh-style-monet"
               type="button"
-              data-active="false"
+              data-active="false" aria-pressed="false"
               class="cirrus-seg-btn"
             >
               封面莫奈
@@ -91,11 +91,13 @@ const ROOM_STATUS_PRESETS = ['Coding', 'Chilling', 'Night Owl', 'Focus', 'Vibing
 
           <button
             id="mh-sync-site-btn"
+            aria-label="联动全站色"
+            title="联动全站色"
             type="button"
-            class="md3-chip h-8 px-3 text-[11px]"
+            class="md3-chip justify-center px-3 text-[11px]"
           >
-            <Icon name="palette" size={14} />
-            <span>联动全站色</span>
+            <Icon name="palette" size={18} />
+            <span class="hidden min-[380px]:inline">联动全站色</span>
           </button>
 
           <button
@@ -126,7 +128,7 @@ const ROOM_STATUS_PRESETS = ['Coding', 'Chilling', 'Night Owl', 'Focus', 'Vibing
             />
           </div>
 
-          <div class="mt-4 w-full max-w-[360px] text-center lg:mx-auto lg:text-left">
+          <div class="mt-4 w-full min-w-0 max-w-[360px] text-center lg:mx-auto lg:text-left">
             <h2 id="mh-title" class="truncate text-xl font-extrabold tracking-tight text-on-surface">
               加载歌单中...
             </h2>
@@ -135,7 +137,7 @@ const ROOM_STATUS_PRESETS = ['Coding', 'Chilling', 'Night Owl', 'Focus', 'Vibing
             </p>
 
             <!-- Pure-GPU Wavy Progress Bar -->
-            <div class="mt-4">
+            <div class="mt-1">
               <div
                 id="mh-progress-track"
                 data-wavy="false"
@@ -183,14 +185,14 @@ const ROOM_STATUS_PRESETS = ['Coding', 'Chilling', 'Night Owl', 'Focus', 'Vibing
             </div>
 
             <!-- Controls Row -->
-            <div class="mt-3 flex items-center justify-between">
+            <div class="mt-2 flex items-center justify-between">
               <button id="mh-mode-btn" type="button" class="md3-icon-btn h-10 w-10" aria-label="切换播放模式">
                 <span class="mode-repeat"><Icon name="repeat" size={20} /></span>
                 <span class="mode-shuffle hidden"><Icon name="shuffle" size={20} /></span>
                 <span class="mode-repeat-one hidden"><Icon name="repeat_one" size={20} /></span>
               </button>
 
-              <div class="flex items-center gap-2.5">
+              <div class="flex items-center gap-1 min-[360px]:gap-2.5">
                 <button id="mh-prev-btn" type="button" class="md3-icon-btn h-11 w-11" aria-label="上一首">
                   <Icon name="skip_previous" size={25} />
                 </button>
@@ -216,7 +218,7 @@ const ROOM_STATUS_PRESETS = ['Coding', 'Chilling', 'Night Owl', 'Focus', 'Vibing
             </div>
 
             <!-- Straight 3px M3E Volume Slider -->
-            <div class="mt-2.5 flex items-center gap-3">
+            <div class="mt-1 flex items-center gap-3">
               <span class="text-[11px] font-semibold text-on-surface-variant">音量</span>
               <div
                 id="mh-volume-wrap"
@@ -283,30 +285,30 @@ const ROOM_STATUS_PRESETS = ['Coding', 'Chilling', 'Night Owl', 'Focus', 'Vibing
          ====================================================================== -->
     <div
       id="mh-workspace-tabs"
-      class="m3e-chip-group flex flex-wrap items-center gap-1.5 rounded-[24px] bg-surface-container p-1.5"
+      class="m3e-chip-group grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 rounded-[24px] bg-surface-container p-1.5"
       role="tablist"
       aria-label="Netease Music(雾 模块切换"
     >
-      <button type="button" role="tab" aria-selected="true" data-mh-tab="playlists" class="mh-tab-btn active">
+      <button type="button" role="tab" aria-selected="true" id="mh-tab-playlists" aria-controls="mh-panel-playlists" tabindex="0" data-mh-tab="playlists" class="mh-tab-btn active">
         <Icon name="queue_music" size={16} />
         <span>歌单与队列</span>
       </button>
-      <button type="button" role="tab" aria-selected="false" data-mh-tab="stats" class="mh-tab-btn">
+      <button type="button" role="tab" aria-selected="false" id="mh-tab-stats" aria-controls="mh-panel-stats" tabindex="-1" data-mh-tab="stats" class="mh-tab-btn">
         <Icon name="bar_chart" size={16} />
         <span>听歌统计</span>
       </button>
-      <button type="button" role="tab" aria-selected="false" data-mh-tab="colisten" class="mh-tab-btn">
+      <button type="button" role="tab" aria-selected="false" id="mh-tab-colisten" aria-controls="mh-panel-colisten" tabindex="-1" data-mh-tab="colisten" class="mh-tab-btn">
         <Icon name="headphones" size={16} />
         <span>一起听</span>
       </button>
-      <button type="button" role="tab" aria-selected="false" data-mh-tab="prefs" class="mh-tab-btn">
+      <button type="button" role="tab" aria-selected="false" id="mh-tab-prefs" aria-controls="mh-panel-prefs" tabindex="-1" data-mh-tab="prefs" class="mh-tab-btn">
         <Icon name="keyboard" size={16} />
         <span>快捷键与设置</span>
       </button>
     </div>
 
     <!-- PANEL 1: Playlists & Reorderable Queue -->
-    <section id="mh-panel-playlists" data-mh-panel="playlists" class="grid grid-cols-1 gap-6 lg:grid-cols-12">
+    <section id="mh-panel-playlists" role="tabpanel" aria-labelledby="mh-tab-playlists" data-mh-panel="playlists" class="grid grid-cols-1 gap-6 lg:grid-cols-12">
       <!-- Left: Multi-Playlist Selector + Custom Import -->
       <div class="min-w-0 space-y-5 lg:col-span-5">
         <div>
@@ -357,7 +359,7 @@ const ROOM_STATUS_PRESETS = ['Coding', 'Chilling', 'Night Owl', 'Focus', 'Vibing
           <span id="mh-queue-count" class="m3e-count-pill">0</span>
         </div>
 
-        <div class="mb-3 flex items-center gap-2 rounded-full bg-surface-container px-4 py-2 ring-1 ring-outline-variant/45">
+        <div class="mb-3 flex items-center gap-2 rounded-full bg-surface-container pl-4 pr-1 py-1 ring-1 ring-outline-variant/45">
           <Icon name="search" size={17} class="shrink-0 text-on-surface-variant" />
           <input
             id="mh-queue-filter"
@@ -376,7 +378,7 @@ const ROOM_STATUS_PRESETS = ['Coding', 'Chilling', 'Night Owl', 'Focus', 'Vibing
     </section>
 
     <!-- PANEL 2: Local Listening Statistics Dashboard (CirrusMusic-inspired) -->
-    <section id="mh-panel-stats" data-mh-panel="stats" class="hidden space-y-6">
+    <section id="mh-panel-stats" role="tabpanel" aria-labelledby="mh-tab-stats" data-mh-panel="stats" class="hidden space-y-6">
       <!-- 4 KPI Tonal Cards -->
       <div class="grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4">
         <div class="md3-card-elevated p-4 sm:p-5">
@@ -464,7 +466,7 @@ const ROOM_STATUS_PRESETS = ['Coding', 'Chilling', 'Night Owl', 'Focus', 'Vibing
     </section>
 
     <!-- PANEL 3: Co-listening Sync Room ("一起听") -->
-    <section id="mh-panel-colisten" data-mh-panel="colisten" class="hidden space-y-5">
+    <section id="mh-panel-colisten" role="tabpanel" aria-labelledby="mh-tab-colisten" data-mh-panel="colisten" class="hidden space-y-5">
       <!-- Compact Self Identity & English Listening Status Bar -->
       <div class="md3-card-filled space-y-3 px-4 py-3.5 sm:px-5">
         <div class="flex flex-wrap items-center gap-2.5 sm:gap-3">
@@ -659,7 +661,7 @@ const ROOM_STATUS_PRESETS = ['Coding', 'Chilling', 'Night Owl', 'Focus', 'Vibing
     </section>
 
     <!-- PANEL 4: Keyboard Shortcuts & Preferences -->
-    <section id="mh-panel-prefs" data-mh-panel="prefs" class="hidden grid grid-cols-1 gap-6 lg:grid-cols-2">
+    <section id="mh-panel-prefs" role="tabpanel" aria-labelledby="mh-tab-prefs" data-mh-panel="prefs" class="hidden grid grid-cols-1 gap-6 lg:grid-cols-2">
       <div>
         <div class="m3e-section-eyebrow">
           <span>播放偏好</span>
@@ -723,13 +725,15 @@ const ROOM_STATUS_PRESETS = ['Coding', 'Chilling', 'Night Owl', 'Focus', 'Vibing
 
 <style>
   .mh-tab-btn {
+    justify-content: center;
     display: inline-flex;
     align-items: center;
     gap: 0.4rem;
     flex-shrink: 0;
-    height: 36px;
+    height: 48px;
     border-radius: 18px;
-    padding: 0 1rem;
+    padding: 0 clamp(0.25rem, 2vw, 1rem);
+    outline-offset: -3px;
     font-size: 0.78rem;
     font-weight: 700;
     color: var(--md-sys-color-on-surface-variant);
@@ -740,6 +744,10 @@ const ROOM_STATUS_PRESETS = ['Coding', 'Chilling', 'Night Owl', 'Focus', 'Vibing
   }
   .mh-tab-btn:hover {
     color: var(--md-sys-color-on-surface);
+    background-color: color-mix(in srgb, currentColor 8%, transparent);
+  }
+  .mh-tab-btn:active {
+    background-color: color-mix(in srgb, currentColor 10%, transparent);
   }
   .mh-tab-btn.active {
     color: var(--md-sys-color-on-secondary-container);
@@ -809,6 +817,8 @@ const ROOM_STATUS_PRESETS = ['Coding', 'Chilling', 'Night Owl', 'Focus', 'Vibing
 </style>
 
 <script>
+  import { bindChoices, syncChoice } from '../scripts/filters';
+  import { syncModeButton, syncMusicToggle } from '../utils/musicControls';
   import { getOrCreateMusicEngine, type MusicSnapshot } from '../utils/musicEngine';
   import { mountLyricStage } from '../utils/lyricScroller';
   import { formatDurationZh } from '../utils/musicStats';
@@ -1160,11 +1170,7 @@ const ROOM_STATUS_PRESETS = ['Coding', 'Chilling', 'Night Owl', 'Focus', 'Vibing
 
     const switchTab = (nextTab: string) => {
       activeTab = nextTab;
-      tabButtons.forEach((btn) => {
-        const isCur = btn.dataset.mhTab === nextTab;
-        btn.classList.toggle('active', isCur);
-        btn.setAttribute('aria-selected', isCur ? 'true' : 'false');
-      });
+      syncChoice(tabButtons, tabButtons.find((btn) => btn.dataset.mhTab === nextTab));
       panels.forEach((p) => {
         p.classList.toggle('hidden', p.dataset.mhPanel !== nextTab);
       });
@@ -1203,7 +1209,7 @@ const ROOM_STATUS_PRESETS = ['Coding', 'Chilling', 'Night Owl', 'Focus', 'Vibing
           const desc = (pl.description || '').trim();
           return `
             <div class="m3e-seg-item flex min-h-[58px] items-center gap-3 py-2.5 pl-4 pr-4 ${isCur ? 'is-selected' : ''}">
-              <button type="button" data-select-pl="${escapeHtml(pl.id)}" class="flex min-w-0 flex-1 items-center gap-3 text-left cursor-pointer">
+              <button type="button" aria-pressed="${isCur}" data-select-pl="${escapeHtml(pl.id)}" class="flex min-w-0 flex-1 items-center gap-3 text-left cursor-pointer">
                 <span class="m3e-icon-badge ${tones[idx % tones.length]} h-10 w-10">
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>
                 </span>
@@ -1273,7 +1279,7 @@ const ROOM_STATUS_PRESETS = ['Coding', 'Chilling', 'Night Owl', 'Focus', 'Vibing
           const isQueued = snap.room.active && (queuedKeySet.has(t.id) || Boolean(t.src && queuedKeySet.has(t.src)));
           return `
             <div class="m3e-seg-item flex min-h-[60px] items-center gap-2 py-2 pl-3.5 pr-3 sm:pr-4 ${isCur ? 'is-selected' : ''}">
-              <button type="button" data-mh-play-idx="${idx}" class="flex min-w-0 flex-1 items-center gap-3 text-left cursor-pointer">
+              <button type="button" aria-current="${isCur}" data-mh-play-idx="${idx}" class="flex min-w-0 flex-1 items-center gap-3 text-left cursor-pointer">
                 <span class="m3e-tabular w-6 shrink-0 font-mono text-[11px] opacity-70">${String(idx + 1).padStart(2, '0')}</span>
                 <img src="${escapeHtml(getSizedCoverUrl(t.cover, 160))}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="h-9 w-9 shrink-0 rounded-xl object-cover" />
                 <span class="min-w-0 flex-1">
@@ -1428,6 +1434,8 @@ const ROOM_STATUS_PRESETS = ['Coding', 'Chilling', 'Night Owl', 'Focus', 'Vibing
         const isAmb = snap.prefs.visualStyle === 'ambient';
         if (styleAmbientBtn) styleAmbientBtn.dataset.active = isAmb ? 'true' : 'false';
         if (styleMonetBtn) styleMonetBtn.dataset.active = !isAmb ? 'true' : 'false';
+        styleAmbientBtn?.setAttribute('aria-pressed', String(isAmb));
+        styleMonetBtn?.setAttribute('aria-pressed', String(!isAmb));
       }
 
       const activePl = snap.playlists.find((p) => p.id === snap.activePlaylistId);
@@ -1489,22 +1497,19 @@ const ROOM_STATUS_PRESETS = ['Coding', 'Chilling', 'Night Owl', 'Focus', 'Vibing
       // Play/Pause
       if (playBtn) {
         playBtn.dataset.playing = snap.isPlaying ? 'true' : 'false';
+        playBtn.setAttribute('aria-label', snap.isPlaying ? '暂停' : '播放');
         playBtn.querySelector('.icon-play')?.classList.toggle('hidden', snap.isPlaying);
         playBtn.querySelector('.icon-pause')?.classList.toggle('hidden', !snap.isPlaying);
       }
       coverEl?.classList.toggle('scale-[1.03]', snap.isPlaying);
 
       // Mode button
-      if (modeBtn) {
-        modeBtn.querySelector('.mode-repeat')?.classList.toggle('hidden', snap.prefs.playbackMode !== 'repeat');
-        modeBtn.querySelector('.mode-shuffle')?.classList.toggle('hidden', snap.prefs.playbackMode !== 'shuffle');
-        modeBtn.querySelector('.mode-repeat-one')?.classList.toggle('hidden', snap.prefs.playbackMode !== 'repeat_one');
-        modeBtn.classList.toggle('tonal', snap.prefs.playbackMode !== 'repeat');
-      }
+      syncModeButton(modeBtn, snap.prefs.playbackMode);
 
       // Mute & Volume
       const effVol = snap.isMuted ? 0 : snap.volume;
       const volPct = Math.round(effVol * 100);
+      muteBtn?.setAttribute('aria-pressed', String(snap.isMuted));
       muteBtn?.querySelector('.vol-on')?.classList.toggle('hidden', effVol <= 0.005);
       muteBtn?.querySelector('.vol-off')?.classList.toggle('hidden', !(effVol <= 0.005));
       if (volWrap && !volWrap.classList.contains('is-dragging')) {
@@ -1514,9 +1519,9 @@ const ROOM_STATUS_PRESETS = ['Coding', 'Chilling', 'Night Owl', 'Focus', 'Vibing
       }
 
       // Chips & Prefs checkboxes
-      syncSiteBtn?.classList.toggle('active', snap.prefs.syncSiteTheme);
-      toggleTransBtn?.classList.toggle('active', snap.prefs.showTranslation);
-      toggleRomaBtn?.classList.toggle('active', snap.prefs.showRomaji);
+      syncMusicToggle(syncSiteBtn, snap.prefs.syncSiteTheme);
+      syncMusicToggle(toggleTransBtn, snap.prefs.showTranslation);
+      syncMusicToggle(toggleRomaBtn, snap.prefs.showRomaji);
       if (prefCrossfade) prefCrossfade.checked = snap.prefs.crossfade;
       if (prefSyncSite) prefSyncSite.checked = snap.prefs.syncSiteTheme;
       if (prefShowTrans) prefShowTrans.checked = snap.prefs.showTranslation;
@@ -1586,9 +1591,7 @@ const ROOM_STATUS_PRESETS = ['Coding', 'Chilling', 'Night Owl', 'Focus', 'Vibing
       { signal }
     );
 
-    tabButtons.forEach((btn) => {
-      btn.addEventListener('click', () => switchTab(btn.dataset.mhTab || 'playlists'), { signal });
-    });
+    bindChoices(tabButtons, (btn) => switchTab(btn.dataset.mhTab || 'playlists'), signal);
 
     playlistsListEl?.addEventListener(
       'click',

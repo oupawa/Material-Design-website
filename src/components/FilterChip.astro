@@ -1,0 +1,81 @@
+---
+import type { HTMLAttributes } from 'astro/types';
+import Icon from './Icon.astro';
+
+interface Props extends HTMLAttributes<'button'> {
+  selected?: boolean;
+}
+
+const { selected = false, ...attrs } = Astro.props;
+const tab = attrs.role === 'tab';
+---
+
+<button
+  {...attrs}
+  type="button"
+  class:list={['filter-chip', selected && 'active']}
+  aria-pressed={tab ? undefined : selected}
+  aria-selected={tab ? selected : undefined}
+  tabindex={selected ? 0 : -1}
+>
+  <span class="md3-chip" data-choice-surface>
+    <span class="mark"><Icon name="check" size={18} /></span>
+    <span class="label"><slot /></span>
+  </span>
+</button>
+
+<style>
+  /* Keep a compact visual surface within a full, non-overlapping touch target. */
+  .filter-chip {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 48px;
+    min-width: 48px;
+    flex: none;
+    cursor: pointer;
+    border-radius: 18px;
+    outline-offset: -3px;
+  }
+  .filter-chip .md3-chip {
+    padding-inline: 20px;
+    white-space: nowrap;
+    pointer-events: none;
+  }
+  .label {
+    display: inline-flex;
+    align-items: center;
+    transition: transform 180ms var(--md-sys-motion-emphasized);
+  }
+  .mark {
+    position: absolute;
+    left: 6px;
+    opacity: 0;
+    transition: opacity 150ms var(--md-sys-motion-emphasized);
+  }
+  .filter-chip.active .mark { opacity: 1; }
+  .filter-chip.active .label { transform: translateX(8px); }
+  .filter-chip.active .md3-chip {
+    border-color: transparent;
+    border-radius: 17px;
+    background-color: var(--md-sys-color-secondary-container);
+    color: var(--md-sys-color-on-secondary-container);
+  }
+  :global([data-m3e-gliding="true"]) > .filter-chip.active .md3-chip {
+    background-color: transparent;
+  }
+  .filter-chip .md3-chip::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: currentColor;
+    opacity: 0;
+  }
+  @media (hover: hover) {
+    .filter-chip:hover .md3-chip::after { opacity: 0.08; }
+  }
+  .filter-chip:active .md3-chip::after { opacity: 0.1; }
+  @media (prefers-reduced-motion: reduce) {
+    .label, .mark, .md3-chip { transition: none; }
+  }
+</style>

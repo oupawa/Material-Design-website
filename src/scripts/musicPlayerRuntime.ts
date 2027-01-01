@@ -3,6 +3,7 @@ import {
   type MusicInitConfig,
   type MusicSnapshot,
 } from '../utils/musicEngine';
+import { syncModeButton, syncMusicToggle } from '../utils/musicControls';
 import { applyScopedTokens } from '../utils/musicTheme';
 import { getSizedCoverUrl } from '../utils/musicCover';
 import { mountLyricStage } from '../utils/lyricScroller';
@@ -416,23 +417,14 @@ export function initMusicPlayer(options?: { openInitially?: boolean }) {
     miniWavy?.setActive(isOpen);
   };
 
-  const syncModeButton = (btn: HTMLElement | null, mode: MusicSnapshot['prefs']['playbackMode']) => {
-    if (!btn) return;
-    btn.querySelector('.mode-repeat')?.classList.toggle('hidden', mode !== 'repeat');
-    btn.querySelector('.mode-shuffle')?.classList.toggle('hidden', mode !== 'shuffle');
-    btn.querySelector('.mode-repeat-one')?.classList.toggle('hidden', mode !== 'repeat_one');
-    btn.classList.toggle('tonal', mode !== 'repeat');
-    const labels = { repeat: '顺序循环', shuffle: '随机播放', repeat_one: '单曲循环' };
-    btn.title = labels[mode];
-    btn.setAttribute('aria-label', `当前：${labels[mode]}（点击切换）`);
-  };
-
   const syncFsRightTabUI = () => {
     const isLyrics = fsRightTab === 'lyrics';
     fsLyricsViewport?.classList.toggle('hidden', !isLyrics);
     fsQueueScroller?.classList.toggle('hidden', isLyrics);
     fsLyricToggles?.classList.toggle('hidden', !isLyrics);
     if (fsTabLyrics) fsTabLyrics.dataset.active = isLyrics ? 'true' : 'false';
+    fsTabLyrics?.setAttribute('aria-pressed', String(isLyrics));
+    fsTabQueue?.setAttribute('aria-pressed', String(!isLyrics));
     if (fsTabQueue) fsTabQueue.dataset.active = !isLyrics ? 'true' : 'false';
   };
 
@@ -448,7 +440,7 @@ export function initMusicPlayer(options?: { openInitially?: boolean }) {
     cardPlaylistsEl.innerHTML = snap.playlists
       .map((pl) => {
         const active = pl.id === snap.activePlaylistId;
-        return `<button type="button" data-pl-id="${escapeHtml(pl.id)}" class="h-6 shrink-0 rounded-full px-2.5 text-[11px] font-bold transition-colors cursor-pointer ${
+        return `<button type="button" aria-pressed="${active}" data-pl-id="${escapeHtml(pl.id)}" class="h-6 shrink-0 rounded-full px-2.5 text-[11px] font-bold transition-colors cursor-pointer ${
           active
             ? 'bg-primary text-on-primary'
             : 'bg-surface-container-highest text-on-surface-variant hover:text-on-surface'
@@ -498,7 +490,7 @@ export function initMusicPlayer(options?: { openInitially?: boolean }) {
           }">
             <button
               type="button"
-              data-track-index="${idx}"
+              aria-current="${active}" data-track-index="${idx}"
               class="flex min-w-0 flex-1 items-center gap-2.5 px-2.5 py-2 text-left text-xs cursor-pointer ${active ? 'font-bold' : ''}"
             >
               <span class="m3e-tabular w-5 shrink-0 font-mono text-[10px] opacity-70">${String(idx + 1).padStart(2, '0')}</span>
@@ -564,7 +556,7 @@ export function initMusicPlayer(options?: { openInitially?: boolean }) {
           <div class="flex items-center gap-2 rounded-2xl px-2.5 py-2 transition-colors ${
             active ? 'bg-secondary-container text-on-secondary-container' : 'hover:bg-surface-container-highest/75'
           }">
-            <button type="button" data-fs-play-idx="${idx}" class="flex min-w-0 flex-1 items-center gap-3 text-left cursor-pointer">
+            <button type="button" aria-current="${active}" data-fs-play-idx="${idx}" class="flex min-w-0 flex-1 items-center gap-3 text-left cursor-pointer">
               <span class="m3e-tabular w-6 shrink-0 font-mono text-[11px] opacity-70">${String(idx + 1).padStart(2, '0')}</span>
               <img src="${escapeHtml(getSizedCoverUrl(t.cover, 160))}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="h-9 w-9 shrink-0 rounded-xl object-cover" />
               <span class="min-w-0 flex-1">
@@ -611,8 +603,11 @@ export function initMusicPlayer(options?: { openInitially?: boolean }) {
 
     const isAmbient = snap.prefs.visualStyle === 'ambient';
     if (fsStyleAmbient) fsStyleAmbient.dataset.active = isAmbient ? 'true' : 'false';
+    fsStyleAmbient?.setAttribute('aria-pressed', String(isAmbient));
+    fsStyleMonet?.setAttribute('aria-pressed', String(!isAmbient));
     if (fsStyleMonet) fsStyleMonet.dataset.active = !isAmbient ? 'true' : 'false';
     styleBtn?.classList.toggle('tonal', isAmbient);
+    styleBtn?.setAttribute('aria-label', isAmbient ? '切换为封面莫奈配色' : '切换为流光背景');
   };
 
   const renderSnapshot = (snap: MusicSnapshot) => {
@@ -668,6 +663,7 @@ export function initMusicPlayer(options?: { openInitially?: boolean }) {
     // Play / Pause states
     for (const b of [playBtn, fsPlayBtn]) {
       if (!b) continue;
+      b.setAttribute('aria-label', snap.isPlaying ? '暂停' : '播放');
       b.dataset.playing = snap.isPlaying ? 'true' : 'false';
       b.querySelector('.icon-play')?.classList.toggle('hidden', snap.isPlaying);
       b.querySelector('.icon-pause')?.classList.toggle('hidden', !snap.isPlaying);
@@ -684,6 +680,7 @@ export function initMusicPlayer(options?: { openInitially?: boolean }) {
     const effectiveVol = snap.isMuted ? 0 : snap.volume;
     const volPct = Math.round(effectiveVol * 100);
     for (const mb of [muteBtn, fsMuteBtn]) {
+      mb?.setAttribute('aria-pressed', String(snap.isMuted));
       mb?.querySelector('.vol-on')?.classList.toggle('hidden', effectiveVol <= 0.005);
       mb?.querySelector('.vol-off')?.classList.toggle('hidden', !(effectiveVol <= 0.005));
     }
@@ -703,9 +700,9 @@ export function initMusicPlayer(options?: { openInitially?: boolean }) {
     syncModeButton(fsModeBtn, snap.prefs.playbackMode);
 
     // Toggle chips in fullscreen
-    fsSyncSiteBtn?.classList.toggle('active', snap.prefs.syncSiteTheme);
-    fsToggleTrans?.classList.toggle('active', snap.prefs.showTranslation);
-    fsToggleRoma?.classList.toggle('active', snap.prefs.showRomaji);
+    syncMusicToggle(fsSyncSiteBtn, snap.prefs.syncSiteTheme);
+    syncMusicToggle(fsToggleTrans, snap.prefs.showTranslation);
+    syncMusicToggle(fsToggleRoma, snap.prefs.showRomaji);
 
     // Fullscreen visibility
     if (fsOverlay) {

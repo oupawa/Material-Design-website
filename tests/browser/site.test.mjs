@@ -816,3 +816,179 @@ test('yesterday’s timeline clears at local midnight without waiting for the ne
   assert.equal(await page.locator('#timeline-choice option').count(), 0);
   assert.doesNotMatch(await page.textContent('#status-timeline'), /编程开发/);
 });
+
+async function expectTargets(page, selector) {
+  const targets = await page.locator(selector).evaluateAll(elements => elements
+    .filter(el => el.checkVisibility({ visibilityProperty: true }) && !el.closest('[inert]'))
+    .map(el => {
+      const { width, height } = el.getBoundingClientRect();
+      return [el.id || el.getAttribute('aria-label') || el.innerText, width, height];
+    }));
+  assert.ok(targets.length > 0, selector);
+  assert.deepEqual(targets.filter(([, w, h]) => w < 48 || h < 48), []);
+}
+
+test('archive chips keep label, results and keyboard state aligned across links and resets', async t => {
+  const { page } = await site(t, { viewport: phone });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto(origin + '/archive/');
+  const cat = page.locator('[data-filter-cat]').nth(1);
+  const tag = page.locator('[data-filter-tag]').nth(1);
+  const params = new URLSearchParams({
+    category: await cat.getAttribute('data-filter-cat'), tag: await tag.getAttribute('data-filter-tag'),
+  });
+  await page.goto(origin + '/archive/?' + params);
+  await page.waitForSelector('#archive-timeline[data-bound=true]', { state: 'attached' });
+  await expectTargets(page, '.filter-chip');
+  for (const button of [cat, tag]) {
+    assert.equal(await button.getAttribute('aria-pressed'), 'true');
+    assert.equal(await button.getAttribute('tabindex'), '0');
+  }
+  const before = await tag.boundingBox();
+  await tag.press('Home');
+  assert.equal(await page.locator('[data-filter-tag=all]:focus').count(), 1);
+  assert.equal(await tag.getAttribute('aria-pressed'), 'true');
+  await page.keyboard.press('Space');
+  assert.equal(await tag.getAttribute('aria-pressed'), 'false');
+  assert.equal(await cat.getAttribute('aria-pressed'), 'true');
+  assert.equal((await tag.boundingBox()).width, before.width);
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Enter');
+  assert.equal(await tag.getAttribute('aria-pressed'), 'true');
+  assert.ok(await page.locator('.archive-row:visible').evaluateAll(rows =>
+    rows.every(row => row.dataset.tags.split(',').includes(document.querySelector('[data-filter-tag].active').dataset.filterTag))));
+  await page.fill('#archive-search-input', '__no_such_post__');
+  await page.click('#archive-reset-filter-btn');
+  assert.equal(await page.locator('.filter-chip[aria-pressed=true][tabindex="0"]').count(), 2);
+  assert.equal(await page.locator('#archive-search-input:focus').count(), 1);
+  assert.ok(await page.locator('.archive-row:visible').count());
+});
+
+test('search scope selects and labels the results panel on arrow navigation', async t => {
+  const { page } = await site(t, { viewport: phone });
+  await page.goto(origin + '/');
+  await page.keyboard.press('Control+k');
+  await page.waitForFunction(() => !document.querySelector('#search-engine-status').textContent.includes('正在加载'));
+  await page.locator('#search-scope-all').press('ArrowRight');
+  const current = page.locator('#search-scope-chips [aria-selected=true]:focus');
+  assert.notEqual(await current.getAttribute('id'), 'search-scope-all');
+  assert.equal(await current.getAttribute('id'), await page.getAttribute('#lumina-search-results', 'aria-labelledby'));
+  assert.equal(await current.getAttribute('aria-pressed'), null);
+  await current.press('Home');
+  assert.equal(await page.locator('#search-scope-all:focus').count(), 1);
+});
+
+test('music controls, queue actions and tabs fit narrow phones without losing state', async t => {
+  const { page } = await site(t, { viewport: { ...phone, width: 320 } });
+  await page.route('**/api/music/playlist*', route => route.fulfill({ json: {
+    ok: true, tracks: [1, 2, 3].map(id => ({
+      id: String(id), title: 'Sample track ' + id, artist: 'Example', album: '', duration: 0,
+      cover: '/images/cover-m3.jpg', src: 'https://example.invalid/' + id, lrc: '',
+    })),
+  } }));
+  await page.goto(origin + '/music/');
+  await page.waitForSelector('[data-mh-play-idx="1"]');
+  const targets = '#music-hall-root button, #mh-volume-slider, #mh-progress-track, #mh-queue-filter';
+  await expectTargets(page, targets);
+  const fullscreen = await page.locator('#mh-fullscreen-btn').boundingBox();
+  const ambient = await page.locator('#mh-style-ambient').boundingBox();
+  assert.ok(Math.abs(fullscreen.y - ambient.y) < 3);
+  const trans = page.locator('#mh-toggle-trans');
+  const old = await trans.getAttribute('aria-pressed');
+  await trans.click();
+  await page.waitForSelector('#mh-toggle-trans[aria-pressed="' + (old !== 'true') + '"]');
+  await page.locator('#mh-tab-playlists').press('End');
+  assert.equal(await page.locator('#mh-tab-prefs:focus').count(), 1);
+  await page.keyboard.press('Enter');
+  assert.equal(await page.locator('#mh-panel-prefs').isVisible(), true);
+  assert.equal(await page.locator('#pref-show-trans').isChecked(), old !== 'true');
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
+  await page.click('#music-pill-toggle');
+  await page.waitForSelector('#music-card[data-open=true]');
+  await page.locator('#music-card').evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)));
+  await expectTargets(page, '#music-card button, #music-progress-track, #music-volume-slider, #music-hall-link');
+  await page.click('#music-fullscreen-btn');
+  await page.waitForSelector('#music-fullscreen-overlay[data-open=true]');
+  await page.click('#fs-tab-queue');
+  await page.waitForSelector('[data-fs-play-idx="1"]');
+  await expectTargets(page, '#music-fullscreen-overlay button, #fs-progress-track, #fs-volume-slider, #fs-open-hall-btn');
+  assert.equal(await page.getAttribute('#fs-tab-queue', 'aria-pressed'), 'true');
+  await page.keyboard.press('Escape');
+  await expectUnlocked(page);
+});
+
+test('RSS filters reflect read status, bookmarks and refreshing the current source', async t => {
+  const { page } = await site(t, { viewport: phone });
+  await page.route('**/api/rss-feed*', route => route.fulfill({ json: {
+    ok: true, title: 'Example', items: [1, 2].map(n => ({
+      title: 'Issue ' + n, link: 'https://example.invalid/' + n, pubDate: '', summary: 'Example', cover: '',
+      contentHtml: '<h2>Title</h2>' + '<p>Testing the reading toolbar.</p>'.repeat(40),
+    })),
+  } }));
+  await page.goto(origin + '/rss/');
+  await page.waitForSelector('[data-bm-idx="0"]');
+  await expectTargets(page, '#rss-hub-root button, #rss-hub-root a');
+  await page.click('[data-bm-idx="0"]');
+  await page.click('[data-rss-filter=bookmarks]');
+  await page.waitForSelector('[data-bm-remove]');
+  await page.click('#rss-refresh-btn');
+  await page.waitForSelector('[data-rss-filter=all][aria-pressed=true]');
+  await page.waitForSelector('[data-bm-idx="0"]');
+  await page.click('#rss-mark-all-read-btn');
+  await page.click('[data-rss-filter=unread]');
+  await page.click('[data-rss-filter-jump=all]');
+  assert.equal(await page.locator('[data-rss-filter=all][aria-pressed=true]:focus').count(), 1);
+  await page.goto(origin + '/rss/read/?issue=0');
+  await page.waitForSelector('#rss-read-title:text("Issue 1")');
+  await page.evaluate(() => window.scrollTo({ top: 560, behavior: 'instant' }));
+  await page.waitForSelector('#reader-floating-toolbar[data-visible=true]');
+  await expectTargets(page, '#rss-read-root .md3-btn, #reader-floating-toolbar .md3-icon-btn');
+  await page.click('#reader-immersive-btn');
+  assert.equal(await page.locator('#exit-immersive-fab').isVisible(), false);
+  const reader = await page.locator('#reader-floating-toolbar').boundingBox();
+  const music = await page.locator('#music-pill-toggle').boundingBox();
+  assert.ok(reader.x + reader.width < music.x);
+  await page.click('#reader-immersive-btn');
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
+});
+
+test('mobile music and back-to-top share the bars and leave scrolled content clear', async t => {
+  const { page } = await site(t, { viewport: phone, prefs: { mode: 'dark' } });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.route('**/api/status', r => r.fulfill({ json: overview }));
+  await page.route('**/api/status/health*', r => r.fulfill({ json: history }));
+  await page.goto(origin + '/status/');
+  await page.waitForSelector('#status-overview');
+  assert.equal(await page.locator('#mobile-back-to-top').isVisible(), false);
+  assert.equal(await page.locator('#back-to-top-fab').evaluate(b => b.inert), true);
+  await page.locator('#status-health-card').scrollIntoViewIfNeeded();
+  await page.waitForSelector('#status-kpi-sleep');
+  await page.click('#status-health-toggle');
+  await page.waitForSelector('.heat-cell');
+  for (const width of [320, 390, 600, 1023]) {
+    await page.setViewportSize({ ...phone, width });
+    await page.evaluate(() => window.scrollTo({ top: 560, behavior: 'instant' }));
+    const top = page.locator('#mobile-back-to-top');
+    await top.waitFor();
+    await expectTargets(page, '.m3e-mnav-item, #mobile-back-to-top');
+    const music = await page.locator('#music-pill-toggle').boundingBox();
+    const more = await page.locator('#mobile-nav-more-btn').boundingBox();
+    assert.ok(more.x + more.width <= music.x && music.y >= phone.height - 64);
+    assert.ok((await top.boundingBox()).y < 64);
+    assert.equal(await page.locator('#back-to-top-fab').isVisible(), false);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
+  }
+  await page.setViewportSize(phone);
+  await page.click('#music-pill-toggle');
+  await page.waitForSelector('#music-card[data-open=true]');
+  await page.waitForSelector('#m3-mobile-nav-bar[inert]', { state: 'attached' });
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('#m3-mobile-nav-bar:not([inert])');
+  await page.click('#mobile-back-to-top');
+  await page.waitForFunction(() => scrollY === 0);
+  assert.equal(await page.locator('#site-brand:focus').count(), 1);
+  await page.setViewportSize(desktop);
+  await page.evaluate(() => window.scrollTo({ top: 560, behavior: 'instant' }));
+  await page.waitForSelector('#back-to-top-fab:not([inert])');
+  assert.equal(await page.locator('#mobile-back-to-top').isVisible(), false);
+});

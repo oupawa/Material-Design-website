@@ -1591,7 +1591,9 @@ function mountGlidingSelectionIndicator(
   let hasPlaced = false;
 
   const sync = (forceInstant = false) => {
-    const activeEl = findActiveControlInGroup(group);
+    const control = findActiveControlInGroup(group);
+    // The painted surface of a filter chip is smaller than its touch target.
+    const activeEl = control?.querySelector<HTMLElement>('[data-choice-surface]') ?? control;
     if (!activeEl || group.offsetWidth === 0 || activeEl.offsetWidth === 0) {
       indicator!.style.opacity = '0';
       hasPlaced = false;
@@ -1603,8 +1605,8 @@ function mountGlidingSelectionIndicator(
     // Compensate for any ancestor CSS scale transforms (e.g. modal scale(0.97) entrance)
     const scaleX = gRect.width > 0 && group.offsetWidth > 0 ? group.offsetWidth / gRect.width : 1;
     const scaleY = gRect.height > 0 && group.offsetHeight > 0 ? group.offsetHeight / gRect.height : 1;
-    const x = Math.round((aRect.left - gRect.left) * scaleX + group.scrollLeft);
-    const y = Math.round((aRect.top - gRect.top) * scaleY + group.scrollTop);
+    const x = Math.round((aRect.left - gRect.left) * scaleX + group.scrollLeft - group.clientLeft);
+    const y = Math.round((aRect.top - gRect.top) * scaleY + group.scrollTop - group.clientTop);
     const w = Math.round(activeEl.offsetWidth || aRect.width * scaleX);
     const h = Math.round(activeEl.offsetHeight || aRect.height * scaleY);
 
@@ -1635,13 +1637,18 @@ function mountGlidingSelectionIndicator(
     });
   }
 
+  let frame = 0;
   const mo = new MutationObserver(() => {
-    requestAnimationFrame(() => sync(false));
+    if (!frame) frame = requestAnimationFrame(() => {
+      frame = 0;
+      sync(false);
+    });
   });
   mo.observe(group, {
     subtree: true,
     attributes: true,
     attributeFilter: ['class', 'aria-pressed', 'aria-selected', 'data-selected'],
+    childList: true, // Badge counts can change the width and position of the selected chip.
   });
 
   const ro = new ResizeObserver(() => {
@@ -1654,6 +1661,7 @@ function mountGlidingSelectionIndicator(
 
   return () => {
     disposed = true;
+    cancelAnimationFrame(frame);
     mo.disconnect();
     ro.disconnect();
     window.removeEventListener('lumina:prefs-changed', onPrefsOrTab);

@@ -3,6 +3,7 @@ import BaseLayout from '../layouts/BaseLayout.astro';
 import SidebarLeft from '../components/SidebarLeft.astro';
 import SidebarRight from '../components/SidebarRight.astro';
 import PostCard from '../components/PostCard.astro';
+import FilterChip from '../components/FilterChip.astro';
 import Icon from '../components/Icon.astro';
 import ExpressiveShape from '../components/ExpressiveShape.astro';
 import { getCategoriesMap, getPublishedPosts } from '../utils/posts';
@@ -175,26 +176,26 @@ const exploreLinks = [
       <section class="layout-main-col min-w-0">
         <!-- Quick Filter Chips + M3 Expressive Connected Layout Group (desktop/tablet only) -->
         <div class="mb-4 flex items-center justify-between gap-2.5 rounded-[22px] bg-surface-container p-2 sm:mb-5 sm:flex-wrap sm:gap-3 sm:rounded-[28px] sm:p-3">
-          <div class="m3e-chip-group no-scrollbar flex min-w-0 flex-nowrap items-center gap-1.5 overflow-x-auto sm:flex-wrap" id="home-category-chips">
-            <button type="button" data-cat-filter="all" class="md3-chip active shrink-0">
+          <div class="m3e-chip-group no-scrollbar flex min-w-0 flex-nowrap items-center gap-1.5 overflow-x-auto sm:flex-wrap" id="home-category-chips" role="group" aria-label="按文章分类筛选">
+            <FilterChip data-cat-filter="all" selected>
               全部 ({posts.length})
-            </button>
+            </FilterChip>
             {categories.map((cat) => (
-              <button type="button" data-cat-filter={cat.name} class="md3-chip shrink-0">
+              <FilterChip data-cat-filter={cat.name}>
                 {cat.name} ({cat.count})
-              </button>
+              </FilterChip>
             ))}
           </div>
 
           <!-- Inline M3 Expressive Connected Layout Switcher (hidden on mobile where layout is single-column) -->
-          <div class="md3-segmented hidden shrink-0 md:inline-flex" id="home-layout-switcher" aria-label="文章排版模式">
-            <button type="button" data-layout-btn="list" title="单列列表" aria-label="切换单列列表排版">
+          <div class="md3-segmented hidden shrink-0 md:inline-flex" id="home-layout-switcher" role="group" aria-label="文章排版模式">
+            <button type="button" data-layout-btn="list" aria-pressed="true" title="单列列表" aria-label="切换单列列表排版">
               <Icon name="view_agenda" size={16} />
             </button>
-            <button type="button" data-layout-btn="grid" title="双列网格" aria-label="切换双列网格排版">
+            <button type="button" data-layout-btn="grid" aria-pressed="false" title="双列网格" aria-label="切换双列网格排版">
               <Icon name="grid_view" size={16} />
             </button>
-            <button type="button" data-layout-btn="masonry" title="瀑布流" aria-label="切换瀑布流排版">
+            <button type="button" data-layout-btn="masonry" aria-pressed="false" title="瀑布流" aria-label="切换瀑布流排版">
               <Icon name="dashboard" size={16} />
             </button>
           </div>
@@ -231,6 +232,8 @@ const exploreLinks = [
 </BaseLayout>
 
 <script>
+  import { bindChoices, syncChoice } from '../scripts/filters';
+
   function setupHomeInteractions() {
     const feed = document.getElementById('home-post-feed');
     if (!feed || feed.dataset.bound === 'true') return;
@@ -295,29 +298,17 @@ const exploreLinks = [
     const syncLayoutButtons = () => {
       const current = document.documentElement.dataset.postLayout || 'list';
       feed.dataset.layout = current;
-      layoutBtns.forEach((btn) => {
-        const active = btn.dataset.layoutBtn === current;
-        btn.classList.toggle('active', active);
-        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
-      });
+      syncChoice(layoutBtns, layoutBtns.find((btn) => btn.dataset.layoutBtn === current));
     };
 
     syncLayoutButtons();
     window.addEventListener('lumina:prefs-changed', syncLayoutButtons, { signal });
 
-    layoutBtns.forEach((btn) => {
-      btn.addEventListener(
-        'click',
-        () => {
-          const nextLayout = btn.dataset.layoutBtn;
-          const api = (window as unknown as Record<string, any>).__LUMINA__;
-          if (nextLayout && api) {
-            api.updatePrefs({ postLayout: nextLayout });
-          }
-        },
-        { signal }
-      );
-    });
+    bindChoices(layoutBtns, (btn) => {
+      const nextLayout = btn.dataset.layoutBtn;
+      const api = (window as unknown as Record<string, any>).__LUMINA__;
+      if (nextLayout && api) api.updatePrefs({ postLayout: nextLayout });
+    }, signal);
 
     const pageSize = Math.max(1, Number(feed.dataset.pageSize || 8) || 8);
     const paginationWrap = document.getElementById('home-pagination-wrap');
@@ -353,18 +344,11 @@ const exploreLinks = [
       { signal }
     );
 
-    chips.forEach((chip) => {
-      chip.addEventListener(
-        'click',
-        () => {
-          activeCategory = chip.dataset.catFilter || 'all';
-          visibleLimit = pageSize;
-          chips.forEach((c) => c.classList.toggle('active', c === chip));
-          applyFilterAndPagination();
-        },
-        { signal }
-      );
-    });
+    bindChoices(chips, (chip) => {
+      activeCategory = chip.dataset.catFilter || 'all';
+      visibleLimit = pageSize;
+      applyFilterAndPagination();
+    }, signal);
 
     // Subtle Typewriter Cycle on Hero Subtitle (respects prefers-reduced-motion & clears on swap)
     const twEl = document.getElementById('hero-typewriter');
