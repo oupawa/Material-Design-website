@@ -9,7 +9,7 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
 
 <BaseLayout
   title="实时状态"
-  description="此刻在做什么、一句话近况、约 10 km 模糊区域与 CMF Watch Pro 2 健康摘要（仅公开脱敏信息）。"
+  description="电脑在线状态、今日活动时间轴与健康摘要。"
 >
   <div id="status-page-root" class="mx-auto flex min-h-[calc(100svh-4rem)] max-w-5xl flex-col px-3.5 py-5 sm:px-6 sm:py-8">
     <header class="mb-4 flex items-center justify-between gap-2 sm:mb-6">
@@ -47,218 +47,177 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
       </span>
       <h2 class="text-base font-extrabold text-on-surface">暂时无法获取状态数据</h2>
       <p id="status-error-msg" class="max-w-md text-xs text-on-surface-variant"></p>
-      <button id="status-retry-btn" type="button" class="md3-btn md3-btn-filled md3-ripple mt-1 h-10 px-5 text-xs">
+      <button id="status-retry-btn" type="button" class="md3-btn md3-btn-filled md3-ripple mt-1 h-12 px-5 text-xs">
         <Icon name="restart_alt" size={16} />
         <span>重试</span>
       </button>
     </section>
 
     <!-- Populated Content -->
-    <div id="status-content" class="hidden space-y-5">
+    <div id="status-content" class="hidden space-y-4">
       <StatusOverview />
-
-      <!-- Row 1: Now (PC Presence) + Place (Fuzzy Map; collapses compactly when unsynced) -->
-      <div id="status-top-grid" class="grid gap-4 sm:gap-5 lg:grid-cols-5">
-        <!-- Now Card -->
-        <section id="status-now-card" class="md3-card-elevated min-w-0 flex flex-col p-4 sm:p-6 lg:col-span-3">
-          <div class="flex items-center justify-between gap-3">
-            <div class="flex min-w-0 items-center gap-2.5">
-              <span class="m3e-icon-badge tone-primary h-10 w-10 shrink-0">
-                <Icon name="devices" size={18} />
-              </span>
-              <div class="min-w-0">
-                <h2 class="text-sm font-extrabold text-on-surface">电脑详情</h2>
-                <p id="status-now-device" class="truncate text-[11px] text-on-surface-variant">Windows 主力机</p>
-              </div>
-            </div>
-            <button id="status-details-toggle" type="button" class="flex h-12 shrink-0 items-center gap-1 rounded-full px-3 text-sm font-bold text-primary hover:bg-primary-container" aria-expanded="false" aria-controls="status-details">
-              <span>展开</span>
-              <Icon name="expand_more" size={20} />
-            </button>
-          </div>
-          <div id="status-details" inert>
-            <div class="min-h-0 overflow-hidden">
-              <div id="status-now-body" class="flex flex-col gap-3.5 pt-4"></div>
-            </div>
-          </div>
-        </section>
-
-        <!-- Place Card -->
-        <section id="status-place-card" class="md3-card-elevated min-w-0 flex flex-col gap-3 p-4 sm:p-6 lg:col-span-2">
-          <div class="flex items-center justify-between gap-2">
-            <div class="flex min-w-0 items-center gap-2.5">
-              <span class="m3e-icon-badge tone-secondary h-9 w-9 shrink-0 sm:h-10 sm:w-10">
-                <Icon name="my_location" size={18} />
-              </span>
-              <div class="min-w-0">
-                <h2 class="text-sm font-extrabold text-on-surface">所在模糊区域</h2>
-                <p id="status-place-label" class="truncate text-[11px] text-on-surface-variant">暂未开启位置同步</p>
-              </div>
-            </div>
-            <span class="shrink-0 rounded-full bg-surface-container px-2.5 py-0.5 font-mono text-[10px] font-bold text-on-surface-variant">
-              ~10 km
-            </span>
-          </div>
-
-          <div
-            id="status-map-frame"
-            class="relative aspect-[11/6] w-full overflow-hidden rounded-[20px] bg-surface-container"
-          ></div>
-
-          <p id="status-place-coords" class="m3e-tabular hidden font-mono text-[11px] text-on-surface-variant"></p>
-        </section>
-      </div>
 
       <StatusTimeline />
 
-      <!-- Row 2: Health (CMF Watch Pro 2 via Nothing X -> Health Connect) -->
-      <section id="status-health-card" class="md3-card-elevated space-y-5 p-4 sm:p-6">
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <div class="flex items-center gap-2.5">
-            <span class="m3e-icon-badge tone-tertiary h-10 w-10">
-              <Icon name="monitor_heart" size={18} />
-            </span>
-            <div>
-              <h2 class="text-sm font-extrabold text-on-surface">手表健康与活动</h2>
-              <p id="status-health-subtitle" aria-live="polite" class="text-[11px] text-on-surface-variant">
-                CMF Watch Pro 2 · Health Connect
-              </p>
-            </div>
-          </div>
-
-          <div class="inline-flex rounded-full bg-surface-container p-1" role="tablist" aria-label="活动周期">
-            <button type="button" data-health-days="30" role="tab" aria-selected="true" class="status-seg-btn is-active">
-              30 天
-            </button>
-            <button type="button" data-health-days="371" role="tab" aria-selected="false" class="status-seg-btn">
-              全年
-            </button>
+      <section id="status-place-card" class="md3-card-elevated hidden min-w-0 px-5 py-3 sm:px-7">
+        <div class="flex items-center justify-between gap-2">
+          <h2 class="flex min-w-0 items-center gap-2 text-sm font-bold text-on-surface">
+            <Icon name="my_location" size={18} class="shrink-0 text-primary" />
+            <span id="status-place-label" class="truncate"></span>
+          </h2>
+          <button id="status-place-toggle" type="button" class="status-toggle text-primary" aria-expanded="false" aria-controls="status-place-details">
+            区域图 <Icon name="expand_more" size={20} />
+          </button>
+        </div>
+        <div id="status-place-details" class="status-panel" inert>
+          <div class="min-h-0 overflow-hidden">
+            <div id="status-map-frame" class="relative mx-auto aspect-[11/6] w-full max-w-xl overflow-hidden rounded-[20px] bg-surface-container"></div>
+            <p class="py-2 text-center text-xs text-on-surface-variant">约 10 km 范围 · 同步后最多展示 24 小时</p>
           </div>
         </div>
+      </section>
 
-        <div id="status-health-empty" class="hidden rounded-[20px] bg-surface-container px-5 py-8 text-center text-xs text-on-surface-variant">
-          尚未收到手表健康同步数据
+      <section id="status-health-card" class="md3-card-elevated min-w-0 px-5 py-4 sm:px-7 sm:py-5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 class="text-base font-extrabold text-on-surface">健康与活动</h2>
+          <button id="status-health-toggle" type="button" class="status-toggle text-primary" aria-expanded="false" aria-controls="status-health-details">
+            趋势与日历 <Icon name="expand_more" size={20} />
+          </button>
         </div>
-
-        <div id="status-health-body" class="hidden space-y-4 sm:space-y-5">
-          <!-- 4-Card KPI Strip -->
-          <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <div class="rounded-[20px] bg-surface-container p-3.5 sm:p-4">
-              <div class="flex items-center gap-1.5 text-xs font-semibold text-on-surface-variant">
-                <Icon name="directions_walk" size={15} class="text-primary" />
+        <p id="status-health-subtitle" aria-live="polite" class="text-xs text-on-surface-variant empty:hidden"></p>
+        <div id="status-health-empty" class="hidden py-3 text-sm text-on-surface-variant">暂无这段时间的健康记录，可切换周期查看。</div>
+        <div id="status-health-body" class="hidden pb-2 pt-3">
+          <!-- Summary -->
+          <div class="grid grid-cols-2 gap-x-3 gap-y-4 sm:grid-cols-4">
+            <div class="min-w-0">
+              <div class="text-xs font-semibold text-on-surface-variant">
                 <span>今日步数</span>
               </div>
-              <p id="status-kpi-steps" class="m3e-tabular mt-1.5 text-xl font-extrabold text-on-surface sm:text-2xl">—</p>
-              <p id="status-kpi-steps-sub" class="mt-1 truncate text-[11px] text-on-surface-variant">等待手表同步</p>
+              <p id="status-kpi-steps" class="m3e-tabular mt-1 text-lg font-extrabold text-on-surface sm:text-xl">—</p>
+              <p id="status-kpi-steps-sub" class="mt-1 text-[11px] text-on-surface-variant">等待手表同步</p>
             </div>
 
-            <div class="rounded-[20px] bg-surface-container p-3.5 sm:p-4">
-              <div class="flex items-center gap-1.5 text-xs font-semibold text-on-surface-variant">
-                <Icon name="bedtime" size={15} class="text-secondary" />
+            <div class="min-w-0">
+              <div class="text-xs font-semibold text-on-surface-variant">
                 <span id="status-sleep-label">昨晚睡眠</span>
               </div>
-              <p id="status-kpi-sleep" class="m3e-tabular mt-1.5 text-xl font-extrabold text-on-surface sm:text-2xl">—</p>
+              <p id="status-kpi-sleep" class="m3e-tabular mt-1 text-lg font-extrabold text-on-surface sm:text-xl">—</p>
               <p id="status-kpi-sleep-sub" class="mt-1 text-[11px] text-on-surface-variant">总睡眠时长</p>
             </div>
 
-            <div class="rounded-[20px] bg-surface-container p-3.5 sm:p-4">
-              <div class="flex items-center gap-1.5 text-xs font-semibold text-on-surface-variant">
-                <Icon name="bolt" size={15} class="text-tertiary" />
+            <div class="min-w-0">
+              <div class="text-xs font-semibold text-on-surface-variant">
                 <span>今日运动</span>
               </div>
-              <p id="status-kpi-exercise" class="m3e-tabular mt-1.5 text-xl font-extrabold text-on-surface sm:text-2xl">—</p>
-              <p id="status-kpi-exercise-sub" class="mt-1 truncate text-[11px] text-on-surface-variant">当日训练时长</p>
+              <p id="status-kpi-exercise" class="m3e-tabular mt-1 text-lg font-extrabold text-on-surface sm:text-xl">—</p>
+              <p id="status-kpi-exercise-sub" class="mt-1 text-[11px] text-on-surface-variant">当日训练时长</p>
             </div>
 
-            <div class="rounded-[20px] bg-surface-container p-3.5 sm:p-4">
-              <div class="flex items-center gap-1.5 text-xs font-semibold text-on-surface-variant">
-                <Icon name="monitor_heart" size={15} class="text-primary" />
+            <div class="min-w-0">
+              <div class="text-xs font-semibold text-on-surface-variant">
                 <span>静息心率</span>
               </div>
-              <p id="status-kpi-rhr" class="m3e-tabular mt-1.5 text-xl font-extrabold text-on-surface sm:text-2xl">—</p>
-              <p id="status-kpi-rhr-sub" class="mt-1 truncate text-[11px] text-on-surface-variant">当日静息均值</p>
+              <p id="status-kpi-rhr" class="m3e-tabular mt-1 text-lg font-extrabold text-on-surface sm:text-xl">—</p>
+              <p id="status-kpi-rhr-sub" class="mt-1 text-[11px] text-on-surface-variant">当日静息均值</p>
             </div>
           </div>
+        </div>
 
-          <section id="status-trends" class="m3e-tabular" aria-label="健康趋势和个人记录"></section>
+        <div id="status-health-details" class="status-panel" inert>
+          <div class="min-h-0 overflow-hidden">
+            <div class="flex flex-wrap items-center justify-between gap-2 py-4">
+              <span class="text-xs font-medium text-on-surface-variant">CMF Watch Pro 2 · Health Connect</span>
+              <div class="inline-flex rounded-full bg-surface-container p-1" role="group" aria-label="活动周期">
+                <button type="button" data-health-days="30" aria-pressed="true" class="status-seg-btn is-active">
+                  30 天
+                </button>
+                <button type="button" data-health-days="371" aria-pressed="false" class="status-seg-btn">
+                  全年
+                </button>
+              </div>
+            </div>
+            <div id="status-charts" class="hidden space-y-4 sm:space-y-5">
+              <section id="status-trends" class="m3e-tabular" aria-label="健康趋势和个人记录"></section>
 
-          <!-- Charts Row -->
-          <div class="grid gap-4 lg:grid-cols-2">
-            <!-- Today Heart Rate Curve -->
-            <div class="flex flex-col rounded-[22px] bg-surface-container p-4">
-              <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h3 class="text-xs font-bold text-on-surface">今日心率变化（每 30 分钟）</h3>
-                  <p class="text-[10px] text-on-surface-variant">竖条为该时段最低—最高区间，折线为均值</p>
+              <!-- Charts Row -->
+              <div class="grid gap-4 lg:grid-cols-2">
+                <!-- Today Heart Rate Curve -->
+                <div class="flex flex-col rounded-[22px] bg-surface-container p-4">
+                  <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 class="text-xs font-bold text-on-surface">今日心率变化（每 30 分钟）</h3>
+                      <p class="text-[10px] text-on-surface-variant">竖条为该时段最低—最高区间，折线为均值</p>
+                    </div>
+                    <span id="status-hr-range" class="m3e-tabular rounded-full bg-surface-container-high px-2.5 py-0.5 font-mono text-[11px] font-bold text-on-surface">—</span>
+                  </div>
+                  <div id="status-hr-chart" class="h-40 w-full"></div>
+                  <div
+                    id="status-hr-detail"
+                    class="m3e-tabular mt-2 rounded-xl bg-surface-container-high/80 px-3 py-2 text-[11px] font-medium text-on-surface-variant"
+                  >
+                    点击或悬停柱条查看具体时段心率
+                  </div>
                 </div>
-                <span id="status-hr-range" class="m3e-tabular rounded-full bg-surface-container-high px-2.5 py-0.5 font-mono text-[11px] font-bold text-on-surface">—</span>
-              </div>
-              <div id="status-hr-chart" class="h-40 w-full"></div>
-              <div
-                id="status-hr-detail"
-                class="m3e-tabular mt-2 rounded-xl bg-surface-container-high/80 px-3 py-2 text-[11px] font-medium text-on-surface-variant"
-              >
-                点击或悬停柱条查看具体时段心率
-              </div>
-            </div>
 
-            <!-- Last 14 Nights Sleep Stages -->
-            <div class="flex flex-col rounded-[22px] bg-surface-container p-4">
-              <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h3 id="status-sleep-title" class="text-xs font-bold text-on-surface">近期睡眠阶段构成</h3>
-                  <p id="status-sleep-avg" class="text-[10px] text-on-surface-variant">仅展示各阶段时长比例，不公开入睡钟点</p>
-                </div>
-                <div class="flex flex-wrap items-center gap-2 text-[10px] font-semibold text-on-surface-variant">
-                  <span class="inline-flex items-center gap-1"><span class="h-2 w-2 rounded-full bg-primary"></span>深睡</span>
-                  <span class="inline-flex items-center gap-1"><span class="h-2 w-2 rounded-full bg-secondary"></span>浅睡</span>
-                  <span class="inline-flex items-center gap-1"><span class="h-2 w-2 rounded-full bg-tertiary"></span>REM</span>
-                  <span class="inline-flex items-center gap-1"><span class="h-2 w-2 rounded-full bg-outline-variant"></span>清醒</span>
+                <!-- Last 14 Nights Sleep Stages -->
+                <div class="flex flex-col rounded-[22px] bg-surface-container p-4">
+                  <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 id="status-sleep-title" class="text-xs font-bold text-on-surface">近期睡眠阶段构成</h3>
+                      <p id="status-sleep-avg" class="text-[10px] text-on-surface-variant">仅展示各阶段时长比例，不公开入睡钟点</p>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2 text-[10px] font-semibold text-on-surface-variant">
+                      <span class="inline-flex items-center gap-1"><span class="h-2 w-2 rounded-full bg-primary"></span>深睡</span>
+                      <span class="inline-flex items-center gap-1"><span class="h-2 w-2 rounded-full bg-secondary"></span>浅睡</span>
+                      <span class="inline-flex items-center gap-1"><span class="h-2 w-2 rounded-full bg-tertiary"></span>REM</span>
+                      <span class="inline-flex items-center gap-1"><span class="h-2 w-2 rounded-full bg-outline-variant"></span>清醒</span>
+                    </div>
+                  </div>
+                  <div id="status-sleep-bars" class="max-h-56 space-y-1 overflow-y-auto pr-0.5"></div>
+                  <div
+                    id="status-sleep-detail"
+                    class="m3e-tabular mt-2.5 rounded-xl bg-surface-container-high/80 px-3 py-2 text-[11px] font-medium text-on-surface-variant"
+                  >
+                    点击任意一晚查看深睡 / 浅睡 / REM 分钟数
+                  </div>
                 </div>
               </div>
-              <div id="status-sleep-bars" class="max-h-56 space-y-1 overflow-y-auto pr-0.5"></div>
-              <div
-                id="status-sleep-detail"
-                class="m3e-tabular mt-2.5 rounded-xl bg-surface-container-high/80 px-3 py-2 text-[11px] font-medium text-on-surface-variant"
-              >
-                点击任意一晚查看深睡 / 浅睡 / REM 分钟数
-              </div>
-            </div>
-          </div>
 
-          <!-- Activity Heatmap -->
-          <div class="rounded-[22px] bg-surface-container p-4">
-            <div class="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h3 id="status-heatmap-title" class="text-xs font-bold text-on-surface">步数活跃热力图（近 30 天）</h3>
-                <p id="status-heatmap-meta" class="m3e-tabular mt-0.5 text-[11px] font-semibold text-on-surface-variant"></p>
+              <!-- Activity Heatmap -->
+              <div class="rounded-[22px] bg-surface-container p-4">
+                <div class="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 id="status-heatmap-title" class="text-xs font-bold text-on-surface">步数活跃热力图（近 30 天）</h3>
+                    <p id="status-heatmap-meta" class="m3e-tabular mt-0.5 text-[11px] font-semibold text-on-surface-variant"></p>
+                  </div>
+                  <div class="flex items-center gap-1.5 text-[10px] font-semibold text-on-surface-variant" aria-label="步数深浅图例">
+                    <span>少</span>
+                    <span class="heat-legend-dot" data-level="0" title="无数据"></span>
+                    <span class="heat-legend-dot" data-level="1" title="< 3,000 步"></span>
+                    <span class="heat-legend-dot" data-level="2" title="3,000–6,499 步"></span>
+                    <span class="heat-legend-dot" data-level="3" title="6,500–9,999 步"></span>
+                    <span class="heat-legend-dot" data-level="4" title="10,000+ 步"></span>
+                    <span>1万+</span>
+                  </div>
+                </div>
+                <p class="mb-1 text-xs text-on-surface-variant sm:hidden">点选日期，或在下方详情上左右滑动切换</p>
+                <div id="status-heatmap-grid" class="overflow-x-auto overscroll-x-contain p-1"></div>
+                <div class="mt-2 flex items-center justify-between gap-1">
+                  <button id="heat-previous" type="button" class="day-step md3-icon-btn tonal" aria-label="前一天">
+                    <Icon name="chevron_left" size={20} />
+                  </button>
+                  <span id="heat-selection" class="m3e-tabular text-sm font-bold"></span>
+                  <button id="heat-next" type="button" class="day-step md3-icon-btn tonal" aria-label="后一天">
+                    <Icon name="chevron_right" size={20} />
+                  </button>
+                </div>
+                <div
+                  id="status-heatmap-detail" aria-live="polite"
+                  class="m3e-tabular mt-2.5 rounded-xl bg-surface-container-high/80 px-3 py-2 text-[11px] font-medium text-on-surface-variant"
+                >
+                  点选日期或在详情上左右滑动查看记录
+                </div>
               </div>
-              <div class="flex items-center gap-1.5 text-[10px] font-semibold text-on-surface-variant" aria-label="步数深浅图例">
-                <span>少</span>
-                <span class="heat-legend-dot" data-level="0" title="无数据"></span>
-                <span class="heat-legend-dot" data-level="1" title="< 3,000 步"></span>
-                <span class="heat-legend-dot" data-level="2" title="3,000–6,499 步"></span>
-                <span class="heat-legend-dot" data-level="3" title="6,500–9,999 步"></span>
-                <span class="heat-legend-dot" data-level="4" title="10,000+ 步"></span>
-                <span>1万+</span>
-              </div>
-            </div>
-            <p class="mb-1 text-xs text-on-surface-variant sm:hidden">点选日期，或在下方详情上左右滑动切换</p>
-            <div id="status-heatmap-grid" class="overflow-x-auto overscroll-x-contain p-1"></div>
-            <div class="mt-2 flex items-center justify-between gap-1">
-              <button id="heat-previous" type="button" class="day-step md3-icon-btn tonal" aria-label="前一天">
-                <Icon name="chevron_left" size={20} />
-              </button>
-              <span id="heat-selection" class="m3e-tabular text-sm font-bold"></span>
-              <button id="heat-next" type="button" class="day-step md3-icon-btn tonal" aria-label="后一天">
-                <Icon name="chevron_right" size={20} />
-              </button>
-            </div>
-            <div
-              id="status-heatmap-detail" aria-live="polite"
-              class="m3e-tabular mt-2.5 rounded-xl bg-surface-container-high/80 px-3 py-2 text-[11px] font-medium text-on-surface-variant"
-            >
-              点选日期或在详情上左右滑动查看记录
             </div>
           </div>
         </div>
@@ -272,7 +231,7 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
         <span class="m3e-icon-badge tone-secondary h-12 w-12">
           <Icon name="visibility_off" size={22} />
         </span>
-        <p class="text-sm font-bold text-on-surface">当前所有状态模块已设为隐私隐藏</p>
+        <p class="text-sm font-bold text-on-surface">暂无公开状态，可稍后刷新</p>
       </section>
     </div>
   </div>
@@ -298,18 +257,34 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
   #status-heatmap-grid :global(.heat-cell:is([data-level="3"], [data-level="4"])) {
     color: var(--md-sys-color-on-primary);
   }
-  #status-details {
+  #status-page-root :global(.status-panel) {
     display: grid;
     grid-template-rows: 1fr;
   }
-  #status-details[inert] { grid-template-rows: 0fr; }
-  #status-details-toggle[aria-expanded="true"] :global(svg) { transform: rotate(180deg); }
+  #status-page-root :global(.status-panel[inert]) { grid-template-rows: 0fr; visibility: hidden; }
+  #status-page-root :global(.status-toggle) {
+    display: inline-flex;
+    min-height: 48px;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 4px;
+    padding: 0 12px;
+    margin-right: -8px;
+    border-radius: 9999px;
+    font-size: 0.875rem;
+    font-weight: 650;
+    cursor: pointer;
+  }
+  #status-page-root :global(.status-toggle:hover) { background: color-mix(in srgb, currentColor 8%, transparent); }
+  #status-page-root :global(.status-toggle:active) { background: color-mix(in srgb, currentColor 10%, transparent); }
+  #status-page-root :global(.status-toggle:focus-visible) { outline: 2px solid currentColor; }
+  #status-page-root :global(.status-toggle[aria-expanded="true"] svg) { transform: rotate(180deg); }
   @media (prefers-reduced-motion: no-preference) {
-    #status-details { transition: grid-template-rows 240ms var(--md-sys-motion-emphasized); }
-    #status-details-toggle :global(svg) { transition: transform 200ms var(--md-sys-motion-emphasized); }
+    #status-page-root :global(.status-panel) { transition: grid-template-rows 240ms var(--md-sys-motion-emphasized), visibility 240ms; }
+    #status-page-root :global(.status-toggle svg) { transition: transform 200ms var(--md-sys-motion-emphasized); }
   }
   .status-seg-btn {
-    height: 28px;
+    height: 48px;
     padding: 0 0.8rem;
     border-radius: 9999px;
     font-size: 0.72rem;
@@ -318,9 +293,6 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
     cursor: pointer;
     transition: background-color 180ms var(--md-sys-motion-emphasized),
                 color 180ms var(--md-sys-motion-emphasized);
-  }
-  @media (max-width: 639px), (pointer: coarse) {
-    .status-seg-btn { height: 48px; }
   }
   .status-seg-btn:hover {
     background-color: color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent);
@@ -618,7 +590,7 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
               .join('')}
           </div>
         ` : `
-          <p class="text-[11px] text-on-surface-variant">今日活跃 ${esc(fmtDuration(total))}（当前活动应用未在公开白名单中，仅统计总时长）</p>
+          <p class="text-[11px] text-on-surface-variant">目前只有总时长，没有公开的应用记录。</p>
         `}
       </div>
     `;
@@ -639,13 +611,10 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
     const receiptBtn = document.getElementById('status-receipt-open-btn') as HTMLButtonElement | null;
 
     const renderSummary = bindStatusOverview(root);
-    const detailsToggle = document.getElementById('status-details-toggle')!;
     const details = document.getElementById('status-details')!;
-    const setDetails = (expanded: boolean) => {
-      detailsToggle.setAttribute('aria-expanded', String(expanded));
-      detailsToggle.querySelector('span')!.textContent = expanded ? '收起' : '展开';
-      details.inert = !expanded;
-    };
+    const placeDetails = document.getElementById('status-place-details')!;
+    const healthDetails = document.getElementById('status-health-details')!;
+    const charts = document.getElementById('status-charts')!;
 
     const nowCard = document.getElementById('status-now-card');
     const nowDevice = document.getElementById('status-now-device');
@@ -653,7 +622,6 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
 
     const placeCard = document.getElementById('status-place-card');
     const placeLabel = document.getElementById('status-place-label');
-    const placeCoords = document.getElementById('status-place-coords');
     const mapFrame = document.getElementById('status-map-frame');
 
     const trends = root.querySelector<HTMLElement>('#status-trends')!;
@@ -686,11 +654,23 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
     const ac = new AbortController();
     const { signal } = ac;
     const renderTimeline = bindTimeline(root, signal);
-    setDetails(window.matchMedia('(min-width: 1024px)').matches);
-    detailsToggle.addEventListener('click', () => {
-      setDetails(details.inert);
-      if (!details.inert && currentOverview) renderDevice(currentOverview);
-    }, { signal });
+    function bindPanel(id: string, panel: HTMLElement, opened: () => void) {
+      const button = document.getElementById(id)!;
+      const setOpen = (open: boolean) => {
+        button.setAttribute('aria-expanded', String(open));
+        panel.inert = !open;
+        if (open) opened();
+      };
+      button.addEventListener('click', () => setOpen(panel.inert), { signal });
+      return () => setOpen(false);
+    }
+    const closeDevice = bindPanel('status-details-toggle', details, () => {
+      if (currentOverview) renderDevice(currentOverview);
+    });
+    const closePlace = bindPanel('status-place-toggle', placeDetails, () => syncDetails());
+    const closeHealth = bindPanel('status-health-toggle', healthDetails, () => {
+      if (currentHealth && !healthRequest) renderHealth(currentHealth);
+    });
 
     let activeDays: 30 | 371 = 30;
     let currentOverview: StatusOverviewPayload | null = null;
@@ -760,10 +740,11 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
       if (!nowCard || !nowBody) return;
       const hidden = data.hidden.includes('now');
       nowCard.classList.toggle('hidden', hidden);
+      if (hidden) closeDevice();
       const p = hidden ? null : data.presence;
       if (nowDevice) {
         const label = p?.online
-          ? [p.device || 'Windows PC', p.load?.osName, fmtTimeAgo(p.updatedAt, data.serverNow)].filter(Boolean).join(' · ')
+          ? [p.device || 'Windows PC', fmtTimeAgo(p.updatedAt, data.serverNow)].filter(Boolean).join(' · ')
           : hidden ? '' : '未收到新的设备状态';
         if (nowDevice.textContent !== label) nowDevice.textContent = label;
       }
@@ -812,7 +793,7 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
             <div class="rounded-[20px] bg-surface-container p-3.5 sm:p-4">
               <div class="mb-2 flex items-center justify-between gap-2">
                 <span class="text-xs font-bold">后台运行中（${bgApps.length}）</span>
-                <span class="text-[11px] text-on-surface-variant">仅显示白名单应用</span>
+                <span class="text-[11px] text-on-surface-variant">仅展示已允许的应用</span>
               </div>
               <div class="flex flex-wrap gap-2">
                 ${bgApps.map(bg => {
@@ -910,7 +891,7 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
       if (updatedLabel) {
         const dt = new Date(data.serverNow);
         const hm = `${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
-        updatedLabel.textContent = `${hm} 更新 · 公开摘要`;
+        updatedLabel.textContent = `${hm} 更新`;
       }
       if (receiptBtn) {
         receiptBtn.disabled = hidden.has('receipt') || Boolean(!hidden.has('health') && healthRequest);
@@ -920,43 +901,12 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
       renderSummary(data);
       renderTimeline(data);
 
-      // Adaptive grid when Place is hidden or unsynced so PC card expands cleanly and Health stays visible above the fold
-      const place = hidden.has('place') ? null : data.place;
-      const split = Boolean(place) && !hidden.has('now');
-      document.getElementById('status-top-grid')?.classList.toggle('hidden', hidden.has('now') && hidden.has('place'));
-      if (nowCard) {
-        nowCard.classList.toggle('lg:col-span-3', split);
-        nowCard.classList.toggle('lg:col-span-5', !split);
-      }
-      if (placeCard) {
-        placeCard.classList.toggle('lg:col-span-2', split);
-        placeCard.classList.toggle('lg:col-span-5', !split);
-      }
-
       renderDevice(data);
-
-      // Place (compact single-row bar when unsynced; full map card when synced)
-      if (placeCard && placeLabel && placeCoords && mapFrame) {
-        if (hidden.has('place')) {
-          placeLabel.textContent = '';
-          placeCoords.textContent = '';
-          placeCard.classList.add('hidden');
-        } else {
-          placeCard.classList.remove('hidden');
-          if (data.place) {
-            const locText = [data.place.city, data.place.region].filter(Boolean).join(' · ') || '已模糊定位';
-            placeLabel.textContent = locText;
-            placeCoords.textContent = '约 10 km 范围 · 同步后最多展示 24 小时';
-            placeCoords.classList.remove('hidden');
-            mapFrame.classList.remove('hidden');
-          } else {
-            placeLabel.textContent = '近 24 小时暂无可展示的位置';
-            placeCoords.textContent = '';
-            placeCoords.classList.add('hidden');
-            mapFrame.classList.add('hidden');
-          }
-        }
-      }
+      const place = hidden.has('place') ? null : data.place;
+      placeCard?.classList.toggle('hidden', !place);
+      if (!place) closePlace();
+      if (placeLabel) placeLabel.textContent = place
+        ? [place.city, place.region].filter(Boolean).join(' · ') || '大致区域' : '';
 
       if (!place || (lastMapCell && lastMapCell !== cell(place.latCell, place.lonCell))) clearMap();
       // Health visibility
@@ -964,7 +914,7 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
         healthCard.classList.toggle('hidden', hidden.has('health'));
       }
 
-      const allHidden = hidden.has('now') && hidden.has('place') && hidden.has('health') && (hidden.has('notice') || !data.notice?.text);
+      const allHidden = hidden.has('now') && !place && hidden.has('health') && (hidden.has('notice') || !data.notice?.text);
       allHiddenCard?.classList.toggle('hidden', !allHidden);
       allHiddenCard?.classList.toggle('flex', allHidden);
     };
@@ -974,12 +924,10 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
       const hasData = data.daily.length > 0 || data.sleepNights.length > 0 || data.heartRateToday.length > 0 || data.records?.bestSteps != null || data.records?.bestExercise != null;
       healthEmpty.classList.toggle('hidden', hasData);
       healthBody.classList.toggle('hidden', !hasData);
-      if (healthSubtitle) {
-        healthSubtitle.textContent = hasData
-          ? `CMF Watch Pro 2 · Health Connect · 已记录 ${data.daily.length} 天`
-          : 'CMF Watch Pro 2 · Health Connect';
-      }
-      const signature = JSON.stringify([data.days, data.today, data.daily, data.sleepNights, data.heartRateToday, data.records]);
+      const showCharts = hasData && !healthDetails.inert;
+      charts.classList.toggle('hidden', !showCharts);
+      if (healthSubtitle) healthSubtitle.textContent = '';
+      const signature = JSON.stringify([showCharts, data.days, data.today, data.daily, data.sleepNights, data.heartRateToday, data.records]);
       if (signature === healthSignature) return;
       healthSignature = signature;
       chartEvents?.abort();
@@ -992,7 +940,6 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
         trends.replaceChildren();
         return;
       }
-      renderTrends(trends, data);
 
       const byDate = new Map(data.daily.map((d) => [d.date, d]));
       const todayPoint = byDate.get(data.today) || null;
@@ -1006,7 +953,7 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
       if (kpiSteps && kpiStepsSub) {
         if (todayPoint?.steps != null) {
           kpiSteps.textContent = todayPoint.steps.toLocaleString('en-US');
-          kpiStepsSub.textContent = `${data.today.slice(5)} 今日累计`;
+          kpiStepsSub.textContent = '';
         } else {
           kpiSteps.textContent = '—';
           kpiStepsSub.textContent = latestWithSteps
@@ -1031,7 +978,7 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
             ? parts.join(' · ')
             : `${latestSleepNight.date.slice(5)} 睡眠记录`;
         } else if (latestWithSleep) {
-          kpiSleepSub.textContent = `${latestWithSleep.date.slice(5)} 睡眠总时长`;
+          kpiSleepSub.textContent = '';
         } else {
           kpiSleepSub.textContent = '暂无睡眠记录';
         }
@@ -1041,7 +988,7 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
       if (kpiExercise && kpiExerciseSub) {
         if (todayPoint?.exerciseMinutes != null) {
           kpiExercise.textContent = `${todayPoint.exerciseMinutes} min`;
-          kpiExerciseSub.textContent = last7Exercise > 0 ? `近 7 天 ${last7Exercise} min` : `${data.today.slice(5)} 运动时长`;
+          kpiExerciseSub.textContent = last7Exercise > 0 ? `近 7 天 ${last7Exercise} min` : '';
         } else {
           kpiExercise.textContent = '—';
           kpiExerciseSub.textContent = last7Exercise > 0 ? `近 7 天 ${last7Exercise} min` : '今日运动待同步';
@@ -1065,6 +1012,8 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
           kpiRhrSub.textContent = '暂无静息心率';
         }
       }
+      if (!showCharts) return;
+      renderTrends(trends, data);
 
       // Heart rate SVG range chart (with Y-axis labels + tap/hover inspector)
       if (hrChart && hrRange && hrDetail) {
@@ -1371,6 +1320,8 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
       healthDirty = true;
       chartsPending = false;
       healthSignature = '';
+      closeHealth();
+      charts.classList.add('hidden');
       healthBody?.classList.add('hidden');
       healthEmpty?.classList.add('hidden');
       if (healthSubtitle) healthSubtitle.textContent = message ?? '';
@@ -1385,6 +1336,7 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
       const timer = window.setTimeout(() => request.abort(), 12_000);
       if (currentHealth?.days !== days) {
         healthBody?.classList.add('hidden');
+        charts.classList.add('hidden');
         healthEmpty?.classList.add('hidden');
         if (healthSubtitle) healthSubtitle.textContent = '正在同步健康数据…';
       }
@@ -1426,7 +1378,7 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
     const syncDetails = () => {
       if (signal.aborted || document.hidden || offline || !currentOverview) return;
       const { hidden, place } = currentOverview;
-      if (mapNear && place && !hidden.includes('place')) void renderMap(place.latCell, place.lonCell);
+      if (mapNear && !placeDetails.inert && place && !hidden.includes('place')) void renderMap(place.latCell, place.lonCell);
       if (healthNear && !hidden.includes('health') && !healthRequest) {
         if (needsHealth()) void loadHealth();
         else if (chartsPending && currentHealth) {
@@ -1533,7 +1485,9 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
           renderTimeline(null);
           if (receiptBtn) receiptBtn.disabled = true;
           if (updatedLabel) updatedLabel.textContent = '更新失败';
-          for (const el of [nowDevice, nowBody, placeLabel, placeCoords]) el?.replaceChildren();
+          closeDevice();
+          closePlace();
+          for (const el of [nowDevice, nowBody, placeLabel]) el?.replaceChildren();
           deviceSignature = '';
           clearMap();
           loadingEl?.classList.add('hidden');
@@ -1579,7 +1533,7 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
         root.querySelectorAll<HTMLButtonElement>('[data-health-days]').forEach((el) => {
           const active = el === btn;
           el.classList.toggle('is-active', active);
-          el.setAttribute('aria-selected', active ? 'true' : 'false');
+          el.setAttribute('aria-pressed', active ? 'true' : 'false');
         });
         void loadHealth();
       }, { signal });

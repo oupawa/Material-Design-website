@@ -362,30 +362,53 @@ const activePC = {
   media: { title: 'Test track', playing: true }, load: { cpuPercent: 26, memoryPercent: 48 },
 };
 
-test('the overview respects notice priority, private sections and the mobile disclosure', async t => {
+test('the overview keeps activity guesses out of the headline and respects hidden sections', async t => {
   const { page } = await site(t, { viewport: phone });
   const data = { ...overview, hidden: ['health', 'place'], presence: activePC, activeMinutesToday: 104 };
   await page.route('**/api/status', r => r.fulfill({ json: data }));
   await page.goto(origin + '/status/');
   await page.waitForSelector('#status-overview');
-  assert.equal(await page.textContent('#status-headline'), '正在编写代码');
+  assert.equal(await page.textContent('#status-headline'), '电脑在线');
   assert.match(await page.textContent('#status-foreground'), /Editor.*42 分钟/);
-  assert.match(await page.textContent('#status-active'), /1 小时 44 分钟/);
-  assert.match(await page.textContent('#status-playing'), /Test track/);
+  assert.doesNotMatch(await page.innerText('#status-overview'), /正在|Test track|CPU/);
   assert.equal(await page.getAttribute('#status-details-toggle', 'aria-expanded'), 'false');
   await page.click('#status-details-toggle');
   await page.waitForSelector('#status-details:not([inert])');
-  assert.match(await page.textContent('#status-now-body'), /CPU/);
+  assert.match(await page.innerText('#status-now-body'), /CPU/);
+  assert.match(await page.innerText('#status-playing'), /Test track/);
+  assert.match(await page.innerText('#status-now-body'), /1h 44m/);
   data.notice = { text: '出门散步', untilMs: null };
   data.hidden.push('now');
   await page.click('#status-refresh-btn');
-  await page.waitForFunction(() => document.querySelector('#status-headline').textContent === '出门散步');
+  await page.waitForFunction(() => document.querySelector('#status-notice').textContent === '出门散步');
   assert.doesNotMatch(await page.textContent('#status-overview'), /Editor|Test track|42 分钟/);
   assert.equal(await page.isVisible('#status-now-card'), false);
   data.hidden.push('notice');
   await page.click('#status-refresh-btn');
   await page.waitForSelector('#status-overview', { state: 'hidden' });
   assert.doesNotMatch(await page.textContent('#status-overview'), /出门散步/);
+});
+
+test('new app names are literal, and missing names or places do not produce filler', async t => {
+  const { page } = await site(t);
+  const data = { ...overview, hidden: ['health'], place: null,
+    presence: { ...activePC, appId: 'unknown', appName: 'My Editor', category: 'writing' } };
+  await page.route('**/api/status', r => r.fulfill({ json: data }));
+  await page.goto(origin + '/status/');
+  await page.waitForSelector('#status-overview');
+  assert.equal(await page.isVisible('#status-place-card'), false);
+  for (const [appName, category] of [['My Editor', 'writing'], ['New Game', 'game'], [null, 'other']]) {
+    data.presence = { ...data.presence, appName, category };
+    await page.click('#status-refresh-btn');
+    await page.waitForFunction(name => document.querySelector('#status-foreground').textContent ===
+      (name ? name + ' · 42 分钟' : ''), appName);
+    assert.equal(await page.textContent('#status-headline'), '电脑在线');
+    assert.doesNotMatch(await page.innerText('#status-overview'), /正在|未公开|白名单/);
+  }
+  data.presence = null;
+  await page.click('#status-refresh-btn');
+  await page.waitForFunction(() => document.querySelector('#status-headline').textContent === '电脑离线');
+  assert.equal(await page.textContent('#status-foreground'), '');
 });
 
 test('heatmap offers touch-sized controls, date navigation and keyboard selection', async t => {
@@ -396,6 +419,9 @@ test('heatmap offers touch-sized controls, date navigation and keyboard selectio
   } }));
   await page.goto(origin + '/status/');
   await page.locator('#status-health-card').scrollIntoViewIfNeeded();
+  await page.waitForSelector('#status-kpi-sleep');
+  assert.equal(await page.locator('.heat-cell').count(), 0);
+  await page.locator('#status-health-toggle').press('Enter');
   const cell = page.locator('[data-heat-date="2026-12-27"]');
   await cell.waitFor();
   const rect = await cell.boundingBox();
@@ -416,7 +442,8 @@ test('heatmap offers touch-sized controls, date navigation and keyboard selectio
 test('a short viewport defers maps and charts, then loads each once on demand', async t => {
   const { page } = await site(t, { viewport: { width: 390, height: 320 } });
   const place = { city: 'Test', latCell: 30, lonCell: 118, expiresAt: statusNow + 3600000 };
-  const data = { ...overview, hidden: [], presence: activePC, activeMinutesToday: 94, place };
+  const data = { ...overview, hidden: [], presence: activePC, activeMinutesToday: 94, place,
+    timeline: { delay: 30, spans: [{ start: 420, end: 465, category: 'game' }] } };
   let maps = 0;
   let health = 0;
   await page.route('**/api/status', r => r.fulfill({ json: data }));
@@ -447,6 +474,7 @@ test('a short viewport defers maps and charts, then loads each once on demand', 
   assert.deepEqual([maps, health], [0, 1]);
   assert.equal(await page.locator('.heat-cell').count(), 0, 'receipt does not render offscreen charts');
   await page.keyboard.press('Escape');
+  await page.click('#status-place-toggle');
   await page.locator('#status-map-frame').scrollIntoViewIfNeeded();
   await page.waitForSelector('#status-map-frame svg');
   await page.locator('#status-health-card').scrollIntoViewIfNeeded();
@@ -470,6 +498,9 @@ test('heartbeats preserve device nodes, actual updates replace them and HTTP fai
     ? { json: { ...overview, hidden: ['place', 'health'], presence: pc } }
     : { status: 503, json: { ok: false } }));
   await page.goto(origin + '/status/');
+  await page.waitForSelector('#status-overview');
+  assert.equal(await page.getAttribute('#status-details-toggle', 'aria-expanded'), 'false');
+  await page.click('#status-details-toggle');
   const detail = page.locator('#status-now-body > :first-child');
   await detail.waitFor();
   await detail.evaluate(el => el.dataset.original = 'true');
@@ -546,7 +577,8 @@ test('polling adapts, expires stale data during backoff, pauses in background an
 test('delayed map and receipt data cannot restore revoked public sections', { timeout: 16000 }, async t => {
   const { page } = await site(t, { viewport: { width: 390, height: 320 } });
   const place = { city: 'Test', latCell: 30, lonCell: 118, expiresAt: statusNow + 3600000 };
-  const data = { ...overview, hidden: [], presence: activePC, activeMinutesToday: 94, place };
+  const data = { ...overview, hidden: [], presence: activePC, activeMinutesToday: 94, place,
+    timeline: { delay: 30, spans: [{ start: 420, end: 465, category: 'game' }] } };
   const health = Promise.withResolvers();
   const map = Promise.withResolvers();
   await page.route('**/api/status', r => r.fulfill({ json: data }));
@@ -555,6 +587,7 @@ test('delayed map and receipt data cannot restore revoked public sections', { ti
   await page.goto(origin + '/status/');
   await page.click('#status-receipt-open-btn');
   await page.waitForSelector('#status-receipt-open-btn[aria-busy=true]');
+  await page.click('#status-place-toggle');
   await page.locator('#status-map-frame').scrollIntoViewIfNeeded();
   const [lateHealth, lateMap] = await Promise.all([health.promise, map.promise]);
   data.hidden = ['health', 'place', 'receipt'];
@@ -586,6 +619,7 @@ test('trends count synced dates and receipt customization changes the exported P
   } }));
   await page.goto(origin + '/status/');
   await page.locator('#status-health-card').scrollIntoViewIfNeeded();
+  await page.click('#status-health-toggle');
   await page.waitForSelector('#status-trends table');
   assert.match(await page.textContent('#status-trends'), /9,022 步/);
   assert.equal(await page.locator('#status-trends svg[role=img] circle').count(), 1);

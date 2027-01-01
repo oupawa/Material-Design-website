@@ -31,3 +31,8 @@ _tmp_*
 # Private local 3D / MMD models (never commit distributed models to public Git)
 local-models/
 public/local-models/
+
+# Local device permissions
+/tools/status-agent/rules.json
+/tools/status-agent/foreground-apps.json
+/tools/status-agent/foreground-apps.json.*.tmp

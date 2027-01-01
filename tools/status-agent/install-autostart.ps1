@@ -3,14 +3,21 @@
   Installs Sonetto Windows Status Agent as a hidden per-user login task.
 #>
 param(
-  [string]$InstallDir = "$env:LOCALAPPDATA\SonettoStatus"
+  [string]$InstallDir = "$env:LOCALAPPDATA\SonettoStatus",
+  [switch]$IncludeCommonApps
 )
 
 $ErrorActionPreference = 'Stop'
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
 
-Copy-Item -LiteralPath (Join-Path $scriptDir 'status-agent.ps1') -Destination (Join-Path $InstallDir 'status-agent.ps1') -Force
+foreach ($file in @('foreground-apps.ps1','common-apps.json','manage-apps.ps1','manage-apps.cmd','status-agent.ps1')) {
+  Copy-Item -LiteralPath (Join-Path $scriptDir $file) -Destination (Join-Path $InstallDir $file) -Force
+}
+$extra = Join-Path $InstallDir 'foreground-apps.json'
+if ($IncludeCommonApps -and -not (Test-Path -LiteralPath $extra)) {
+  Copy-Item -LiteralPath (Join-Path $scriptDir 'common-apps.json') -Destination $extra
+}
 $rulesTarget = Join-Path $InstallDir 'rules.json'
 if (-not (Test-Path -LiteralPath $rulesTarget)) {
   Copy-Item -LiteralPath (Join-Path $scriptDir 'rules.example.json') -Destination $rulesTarget
