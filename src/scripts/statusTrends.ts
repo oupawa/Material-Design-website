@@ -1,4 +1,5 @@
-import { compareWeeks, series, STEP_GOAL } from '../utils/statusTrends';
+import { DEFAULT_GOALS } from '../utils/statusGoals';
+import { compareWeeks, series } from '../utils/statusTrends';
 import type { StatusHealthPayload } from '../utils/siteStatus';
 
 const number = (n: number) => n.toLocaleString('en-US');
@@ -33,8 +34,9 @@ function sleepChart(data: StatusHealthPayload) {
 }
 
 export function renderTrends(el: HTMLElement, data: StatusHealthPayload) {
+  const stepGoal = data.goals?.steps ?? DEFAULT_GOALS.steps;
   const steps = data.daily.find(d => d.date === data.today)?.steps;
-  const pct = steps == null ? null : Math.floor(steps * 100 / STEP_GOAL);
+  const pct = steps == null ? null : Math.floor(steps * 100 / stepGoal);
   const rec = data.records;
   const labels = { steps: '步数', sleepMinutes: '睡眠', exerciseMinutes: '运动' };
   const comparison = compareWeeks(data.daily, data.today).map(({ key, current, previous, delta }) => {
@@ -57,7 +59,7 @@ export function renderTrends(el: HTMLElement, data: StatusHealthPayload) {
           <strong class="text-base">${pct == null ? '—' : pct + '%'}</strong>
         </div>
         <div><h3 class="text-sm font-bold">今日步数目标</h3>
-          <p class="mt-1 text-xs text-balance">${number(STEP_GOAL)} 步 · ${steps == null ? '待同步' : steps >= STEP_GOAL ? '已达成' : '还差 ' + number(STEP_GOAL - steps) + ' 步'}</p>
+          <p class="mt-1 text-xs text-balance">${number(stepGoal)} 步 · ${steps == null ? '待同步' : steps >= stepGoal ? '已达成' : '还差 ' + number(stepGoal - steps) + ' 步'}</p>
         </div>
       </div>
       ${rec ? `<div class="grid flex-1 basis-64 gap-2 text-xs sm:grid-cols-2 lg:grid-cols-3">

@@ -1,0 +1,110 @@
+---
+import Icon from './Icon.astro';
+import { GOAL_KEYS } from '../utils/statusGoals';
+const icons = { steps: 'directions_walk', sleepMinutes: 'bedtime', exerciseMinutes: 'bolt' };
+const names = { steps: '步数', sleepMinutes: '睡眠', exerciseMinutes: '运动' };
+---
+
+<section id="status-calendar" class="m3e-tabular grid min-w-0 gap-4 lg:grid-cols-2" aria-label="活动日历与每日目标">
+  <div class="calendar-sheet min-w-0 rounded-[24px] bg-surface-container p-1 sm:p-4">
+    <div class="flex items-center gap-1 px-1">
+      <h3 id="calendar-month" class="mr-auto pl-2 text-lg font-bold text-on-surface"></h3>
+      <button id="calendar-today" type="button" class="md3-btn h-12 px-3 text-sm font-semibold text-primary">今天</button>
+      <button id="month-previous" type="button" class="md3-icon-btn" aria-label="上个月"><Icon name="chevron_left" size={22} /></button>
+      <button id="month-next" type="button" class="md3-icon-btn" aria-label="下个月"><Icon name="chevron_right" size={22} /></button>
+    </div>
+    <div class="my-1.5 grid grid-cols-7 text-center text-xs text-on-surface-variant" aria-hidden="true">
+      {Array.from('一二三四五六日', day => <span>{day}</span>)}
+    </div>
+    <div id="status-heatmap-grid" role="group" aria-labelledby="calendar-month" class="grid grid-cols-7"></div>
+    <div class="flex flex-wrap justify-center gap-x-3 gap-y-1 px-1 py-3 text-xs text-on-surface-variant">
+      {(['达标', '未达标', '进行中', '未同步'] as const).map((label, i) => (
+        <span class="inline-flex items-center gap-1.5"><i class="goal-dot" data-state={['met', 'below', 'pending', 'missing'][i]}></i>{label}</span>
+      ))}
+    </div>
+  </div>
+  <div class="flex min-w-0 flex-col justify-center gap-3">
+    <div class="flex items-center justify-between gap-2">
+      <button id="heat-previous" type="button" class="md3-icon-btn tonal" aria-label="前一天"><Icon name="chevron_left" size={20} /></button>
+      <h3 id="heat-selection" aria-live="polite" class="text-lg font-bold text-on-surface"></h3>
+      <button id="heat-next" type="button" class="md3-icon-btn tonal" aria-label="后一天"><Icon name="chevron_right" size={20} /></button>
+    </div>
+    <div id="status-heatmap-detail" class="m3e-seg-group" role="group" aria-label="选择日历显示的目标">
+      {GOAL_KEYS.map(key => (
+        <button type="button" class="m3e-seg-item flex items-center gap-3 py-3 pl-4 pr-4 text-left sm:pr-6" data-goal={key} aria-pressed="false">
+          <span class="m3e-icon-badge tone-primary h-10 w-10 shrink-0"><Icon name={icons[key]} size={21} /></span>
+          <span class="min-w-0 grow">
+            <span class="text-xs font-medium">{names[key]} · 目标 <span data-target></span></span>
+            <strong class="block text-lg" data-value></strong>
+          </span>
+          <span class="flex flex-col items-end gap-2 text-xs font-bold">
+            <span data-result></span>
+            <span data-week class="flex items-center gap-1" role="img"></span>
+          </span>
+        </button>
+      ))}
+    </div>
+    <div id="goal-summary" class="rounded-[20px] bg-secondary-container px-4 py-3 text-on-secondary-container" aria-live="polite">
+      <p class="text-sm font-bold" id="goal-count"></p>
+      <p id="goal-meta" class="mt-1 text-xs"></p>
+    </div>
+    <p class="px-1 text-xs leading-relaxed text-on-surface-variant">每行标记显示最近 7 天，点选目标切换日历。未同步和进行中不计入达标统计。</p>
+  </div>
+</section>
+
+<style>
+  #status-calendar .md3-icon-btn { width: 48px; height: 48px; flex-shrink: 0; }
+  #status-calendar button:disabled { opacity: 0.38; }
+  #status-heatmap-detail { touch-action: pan-y pinch-zoom; }
+  #status-heatmap-detail [aria-pressed="true"] { border-radius: 20px; }
+  #status-heatmap-detail [aria-pressed="true"] .m3e-icon-badge {
+    color: var(--md-sys-color-on-primary);
+    background: var(--md-sys-color-primary);
+  }
+  #status-calendar button:focus-visible, #status-calendar :global(.heat-cell:focus-visible) {
+    outline: 2px solid var(--md-sys-color-primary);
+    outline-offset: -2px;
+  }
+  @media (width < 40rem) {
+    .calendar-sheet { margin-inline: -12px; }
+  }
+  @media (width < 40rem) {
+    #status-heatmap-detail button { padding-right: 26px; }
+  }
+  @media (width < 23rem) {
+    #calendar-month { font-size: 0.9rem; padding-left: 0; }
+    #calendar-today { padding-inline: 4px; }
+    #status-heatmap-detail .m3e-icon-badge { display: none; }
+  }
+  #status-heatmap-grid :global(.heat-cell), #status-heatmap-grid :global(.outside) {
+    height: 48px;
+    border: 2px solid transparent;
+    background-clip: padding-box;
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: 4px;
+    font-size: 0.875rem;
+    font-weight: 600;
+    border-radius: 24px;
+  }
+  #status-heatmap-grid :global(.outside) { opacity: .38; padding-bottom: 11px; }
+  #status-heatmap-grid :global(.heat-cell) { cursor: pointer; color: var(--md-sys-color-on-surface); }
+  #status-heatmap-grid :global(.heat-cell[data-note="met"]) { background-color: var(--md-sys-color-secondary-container); color: var(--md-sys-color-on-secondary-container); }
+  #status-heatmap-grid :global(.heat-cell[aria-current="date"]) { box-shadow: inset 0 0 0 2px var(--md-sys-color-primary); }
+  #status-heatmap-grid :global(.heat-cell[aria-pressed="true"]) {
+    background-color: var(--md-sys-color-primary);
+    color: var(--md-sys-color-on-primary);
+    border-radius: 14px;
+  }
+  #status-heatmap-grid :global(.heat-cell[aria-pressed="true"]:focus-visible) { outline-color: currentColor; outline-offset: -4px; }
+  #status-heatmap-grid :global(.heat-cell:hover) { background-image: linear-gradient(color-mix(in srgb, currentColor 8%, transparent) 0 0); }
+  #status-heatmap-grid :global(.heat-cell:active) { background-image: linear-gradient(color-mix(in srgb, currentColor 10%, transparent) 0 0); }
+  #status-calendar :global(.goal-dot) { width: 7px; height: 7px; display: inline-block; background: currentColor; border-radius: 50%; }
+  #status-calendar :global([data-state="below"]) { border: 1.5px solid; background: none; }
+  #status-calendar :global([data-state="missing"]) { height: 2px; margin-block: 2.5px; border-radius: 2px; }
+  #status-calendar :global([data-state="pending"]) { border-radius: 1px; transform: rotate(45deg); }
+  @media (prefers-reduced-motion: no-preference) {
+    #status-heatmap-grid :global(.heat-cell) { transition: border-radius 180ms var(--md-sys-motion-emphasized), background-color 160ms; }
+  }
+</style>

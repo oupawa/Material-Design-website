@@ -724,7 +724,18 @@ test('devices can pause independently, privacy hides all reads and restores only
   assert.equal((await admin({ action: 'set_timeline', delay: '0' })).status, 400);
   assert.equal((await admin({ action: 'set_stealth', enabled: 0 })).status, 400);
   assert.equal((await admin({ action: 'set_timeline', delay: 30 })).status, 200);
+  const goals = { steps: 6500, sleepMinutes: 425, exerciseMinutes: 25 };
+  const request = { action: 'set_goals', goals };
+  const denied = await mf.dispatchFetch(url + 'admin/status', {
+    method: 'POST', headers: { Origin: 'https://sonetto.wiki', 'Content-Type': 'application/json' }, body: JSON.stringify(request),
+  });
+  assert.ok([401, 403].includes(denied.status));
+  assert.equal((await admin({ ...request, goals: { ...goals, steps: 0 } })).status, 400);
+  assert.ok((await admin(request)).ok);
+  assert.deepEqual((await (await admin()).json()).goals, goals);
+  assert.deepEqual((await get('/health')).goals, goals);
   assert.equal((await admin({ action: 'set_visibility', hidden: ['health'] })).status, 200);
+  assert.equal((await get('/health')).goals, undefined);
   const pc = { sequence: 10, appId: 'chrome', online: true };
   assert.equal((await send('presence', pc)).status, 200);
   assert.deepEqual((await get()).timeline, { delay: 30, spans: [] });

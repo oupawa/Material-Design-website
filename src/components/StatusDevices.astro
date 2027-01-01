@@ -1,4 +1,5 @@
 ---
+import { MAX_GOALS } from '../utils/statusGoals';
 import Icon from './Icon.astro';
 const devices = [
   { key: 'now', name: 'Windows 电脑', icon: 'devices' },
@@ -49,4 +50,20 @@ const devices = [
     <p id="device-delay-state" class="text-xs font-semibold text-primary"></p>
     <p class="text-xs leading-relaxed text-on-surface-variant max-sm:pr-4">只记录当天的活动分类，不含应用名称、窗口标题和播放内容。修改延迟或恢复公开后重新开始记录，建议延迟 30 分钟。延迟仅对时间轴生效。</p>
   </div>
+  <form id="device-goals" class="space-y-3 rounded-[20px] bg-surface-container p-4">
+    <h3 class="text-sm font-bold">每日目标</h3>
+    <div class="grid gap-3 sm:grid-cols-3">
+      {([['steps', '步数（步）'], ['sleepMinutes', '睡眠（分钟）'], ['exerciseMinutes', '运动（分钟）']] as const).map(([key, label]) => (
+        <label class="min-w-0 text-xs font-semibold text-on-surface-variant">
+          {label}
+          <input name={key} type="number" inputmode="numeric" min="1" max={MAX_GOALS[key]} step="1" required disabled
+            class="mt-1 h-12 w-full rounded-[16px] bg-surface-container-low px-4 text-base text-on-surface focus-visible:outline-2 focus-visible:outline-primary" />
+        </label>
+      ))}
+    </div>
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <p class="flex-1 basis-48 text-xs leading-relaxed text-on-surface-variant">目标随健康模块一起公开，修改后会按新目标重新计算历史达标情况。</p>
+      <button type="submit" class="md3-btn md3-btn-tonal min-h-12 text-sm disabled:opacity-40" disabled>保存目标</button>
+    </div>
+  </form>
 </section>

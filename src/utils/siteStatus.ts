@@ -1,3 +1,5 @@
+import type { HealthGoals } from './statusGoals';
+
 export const STATUS_SECTIONS = ['now', 'notice', 'place', 'health', 'receipt'] as const;
 export type StatusSection = (typeof STATUS_SECTIONS)[number];
 
@@ -149,6 +151,7 @@ export interface HealthRecords {
 }
 
 export interface StatusHealthPayload {
+  goals?: HealthGoals;
   records?: HealthRecords;
   ok: true;
   configured: boolean;
@@ -189,6 +192,7 @@ export interface StatusMapPayload {
 }
 
 export interface StatusAdminPayload {
+  goals?: HealthGoals;
   serverNow: number;
   paused: StatusSection[];
   stealth: boolean;
