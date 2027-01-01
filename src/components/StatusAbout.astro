@@ -1,0 +1,44 @@
+---
+import Icon from './Icon.astro';
+import ExpressiveShape from './ExpressiveShape.astro';
+
+const topics = [
+  ['devices', '电脑与应用', '电脑约两分钟没有新上报，就会显示离线。仅展示允许公开的应用和使用时长，不显示窗口标题或文件路径。'],
+  ['schedule', '今日活动', '时间轴按北京时间每五分钟归类，延迟后只展示活动类别。当前延迟标在时间轴旁。'],
+  ['monitor_heart', '手表与健康', '日期取自手表记录。没有记录的项目用横线表示。睡眠按醒来当天统计，只展示时长和阶段，不展示入睡钟点。'],
+  ['location_on', '大致区域', '开启位置展示时，地图仅标注约十公里的范围。一次同步最多展示二十四小时。'],
+] as const;
+---
+
+<button type="button" id="status-about-open" class="md3-icon-btn" aria-label="数据与隐私" title="数据与隐私" aria-haspopup="dialog" aria-controls="status-about">
+  <Icon name="info" size={22} />
+</button>
+<dialog id="status-about" class="m-auto rounded-[28px] bg-surface-container p-4 text-on-surface sm:p-6" aria-labelledby="status-about-title">
+  <div class="mb-4 flex items-center gap-3">
+    <span class="relative grid place-items-center">
+      <ExpressiveShape variant="cookie-9" size={48} class="text-primary" />
+      <Icon name="lock" size={22} class="absolute text-on-primary" />
+    </span>
+    <h2 class="grow text-xl font-bold" id="status-about-title">数据与隐私</h2>
+    <form method="dialog">
+      <button type="submit" class="md3-icon-btn" aria-label="关闭数据与隐私" autofocus><Icon name="close" size={22} /></button>
+    </form>
+  </div>
+  <ul class="m3e-seg-group surface-mid">
+    {topics.map(([icon, title, text]) => (
+      <li class="m3e-seg-item flex gap-3 px-4 py-3 sm:pr-6">
+        <Icon name={icon} size={20} class="mt-0.5 shrink-0 text-primary" />
+        <div>
+          <h3 class="font-bold">{title}</h3>
+          <p class="mt-1 text-sm leading-relaxed text-on-surface-variant">{text}</p>
+        </div>
+      </li>
+    ))}
+  </ul>
+</dialog>
+
+<style>
+  #status-about { width: min(32rem, 100% - 32px); max-height: calc(100dvh - 48px); overflow: auto; overscroll-behavior: contain; }
+  #status-about::backdrop { background: color-mix(in srgb, var(--md-sys-color-scrim, light-dark(var(--md-sys-color-on-surface), var(--md-sys-color-surface))) 40%, transparent); }
+  #status-about-open, #status-about button { width: 48px; height: 48px; }
+</style>

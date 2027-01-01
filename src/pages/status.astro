@@ -2,6 +2,7 @@
 import BaseLayout from '../layouts/BaseLayout.astro';
 import Icon from '../components/Icon.astro';
 import StatusTimeline from '../components/StatusTimeline.astro';
+import StatusAbout from '../components/StatusAbout.astro';
 import StatusOverview from '../components/StatusOverview.astro';
 import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
 import StatusReceiptModal from '../components/StatusReceiptModal.astro';
@@ -17,10 +18,11 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
         <h1 class="m3e-headline-emphasized text-on-surface">实时状态</h1>
         <p id="status-updated-label" class="mt-1 min-h-[1lh] text-xs text-on-surface-variant sm:text-sm">正在同步…</p>
       </div>
-      <div class="flex shrink-0 items-center gap-2">
-        <button id="status-receipt-open-btn" type="button" class="md3-btn md3-btn-tonal md3-ripple h-12 px-3 text-sm font-bold sm:px-5" disabled>
-          <Icon name="receipt_long" size={18} />
-          <span>状态小票</span>
+      <div class="status-actions flex shrink-0 items-center gap-1">
+        <StatusAbout />
+        <button id="status-receipt-open-btn" aria-label="状态小票" title="状态小票" type="button" class="md3-btn md3-btn-tonal md3-ripple h-12 px-3 text-sm font-bold sm:px-5" disabled>
+          <Icon name="receipt_long" size={20} />
+          <span class="max-sm:sr-only">状态小票</span>
         </button>
         <button id="status-refresh-btn" type="button" class="md3-icon-btn tonal" aria-label="刷新实时状态" title="刷新实时状态">
           <Icon name="restart_alt" size={20} />
@@ -257,6 +259,10 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
   #status-heatmap-grid :global(.heat-cell:is([data-level="3"], [data-level="4"])) {
     color: var(--md-sys-color-on-primary);
   }
+  .status-actions > button { min-width: 48px; height: 48px; }
+  @media (width < 40rem) {
+    #status-receipt-open-btn { width: 48px; padding: 0; }
+  }
   #status-page-root :global(.status-panel) {
     display: grid;
     grid-template-rows: 1fr;
@@ -275,12 +281,18 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
     font-weight: 650;
     cursor: pointer;
   }
-  #status-page-root :global(.status-toggle:hover) { background: color-mix(in srgb, currentColor 8%, transparent); }
-  #status-page-root :global(.status-toggle:active) { background: color-mix(in srgb, currentColor 10%, transparent); }
+  #status-page-root :global(.status-toggle[aria-expanded="true"]) {
+    border-radius: 16px;
+    background-color: var(--md-sys-color-secondary-container);
+    color: var(--md-sys-color-on-secondary-container);
+  }
+  #status-page-root :global(.status-toggle:hover) { box-shadow: inset 0 0 0 100px color-mix(in srgb, currentColor 8%, transparent); }
+  #status-page-root :global(.status-toggle:active) { box-shadow: inset 0 0 0 100px color-mix(in srgb, currentColor 10%, transparent); }
   #status-page-root :global(.status-toggle:focus-visible) { outline: 2px solid currentColor; }
   #status-page-root :global(.status-toggle[aria-expanded="true"] svg) { transform: rotate(180deg); }
   @media (prefers-reduced-motion: no-preference) {
     #status-page-root :global(.status-panel) { transition: grid-template-rows 240ms var(--md-sys-motion-emphasized), visibility 240ms; }
+    #status-page-root :global(.status-toggle) { transition: border-radius 200ms var(--md-sys-motion-emphasized), background-color 180ms; }
     #status-page-root :global(.status-toggle svg) { transition: transform 200ms var(--md-sys-motion-emphasized); }
   }
   .status-seg-btn {
@@ -499,14 +511,8 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
     return rem > 0 ? `${hrs}h ${rem}m` : `${hrs}h`;
   }
 
-  function fmtTimeAgo(tsMs: number, nowMs: number): string {
-    const diffSec = Math.max(0, Math.round((nowMs - tsMs) / 1000));
-    if (diffSec < 60) return `${diffSec} 秒前`;
-    const mins = Math.floor(diffSec / 60);
-    if (mins < 60) return `${mins} 分钟前`;
-    const hrs = Math.floor(mins / 60);
-    if (hrs < 24) return `${hrs} 小时前`;
-    return `${Math.floor(hrs / 24)} 天前`;
+  function statusTime(ms: number): string {
+    return new Date(ms + 8 * 3600_000).toISOString().slice(11, 16);
   }
 
   function fmtBucketSlot(bucketMs: number): string {
@@ -653,6 +659,14 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
 
     const ac = new AbortController();
     const { signal } = ac;
+    const about = root.querySelector<HTMLDialogElement>('#status-about')!;
+    root.querySelector('#status-about-open')!.addEventListener('click', () => about.showModal(), { signal });
+    about.addEventListener('click', (event) => {
+      if (event.target !== about) return;
+      const box = about.getBoundingClientRect();
+      if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) about.close();
+    }, { signal });
+    signal.addEventListener('abort', () => about.close(), { once: true });
     const renderTimeline = bindTimeline(root, signal);
     function bindPanel(id: string, panel: HTMLElement, opened: () => void) {
       const button = document.getElementById(id)!;
@@ -744,8 +758,8 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
       const p = hidden ? null : data.presence;
       if (nowDevice) {
         const label = p?.online
-          ? [p.device || 'Windows PC', fmtTimeAgo(p.updatedAt, data.serverNow)].filter(Boolean).join(' · ')
-          : hidden ? '' : '未收到新的设备状态';
+          ? `${p.device || "Windows PC"} · ${statusTime(p.updatedAt)} 上报`
+          : '';
         if (nowDevice.textContent !== label) nowDevice.textContent = label;
       }
       if (hidden || details.inert) {
@@ -889,9 +903,7 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
       const hidden = new Set(data.hidden || []);
 
       if (updatedLabel) {
-        const dt = new Date(data.serverNow);
-        const hm = `${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
-        updatedLabel.textContent = `${hm} 更新`;
+        updatedLabel.textContent = `页面更新于 ${statusTime(data.serverNow)}`;
       }
       if (receiptBtn) {
         receiptBtn.disabled = hidden.has('receipt') || Boolean(!hidden.has('health') && healthRequest);
@@ -926,7 +938,15 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
       healthBody.classList.toggle('hidden', !hasData);
       const showCharts = hasData && !healthDetails.inert;
       charts.classList.toggle('hidden', !showCharts);
-      if (healthSubtitle) healthSubtitle.textContent = '';
+      if (healthSubtitle) {
+        const dates = [
+          ...data.daily.filter(d => [d.steps, d.exerciseMinutes, d.sleepMinutes, d.restingHr].some(v => v != null)),
+          ...data.sleepNights, ...data.heartRateToday,
+        ].map(d => d.date).filter(d => d <= data.today);
+        const latest = dates.sort().at(-1);
+        const caption = latest ? `手表 · 记录至${latest === data.today ? '今天' : latest}` : '';
+        if (healthSubtitle.textContent !== caption) healthSubtitle.textContent = caption;
+      }
       const signature = JSON.stringify([showCharts, data.days, data.today, data.daily, data.sleepNights, data.heartRateToday, data.records]);
       if (signature === healthSignature) return;
       healthSignature = signature;

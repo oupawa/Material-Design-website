@@ -10,6 +10,7 @@ import Icon from './Icon.astro';
         <h2 id="status-headline" class="text-xl font-extrabold leading-snug tracking-tight [overflow-wrap:anywhere] sm:text-2xl"></h2>
       </div>
       <p id="status-foreground" class="m3e-tabular mt-1 pl-[22px] text-sm font-medium [overflow-wrap:anywhere] empty:hidden"></p>
+      <p id="status-now-device" class="m3e-tabular mt-1 pl-[22px] text-xs [overflow-wrap:anywhere] empty:hidden"></p>
     </div>
     <div id="status-now-card" class="shrink-0">
       <button id="status-details-toggle" type="button" class="status-toggle" aria-controls="status-details" aria-expanded="false" aria-label="电脑详情">
@@ -22,7 +23,6 @@ import Icon from './Icon.astro';
     <div class="min-h-0 overflow-hidden">
       <div class="pt-4 text-on-surface">
         <div class="flex flex-wrap justify-between gap-x-4 gap-y-1 text-xs font-medium">
-          <span id="status-now-device" class="[overflow-wrap:anywhere]"></span>
           <span id="status-playing" class="inline-flex min-w-0 max-w-full items-center gap-1.5">
             <Icon name="music_note" size={16} /><span class="truncate"></span>
           </span>
@@ -49,4 +49,10 @@ import Icon from './Icon.astro';
     box-shadow: 0 0 0 4px color-mix(in srgb, currentColor 12%, transparent);
   }
   .overview [hidden] { display: none; }
+  @media (width < 23rem) {
+    .overview > div:first-child { position: relative; }
+    .overview > div:first-child > div:first-child { width: 100%; }
+    .overview h2 { padding-right: 76px; }
+    #status-now-card { position: absolute; top: -10px; right: 0; }
+  }
 </style>
