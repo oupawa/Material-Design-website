@@ -25,12 +25,12 @@ const defaultMonth = defaultDate.getMonth();
   data-init-year={defaultYear}
   data-init-month={defaultMonth}
 >
-  <div class="mb-3 flex items-center justify-between">
+  <div class="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1">
     <div class="flex items-center gap-2 text-sm font-bold text-on-surface">
       <Icon name="calendar_month" size={18} class="text-primary" />
       <span data-i18n="widget.calendar">文章日历</span>
     </div>
-    <div class="flex items-center gap-1">
+    <div class="ml-auto flex items-center gap-1">
       <button type="button" class="cal-prev flex h-7 w-7 items-center justify-center rounded-full hover:bg-surface-container-highest" aria-label="上个月">
         <Icon name="arrow_back" size={14} />
       </button>

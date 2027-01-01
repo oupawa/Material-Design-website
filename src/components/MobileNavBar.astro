@@ -11,8 +11,8 @@ function isRouteActive(href: string): boolean {
 
 const navItems = [
   { href: '/', label: '首页', i18n: 'nav.home', icon: 'home' },
-  { href: '/archive', label: '归档', i18n: 'nav.archive', icon: 'inventory' },
-  { href: '/moments', label: '动态', i18n: 'nav.moments', icon: 'bolt' },
+  { href: '/archive', label: '归档', i18n: 'nav.archive', short: 'nav.archiveShort', icon: 'inventory' },
+  { href: '/moments', label: '动态', i18n: 'nav.moments', short: 'nav.momentsShort', icon: 'bolt' },
   { href: '/gallery', label: '展览', i18n: 'nav.galleryShort', icon: 'photo_library' },
 ].filter((item) => isPageEnabled(item.href));
 
@@ -49,9 +49,12 @@ const isMoreActive =
           <span class="m3e-mnav-pill">
             <Icon name={item.icon} size={20} />
           </span>
-          <span class="m3e-mnav-label" data-i18n={item.i18n || undefined}>
+          <span class:list={['m3e-mnav-label', item.short && 'max-[23rem]:sr-only']} data-i18n={item.i18n}>
             {item.label}
           </span>
+          {item.short && (
+            <span class="m3e-mnav-label min-[23rem]:hidden" aria-hidden="true" data-i18n={item.short}>{item.label}</span>
+          )}
         </a>
       );
     })}
@@ -60,7 +63,6 @@ const isMoreActive =
       id="mobile-nav-more-btn"
       type="button"
       class:list={['m3e-mnav-item cursor-pointer select-none', isMoreActive && 'is-active']}
-      aria-label="展开更多页面菜单"
       aria-controls="mobile-drawer"
       aria-expanded="false"
     >
@@ -74,7 +76,7 @@ const isMoreActive =
 
 <style>
   .m3e-mobile-navbar {
-    padding-bottom: env(safe-area-inset-bottom, 0px);
+    height: var(--mobile-nav-space);
     transition: transform 240ms var(--md-sys-motion-emphasized),
                 opacity 200ms var(--md-sys-motion-emphasized);
   }
@@ -95,7 +97,7 @@ const isMoreActive =
     display: grid;
     grid-template-columns: repeat(var(--nav-count), minmax(0, 1fr));
     align-items: center;
-    height: 64px;
+    height: var(--mobile-nav-height);
     max-width: 32rem;
     padding-inline: 0.375rem;
   }
@@ -172,7 +174,6 @@ const isMoreActive =
       align-items: center;
       gap: 0.5rem;
       max-width: 44rem;
-      height: 64px;
       padding-inline: 1rem;
     }
     .m3e-mnav-item {
