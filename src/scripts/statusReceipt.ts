@@ -72,7 +72,7 @@ export function receiptData(ov: StatusOverviewPayload, health: StatusHealthPaylo
     }
     if (watch.rows.length || watch.chart) groups.push(watch);
   }
-  if (!summary) summary = pc?.appName ? '此刻，正在使用 ' + pc.appName + '。' : '把这一刻，留在今天的记录里。';
+  if (!summary) summary = pc?.appName ? '当前应用 · ' + pc.appName : '把这一刻，留在今天的记录里。';
   return { groups, summary, today, days };
 }
 

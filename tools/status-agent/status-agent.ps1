@@ -28,6 +28,27 @@ $includeMedia = ($cfg.includeMedia -eq $true)
 $includeHardware = ($cfg.includeHardware -ne $false)
 $includeRunningApps = ($cfg.includeRunningApps -ne $false)
 
+# Extra foreground rules are opt-in and are never used to enumerate background apps.
+. (Join-Path $PSScriptRoot 'foreground-apps.ps1')
+$extraPath = Join-Path (Split-Path -Parent (Resolve-Path -LiteralPath $ConfigPath).Path) 'foreground-apps.json'
+$script:extraMap = @{}
+$script:extraVersion = $null
+function Update-SonettoForegroundRules {
+  try {
+    $info = [IO.FileInfo]::new($extraPath)
+    $version = if ($info.Exists) { $info.LastWriteTimeUtc.Ticks } else { 0 }
+    if ($version -eq $script:extraVersion) { return }
+    $script:extraMap = if ($info.Exists) { Read-SonettoAppMap $extraPath } else { @{} }
+    $script:extraVersion = $version
+  } catch {
+    # A broken or removed permission file revokes the extra names.
+    $script:extraMap = @{}
+    $script:extraVersion = $null
+    if ($Once) { throw 'Invalid foreground-apps.json' }
+  }
+}
+Update-SonettoForegroundRules
+
 # Case-insensitive allowlist lookup map
 $script:appMap = @{}
 if ($null -ne $cfg.apps) {
@@ -54,7 +75,7 @@ if (-not [Uri]::IsWellFormedUriString($endpoint, [UriKind]::Absolute) -or ([Uri]
   throw 'Configure an HTTPS status endpoint.'
 }
 if ($Once) {
-  Write-Output "Local check only. Apps: $($script:appMap.Count), media sources: $($script:mediaSources.Count), hardware: $includeHardware, background apps: $includeRunningApps. Nothing sent."
+  Write-Output "Local check only. Apps: $($script:appMap.Count), extra foreground: $($script:extraMap.Count), media sources: $($script:mediaSources.Count), hardware: $includeHardware, background apps: $includeRunningApps. Nothing sent."
   return
 }
 $token = [Environment]::GetEnvironmentVariable($TokenEnvName, 'User')
@@ -298,10 +319,10 @@ function Get-AllowlistedApp {
   try {
     $proc = [System.Diagnostics.Process]::GetProcessById([int]$procId)
     $name = $proc.ProcessName
-    if ($name -eq 'LockApp' -or $name -eq 'LogonUI') {
+    if ($name -in @('LockApp', 'LogonUI', 'winlogon', 'consent', 'CredentialUIBroker')) {
       return @{ locked = $true }
     }
-    $hit = $script:appMap[$name.ToLowerInvariant()]
+    $hit = Resolve-SonettoForeground $name $script:appMap $script:extraMap
     if ($null -ne $hit) {
       return @{
         locked = $false
@@ -463,6 +484,7 @@ function Send-Status([hashtable]$payload) {
 
 try {
   do {
+    Update-SonettoForegroundRules
     $idleSec = [SonettoWin32]::GetIdleSeconds()
     $app = Get-AllowlistedApp
     $isLocked = ($null -eq $app -or $app.locked -eq $true)
@@ -480,7 +502,7 @@ try {
       $runningApps = @()
       if ($includeRunningApps) { $runningApps = Get-RunningAllowlistedApps $appId }
       $runSig = ($runningApps | ForEach-Object { $_.appId }) -join ','
-      $sig = "$appId|$runSig|$($media.title)|$($media.artist)|$($media.playing)"
+      $sig = "$appId|$appName|$category|$runSig|$($media.title)|$($media.artist)|$($media.playing)"
       $elapsed = ([DateTime]::UtcNow - $script:lastSentAt).TotalSeconds
       if ($sig -ne $script:lastSig -or $elapsed -ge $intervalSec) {
         $load = if ($includeHardware) { Get-SystemLoad } else { $null }

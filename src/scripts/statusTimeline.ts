@@ -68,10 +68,11 @@ export function bindTimeline(root: HTMLElement, signal: AbortSignal) {
     name.textContent = interval.textContent = '';
     badge.textContent = hint.textContent = '';
     if (!timeline) return;
-    badge.textContent = timeline.delay ? `延迟 ${timeline.delay} 分钟` : '每 5 分钟汇总';
+    badge.textContent = timeline.delay ? `北京时间 · 延迟 ${timeline.delay} 分钟` : '北京时间';
+    hint.classList.toggle('sr-only', spans.length > 0);
     hint.textContent = spans.length
       ? '北京时间 · 每 5 分钟显示主要活动分类，点选色带查看时段。空白处没有公开记录。'
-      : '今天还没有可展示的时段。活动完成汇总并经过设定的延迟后会自动出现。';
+      : '今天暂无可展示的活动。';
     spans.forEach(({ start, end, category }) => {
       const label = `${time(start)}–${time(end)} · ${STATUS_CATEGORY_META[category].label}`;
       choice.add(new Option(label, String(start)));
