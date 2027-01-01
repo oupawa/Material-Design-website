@@ -2,6 +2,8 @@
 import BaseLayout from '../layouts/BaseLayout.astro';
 import Icon from '../components/Icon.astro';
 import StatusTimeline from '../components/StatusTimeline.astro';
+import StatusCurve from '../components/StatusCurve.astro';
+import StatusSleep from '../components/StatusSleep.astro';
 import StatusCalendar from '../components/StatusCalendar.astro';
 import StatusAbout from '../components/StatusAbout.astro';
 import StatusOverview from '../components/StatusOverview.astro';
@@ -130,59 +132,37 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
           <div class="min-h-0 overflow-hidden">
             <div class="flex flex-wrap items-center justify-between gap-2 py-4">
               <span class="text-xs font-medium text-on-surface-variant">CMF Watch Pro 2 · Health Connect</span>
-              <div class="inline-flex rounded-full bg-surface-container p-1" role="group" aria-label="活动周期">
-                <button type="button" data-health-days="30" aria-pressed="true" class="status-seg-btn is-active">
-                  30 天
-                </button>
-                <button type="button" data-health-days="371" aria-pressed="false" class="status-seg-btn">
-                  全年
-                </button>
+              <div class="health-switch" role="group" aria-label="活动周期">
+                {[7, 30, 90, 371].map(days => (
+                  <button type="button" data-health-days={days} aria-pressed={days === 30 ? 'true' : 'false'}>
+                    {days === 371 ? '全年' : days + ' 天'}
+                  </button>
+                ))}
               </div>
             </div>
             <div id="status-charts" class="hidden space-y-4 sm:space-y-5">
               <StatusCalendar />
-              <section id="status-trends" class="m3e-tabular" aria-label="健康趋势和个人记录"></section>
-
-              <!-- Charts Row -->
+              <div class="grid items-stretch gap-4 lg:grid-cols-2">
+                <StatusCurve />
+                <StatusSleep />
+              </div>
               <div class="grid gap-4 lg:grid-cols-2">
+                <section id="status-trends" class="m3e-tabular min-w-0" aria-label="近期比较和个人记录"></section>
                 <!-- Today Heart Rate Curve -->
-                <div class="flex flex-col rounded-[22px] bg-surface-container p-4">
+                <div class="flex flex-col rounded-[24px] bg-surface-container p-4 sm:p-5">
                   <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <h3 class="text-xs font-bold text-on-surface">今日心率变化（每 30 分钟）</h3>
-                      <p class="text-[10px] text-on-surface-variant">竖条为该时段最低—最高区间，折线为均值</p>
+                      <h3 class="text-base font-bold text-on-surface">今日心率</h3>
+                      <p class="text-xs text-on-surface-variant">每 30 分钟统计一次，竖条表示范围，折线表示均值</p>
                     </div>
                     <span id="status-hr-range" class="m3e-tabular rounded-full bg-surface-container-high px-2.5 py-0.5 font-mono text-[11px] font-bold text-on-surface">—</span>
                   </div>
-                  <div id="status-hr-chart" class="h-40 w-full"></div>
+                  <div id="status-hr-chart" class="my-auto h-40 w-full"></div>
                   <div
                     id="status-hr-detail"
                     class="m3e-tabular mt-2 rounded-xl bg-surface-container-high/80 px-3 py-2 text-[11px] font-medium text-on-surface-variant"
                   >
                     点击或悬停柱条查看具体时段心率
-                  </div>
-                </div>
-
-                <!-- Last 14 Nights Sleep Stages -->
-                <div class="flex flex-col rounded-[22px] bg-surface-container p-4">
-                  <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <h3 id="status-sleep-title" class="text-xs font-bold text-on-surface">近期睡眠阶段构成</h3>
-                      <p id="status-sleep-avg" class="text-[10px] text-on-surface-variant">仅展示各阶段时长比例，不公开入睡钟点</p>
-                    </div>
-                    <div class="flex flex-wrap items-center gap-2 text-[10px] font-semibold text-on-surface-variant">
-                      <span class="inline-flex items-center gap-1"><span class="h-2 w-2 rounded-full bg-primary"></span>深睡</span>
-                      <span class="inline-flex items-center gap-1"><span class="h-2 w-2 rounded-full bg-secondary"></span>浅睡</span>
-                      <span class="inline-flex items-center gap-1"><span class="h-2 w-2 rounded-full bg-tertiary"></span>REM</span>
-                      <span class="inline-flex items-center gap-1"><span class="h-2 w-2 rounded-full bg-outline-variant"></span>清醒</span>
-                    </div>
-                  </div>
-                  <div id="status-sleep-bars" class="max-h-56 space-y-1 overflow-y-auto pr-0.5"></div>
-                  <div
-                    id="status-sleep-detail"
-                    class="m3e-tabular mt-2.5 rounded-xl bg-surface-container-high/80 px-3 py-2 text-[11px] font-medium text-on-surface-variant"
-                  >
-                    点击任意一晚查看深睡 / 浅睡 / REM 分钟数
                   </div>
                 </div>
               </div>
@@ -246,24 +226,37 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
     #status-page-root :global(.status-toggle) { transition: border-radius 200ms var(--md-sys-motion-emphasized), background-color 180ms; }
     #status-page-root :global(.status-toggle svg) { transition: transform 200ms var(--md-sys-motion-emphasized); }
   }
-  .status-seg-btn {
-    height: 48px;
-    padding: 0 0.8rem;
-    border-radius: 9999px;
-    font-size: 0.72rem;
-    font-weight: 700;
+  #status-page-root :global(.health-switch) {
+    display: inline-flex;
+    gap: 2px;
+    align-items: center;
+    max-width: 100%;
+  }
+  #status-page-root :global(.health-switch button) {
+    min-width: 48px;
+    min-height: 48px;
+    padding: 0 clamp(8px, 2vw, 16px);
     color: var(--md-sys-color-on-surface-variant);
+    background-color: var(--md-sys-color-surface-container-highest);
+    font-size: 0.8125rem;
+    font-weight: 650;
     cursor: pointer;
-    transition: background-color 180ms var(--md-sys-motion-emphasized),
-                color 180ms var(--md-sys-motion-emphasized);
+    border-radius: 6px;
   }
-  .status-seg-btn:hover {
-    background-color: color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent);
-    color: var(--md-sys-color-on-surface);
+  #status-page-root :global(.health-switch button:first-child) { border-radius: 24px 6px 6px 24px; }
+  #status-page-root :global(.health-switch button:last-child) { border-radius: 6px 24px 24px 6px; }
+  #status-page-root :global(.health-switch button[aria-pressed="true"]) {
+    border-radius: 24px;
+    color: var(--md-sys-color-on-primary);
+    background-color: var(--md-sys-color-primary);
   }
-  .status-seg-btn.is-active {
-    background-color: var(--md-sys-color-secondary-container);
-    color: var(--md-sys-color-on-secondary-container);
+  #status-page-root :global(.health-switch button:focus-visible) { outline: 2px solid currentColor; outline-offset: -4px; }
+  #status-page-root :global(.health-switch button:hover) { background-image: linear-gradient(color-mix(in srgb, currentColor 8%, transparent) 0 0); }
+  #status-page-root :global(.health-switch button:active) { background-image: linear-gradient(color-mix(in srgb, currentColor 10%, transparent) 0 0); }
+  @media (prefers-reduced-motion: no-preference) {
+    #status-page-root :global(.health-switch button) {
+      transition: border-radius 220ms var(--md-sys-motion-emphasized), background-color 160ms, color 160ms;
+    }
   }
 
   /* M3 LinearProgressIndicator (4px track + 4px stop dot; global for JS-rendered DOM) */
@@ -314,26 +307,6 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
   :global(.status-app-tone-4) { background-color: color-mix(in srgb, var(--md-sys-color-secondary) 55%, var(--md-sys-color-surface-container-highest)); }
   :global(.status-app-tone-5) { background-color: var(--md-sys-color-outline-variant); }
 
-  /* Interactive chart rows & cells */
-  :global(.status-sleep-row) {
-    display: flex;
-    width: 100%;
-    align-items: center;
-    gap: 0.6rem;
-    border-radius: 10px;
-    padding: 0.32rem 0.45rem;
-    font-size: 11px;
-    text-align: left;
-    cursor: pointer;
-    transition: background-color 150ms var(--md-sys-motion-emphasized);
-  }
-  :global(.status-sleep-row:hover) {
-    background-color: color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent);
-  }
-  :global(.status-sleep-row[aria-pressed="true"]) {
-    background-color: color-mix(in srgb, var(--md-sys-color-primary) 14%, transparent);
-  }
-
   :global(.status-map-svg .map-water) {
     fill: color-mix(in srgb, var(--md-sys-color-primary-container) 78%, var(--md-sys-color-surface-container));
   }
@@ -375,6 +348,9 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
 <script>
   import { bindTimeline } from '../scripts/statusTimeline';
   import { DEFAULT_GOALS } from '../utils/statusGoals';
+  import { bindCurve } from '../scripts/statusCurve';
+  import { bindSleep } from '../scripts/statusSleep';
+  import { summarizeSleepStages } from '../utils/statusTrends';
   import { bindCalendar, type CalendarSelection } from '../scripts/statusCalendar';
   import { renderTrends } from '../scripts/statusTrends';
   import { watchStatus } from '../scripts/statusPolling';
@@ -387,7 +363,6 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
     formatLocalDateKey,
     inDateWindow,
     type HeartRateBucket,
-    type SleepNight,
     type StatusAppCategory,
     type StatusHealthPayload,
     type StatusMapPayload,
@@ -441,14 +416,6 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
 
   function getCategoryMeta(cat?: StatusAppCategory) {
     return STATUS_CATEGORY_META[cat || 'other'] || STATUS_CATEGORY_META.other;
-  }
-
-  function summarizeSleepStages(night: SleepNight) {
-    const totals = { deep: 0, light: 0, rem: 0, awake: 0 };
-    for (const sp of night.stages) {
-      if (sp.stage in totals) totals[sp.stage] += sp.minutes;
-    }
-    return totals;
   }
 
   function renderAppsBreakdown(apps: TopAppStat[], activeMinutesToday: number | null | undefined): string {
@@ -558,10 +525,8 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
     const hrRange = document.getElementById('status-hr-range');
     const hrChart = document.getElementById('status-hr-chart');
     const hrDetail = document.getElementById('status-hr-detail');
-    const sleepTitle = document.getElementById('status-sleep-title');
-    const sleepAvg = document.getElementById('status-sleep-avg');
-    const sleepBars = document.getElementById('status-sleep-bars');
-    const sleepDetail = document.getElementById('status-sleep-detail');
+    const sleep = root.querySelector<HTMLElement>('#status-sleep')!;
+    const curve = root.querySelector<HTMLElement>('#status-curve')!;
     const calendar = document.getElementById('status-calendar')!;
     const allHiddenCard = document.getElementById('status-all-hidden');
 
@@ -594,11 +559,10 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
       if (currentHealth && !healthRequest) renderHealth(currentHealth);
     });
 
-    let activeDays: 30 | 371 = 30;
+    let activeDays = 30;
     let currentOverview: StatusOverviewPayload | null = null;
     let currentHealth: StatusHealthPayload | null = null;
     const selection: CalendarSelection = { date: '', key: 'steps' };
-    let selectedSleep = '';
     let selectedBucket = 0;
     let chartEvents: AbortController | undefined;
     let lastMapCell = '';
@@ -855,14 +819,13 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
         const caption = latest ? `手表 · 记录至${latest === data.today ? '今天' : latest}` : '';
         if (healthSubtitle.textContent !== caption) healthSubtitle.textContent = caption;
       }
-      const signature = JSON.stringify([showCharts, data.days, data.today, data.daily, data.sleepNights, data.heartRateToday, data.records, data.goals]);
+      const signature = JSON.stringify([showCharts, activeDays, data.days, data.today, data.daily, data.sleepNights, data.heartRateToday, data.records, data.goals]);
       if (signature === healthSignature) return;
       healthSignature = signature;
       chartEvents?.abort();
       chartEvents = new AbortController();
       const signal = chartEvents.signal;
       const restoreHrFocus = hrChart?.contains(document.activeElement);
-      const restoreSleepFocus = sleepBars?.contains(document.activeElement);
       if (!hasData) {
         trends.replaceChildren();
         return;
@@ -941,6 +904,13 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
       }
       if (!showCharts) return;
       renderTrends(trends, data);
+      const range = { ...data, days: activeDays };
+      const showSleep = bindSleep(sleep, range, signal, day => select(day));
+      const showCurve = bindCurve(curve, range, signal, (day, key) => select(day, key));
+      const select = bindCalendar(calendar, range, selection, signal, state => {
+        showSleep(state.date);
+        showCurve(state);
+      });
 
       // Heart rate SVG range chart (with Y-axis labels + tap/hover inspector)
       if (hrChart && hrRange && hrDetail) {
@@ -1058,71 +1028,6 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
           });
         }
       }
-
-      // Sleep stages (show all up to 14 nights, newest first, interactive detail bar)
-      if (sleepBars && sleepDetail) {
-        if (!data.sleepNights.length) {
-          if (sleepTitle) sleepTitle.textContent = '近期睡眠阶段构成';
-          if (sleepAvg) sleepAvg.textContent = '暂无睡眠分期数据';
-          sleepBars.innerHTML = '<div class="py-10 text-center text-xs text-on-surface-variant">暂无睡眠分期记录</div>';
-          sleepDetail.textContent = '等待手表同步睡眠分期数据';
-        } else {
-          const ordered = [...data.sleepNights].slice(-14).reverse(); // newest night on top
-          const avgSleepMin = Math.round(ordered.reduce((a, n) => a + n.totalMinutes, 0) / ordered.length);
-          if (sleepTitle) sleepTitle.textContent = `近 ${ordered.length} 晚睡眠阶段构成`;
-          if (sleepAvg) sleepAvg.textContent = `日均 ${fmtDuration(avgSleepMin)} · 点击任意一晚查看各阶段时长`;
-
-          const maxTotal = Math.max(360, ...ordered.map((n) => n.totalMinutes));
-          const stageClass = (s: string) =>
-            s === 'deep' ? 'bg-primary' : s === 'rem' ? 'bg-tertiary' : s === 'light' ? 'bg-secondary' : 'bg-outline-variant';
-
-          sleepBars.innerHTML = ordered
-            .map((n, i) => {
-              const segs = n.stages
-                .map((sp) => {
-                  const pct = Math.max(1.2, (sp.minutes / maxTotal) * 100);
-                  return `<span class="h-full ${stageClass(sp.stage)}" style="width:${pct.toFixed(1)}%"></span>`;
-                })
-                .join('');
-              return `
-                <button type="button" class="status-sleep-row" data-sleep-idx="${i}" aria-pressed="${i === 0 ? 'true' : 'false'}">
-                  <span class="m3e-tabular w-11 shrink-0 font-mono text-on-surface-variant">${esc(n.date.slice(5))}</span>
-                  <div class="flex h-3 flex-1 overflow-hidden rounded-full bg-surface-container-highest">${segs}</div>
-                  <span class="m3e-tabular w-12 shrink-0 text-right font-mono font-bold text-on-surface">${esc(fmtDuration(n.totalMinutes))}</span>
-                </button>
-              `;
-            })
-            .join('');
-
-          const selectSleep = (idx: number) => {
-            const night = ordered[idx];
-            if (!night) return;
-            selectedSleep = night.date;
-            sleepBars.querySelectorAll<HTMLButtonElement>('[data-sleep-idx]').forEach((btn) => {
-              btn.setAttribute('aria-pressed', Number(btn.dataset.sleepIdx) === idx ? 'true' : 'false');
-            });
-            const st = summarizeSleepStages(night);
-            const asleep = Math.max(1, st.deep + st.light + st.rem);
-            const parts: string[] = [];
-            if (st.deep > 0) parts.push(`深睡 ${fmtDuration(st.deep)} (${Math.round((st.deep / asleep) * 100)}%)`);
-            if (st.light > 0) parts.push(`浅睡 ${fmtDuration(st.light)} (${Math.round((st.light / asleep) * 100)}%)`);
-            if (st.rem > 0) parts.push(`REM ${fmtDuration(st.rem)} (${Math.round((st.rem / asleep) * 100)}%)`);
-            if (st.awake > 0) parts.push(`清醒 ${fmtDuration(st.awake)}`);
-            sleepDetail.innerHTML = `<strong class="text-on-surface">${esc(night.date.slice(5))} 睡眠 ${esc(fmtDuration(night.totalMinutes))}</strong> · ${esc(parts.join(' · ') || '基础睡眠记录')}`;
-          };
-          const activeNight = Math.max(0, ordered.findIndex(n => n.date === selectedSleep));
-          selectSleep(activeNight);
-          if (restoreSleepFocus) sleepBars.querySelectorAll<HTMLButtonElement>('[data-sleep-idx]')[activeNight]?.focus({ preventScroll: true });
-
-          sleepBars.querySelectorAll<HTMLButtonElement>('[data-sleep-idx]').forEach((btn) => {
-            const idx = Number(btn.dataset.sleepIdx);
-            btn.addEventListener('click', () => selectSleep(idx), { signal });
-            btn.addEventListener('pointerenter', () => selectSleep(idx), { signal });
-          });
-        }
-      }
-
-      bindCalendar(calendar, data, selection, signal);
     };
 
     let healthDirty = true;
@@ -1145,8 +1050,13 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
         el.replaceChildren();
       });
       calendar.querySelectorAll('#status-heatmap-grid, #calendar-month, #heat-selection, [data-target], [data-value], [data-result], #goal-count, #goal-meta').forEach(el => el.replaceChildren());
-      for (const el of [trends, hrRange, hrChart, hrDetail, sleepAvg,
-        sleepBars, sleepDetail, kpiSteps, kpiStepsSub, kpiSleep, kpiSleepSub, kpiExercise,
+      sleep.querySelectorAll('#sleep-content, #sleep-meta, #sleep-caption').forEach(el => el.replaceChildren());
+      curve.querySelectorAll('#curve-svg, #curve-readout').forEach(el => el.replaceChildren());
+      const position = curve.querySelector<HTMLInputElement>('#curve-position')!;
+      position.removeAttribute('aria-valuetext');
+      position.value = '0';
+      selectedBucket = 0;
+      for (const el of [trends, hrRange, hrChart, hrDetail, kpiSteps, kpiStepsSub, kpiSleep, kpiSleepSub, kpiExercise,
         kpiExerciseSub, kpiRhr, kpiRhrSub]) el?.replaceChildren();
       if (sleepLabel) sleepLabel.textContent = '昨晚睡眠';
       currentHealth = null;
@@ -1166,7 +1076,8 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
       healthRequest?.abort();
       if (receiptBtn) receiptBtn.disabled = true;
       const request = healthRequest = new AbortController();
-      const days = activeDays;
+      // Keep a full month for receipts and the two-week comparison, even with the 7-day chart.
+      const days = Math.max(30, activeDays);
       const timer = window.setTimeout(() => request.abort(), 12_000);
       if (currentHealth?.days !== days) {
         healthBody?.classList.add('hidden');
@@ -1178,7 +1089,7 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
         const res = await fetch('/api/status/health?days=' + days, { signal: request.signal, cache: 'no-store' });
         if (!res.ok) throw new Error('health');
         const h: StatusHealthPayload = await res.json();
-        if (healthRequest !== request || signal.aborted || days !== activeDays) return;
+        if (healthRequest !== request || signal.aborted || days !== Math.max(30, activeDays)) return;
         if (!h.ok || h.days !== days || h.today !== formatLocalDateKey(currentOverview.serverNow)) throw new Error('range');
         if (h.hidden) {
           discardHealth();
@@ -1361,15 +1272,16 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
 
     root.querySelectorAll<HTMLButtonElement>('[data-health-days]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const next = Number(btn.dataset.healthDays) === 371 ? 371 : 30;
+        const next = Number(btn.dataset.healthDays);
+        if (![7, 30, 90, 371].includes(next)) return;
         if (next === activeDays) return;
         activeDays = next;
         root.querySelectorAll<HTMLButtonElement>('[data-health-days]').forEach((el) => {
           const active = el === btn;
-          el.classList.toggle('is-active', active);
           el.setAttribute('aria-pressed', active ? 'true' : 'false');
         });
-        void loadHealth();
+        if (!healthRequest && currentHealth?.days === Math.max(30, activeDays)) renderHealth(currentHealth);
+        else void loadHealth();
       }, { signal });
     });
 

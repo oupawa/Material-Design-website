@@ -464,6 +464,53 @@ test('calendar offers touch-sized controls, goal switching and cross-month keybo
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
 });
 
+test('sleep and trend selection follows the calendar, range and privacy changes', async t => {
+  const { page } = await site(t, { viewport: phone });
+  const queries = [];
+  let hidden = ['place'];
+  await page.route('**/api/status', r => r.fulfill({ json: { ...overview, hidden } }));
+  await page.route('**/api/status/health*', r => {
+    const days = Number(new URL(r.request().url()).searchParams.get('days'));
+    queries.push(days);
+    return r.fulfill({ json: { ...history, days, goals: { steps: 4000, sleepMinutes: 420, exerciseMinutes: 20 } } });
+  });
+  await page.goto(origin + '/status/');
+  await page.click('#status-health-toggle');
+  await page.waitForSelector('#curve-svg svg');
+  assert.match(await page.innerText('#sleep-content'), /深睡/);
+  assert.match(await page.innerText('#sleep-content'), /未分期/);
+  assert.equal(await page.getAttribute('[data-heat-date="2026-12-27"]', 'data-note'), 'met');
+  await page.click('[data-health-days="7"]');
+  assert.deepEqual(queries, [30], 'weekly view reuses receipt data');
+  assert.equal(await page.getAttribute('#curve-position', 'max'), '6');
+  await page.click('[data-curve=sleepMinutes]');
+  assert.equal(await page.getAttribute('[data-goal=sleepMinutes]', 'aria-pressed'), 'true');
+  const position = page.locator('#curve-position');
+  const bounds = await position.boundingBox();
+  await position.click({ position: { x: bounds.width - 5, y: bounds.height / 2 } });
+  assert.equal(await page.textContent('#heat-selection'), history.today);
+  await page.click('[data-heat-date="2026-12-27"]');
+  await position.press('ArrowRight');
+  assert.equal(await page.textContent('#heat-selection'), '2026-12-28');
+  assert.match(await page.textContent('#sleep-content'), /暂无睡眠分期/);
+  assert.match(await page.textContent('#curve-readout'), /未同步/);
+  await page.click('[data-nights="7"]');
+  assert.match(await page.textContent('#sleep-caption'), /1 晚/);
+  assert.match(await page.textContent('#sleep-content'), /每晚平均/);
+  await page.click('#sleep-latest');
+  assert.equal(await page.textContent('#heat-selection'), '2026-12-27');
+  await page.click('[data-health-days="90"]');
+  await page.waitForSelector('#curve-position[max="89"]');
+  assert.deepEqual(queries, [30, 90]);
+  assert.match(await page.textContent('#sleep-caption'), /2026-12-27/);
+  hidden = ['place', 'health'];
+  await page.click('#status-refresh-btn');
+  await page.waitForSelector('#status-health-card', { state: 'hidden' });
+  assert.equal(await page.textContent('#sleep-content'), '');
+  assert.equal(await page.getAttribute('#curve-position', 'aria-valuetext'), null);
+  assert.equal(await page.locator('[data-week] i, .heat-cell, #curve-svg svg').count(), 0);
+});
+
 test('a short viewport defers maps and charts, then loads each once on demand', async t => {
   const { page } = await site(t, { viewport: { width: 390, height: 320 } });
   const place = { city: 'Test', latCell: 30, lonCell: 118, expiresAt: statusNow + 3600000 };
@@ -647,7 +694,8 @@ test('trends count synced dates and receipt customization changes the exported P
   await page.click('#status-health-toggle');
   await page.waitForSelector('#status-trends table');
   assert.match(await page.textContent('#status-trends'), /9,022 步/);
-  assert.equal(await page.locator('#status-trends svg[role=img] circle').count(), 1);
+  await page.click('[data-curve="sleepMinutes"]');
+  assert.equal(await page.locator('#curve-svg svg circle').count(), 1);
   await page.click('#status-receipt-open-btn');
   const canvas = page.locator('#status-receipt-canvas');
   assert.match(await canvas.getAttribute('aria-label'), /8,123/);

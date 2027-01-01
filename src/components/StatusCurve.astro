@@ -1,0 +1,36 @@
+---
+import Icon from './Icon.astro';
+---
+<section id="status-curve" class="m3e-tabular flex min-w-0 flex-col rounded-[24px] bg-surface-container p-4 sm:p-5" aria-label="每日趋势">
+  <header class="flex flex-wrap items-center justify-between gap-1">
+    <h3 class="inline-flex items-center gap-2 text-base font-bold text-on-surface">
+      <Icon name="bar_chart" size={20} class="text-primary" />每日趋势
+    </h3>
+    <div class="health-switch" role="group" aria-label="趋势指标">
+      <button type="button" data-curve="steps" aria-pressed="true">步数</button>
+      <button type="button" data-curve="sleepMinutes" aria-pressed="false">睡眠</button>
+      <button type="button" data-curve="exerciseMinutes" aria-pressed="false">运动</button>
+    </div>
+  </header>
+  <p id="curve-readout" class="mt-1 text-sm font-bold text-primary"></p>
+  <div class="plot relative my-auto rounded-[12px]">
+    <div id="curve-svg" aria-hidden="true" class="w-full text-primary"></div>
+    <input type="range" id="curve-position" min="0" step="1" aria-label="选择趋势日期" aria-describedby="curve-help" />
+  </div>
+  <p class="text-xs leading-relaxed text-on-surface-variant" id="curve-help">滑动或按方向键选日期。虚线为目标，空白处未同步。</p>
+</section>
+
+<style>
+  .plot:has(input:focus-visible) { outline: 2px solid var(--md-sys-color-primary); outline-offset: 2px; }
+  #curve-position {
+    position: absolute;
+    inset: 0 -2% 0 9%;
+    width: 93%;
+    height: 100%;
+    appearance: none;
+    cursor: ew-resize;
+    opacity: 0;
+    touch-action: pan-y pinch-zoom;
+  }
+  #curve-position::-webkit-slider-thumb { appearance: none; width: 16px; height: 100%; }
+</style>
