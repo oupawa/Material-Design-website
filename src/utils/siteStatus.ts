@@ -116,7 +116,15 @@ export function inDateWindow<T extends { date: string }>(rows: T[], today: strin
   return rows.filter(row => row.date >= first && row.date <= today);
 }
 
+export interface ActivitySpan {
+  /** Start inclusive, end exclusive. Minutes since UTC+8 midnight in five-minute blocks. */
+  start: number;
+  end: number;
+  category: StatusAppCategory;
+}
+
 export interface StatusOverviewPayload {
+  timeline?: { delay: number; spans: ActivitySpan[] };
   ok: true;
   configured: boolean;
   serverNow: number;
@@ -181,6 +189,10 @@ export interface StatusMapPayload {
 }
 
 export interface StatusAdminPayload {
+  serverNow: number;
+  paused: StatusSection[];
+  stealth: boolean;
+  timelineDelay: number | null;
   ok: true;
   dbConfigured: boolean;
   doConfigured: boolean;

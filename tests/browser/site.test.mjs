@@ -611,3 +611,93 @@ test('trends count synced dates and receipt customization changes the exported P
   await page.keyboard.press('Escape');
   assert.equal(await canvas.getAttribute('aria-label'), null);
 });
+
+test('timeline can be explored by touch or keyboard, then cleared on privacy changes', async t => {
+  const { page } = await site(t, { viewport: phone });
+  const data = { ...overview, hidden: ['health', 'place'], timeline: { delay: 30, spans: [
+    { start: 480, end: 535, category: 'coding' }, { start: 570, end: 630, category: 'creative' },
+  ] } };
+  await page.route('**/api/status', r => r.fulfill({ json: data }));
+  await page.goto(origin + '/status/');
+  const track = page.locator('#timeline-track');
+  await track.waitFor();
+  assert.match(await page.textContent('#timeline-delay'), /30 分钟/);
+  const choice = page.locator('#timeline-choice');
+  assert.equal(await choice.inputValue(), '570');
+  await track.press('ArrowLeft');
+  assert.equal(await choice.inputValue(), '480');
+  await page.click('#timeline-next');
+  const rect = await track.boundingBox();
+  await track.click({ position: { x: rect.width * 500 / 1440, y: 20 } });
+  assert.equal(await choice.inputValue(), '480');
+  assert.match(await page.textContent('#timeline-content'), /08:00–08:55 · 编程开发/);
+  data.hidden.push('now');
+  await page.click('#status-refresh-btn');
+  await page.waitForSelector('#status-timeline', { state: 'hidden' });
+  assert.equal(await track.getAttribute('aria-label'), null);
+  assert.doesNotMatch(await page.textContent('#status-timeline'), /编程开发|影音创作/);
+});
+
+test('admin device actions preserve saved visibility and lock controls after a failed read', async t => {
+  const { page } = await site(t, { viewport: phone });
+  const state = { ok: true, dbConfigured: true, doConfigured: true, tokenConfigured: true, serverNow: statusNow,
+    presence: activePC, hidden: ['place'], stealth: false, timelineDelay: null, paused: [],
+    meta: { lastPresenceAt: statusNow - 5000, lastHealthAt: statusNow - 90000000, lastPlaceAt: null } };
+  const updates = [];
+  let fail = false;
+  await page.route('**/api/admin/session', r => r.fulfill({ json: { authenticated: true, configured: true } }));
+  await page.route('**/api/admin/status', r => {
+    if (fail) return r.fulfill({ status: 503, json: { ok: false } });
+    if (r.request().method() === 'POST') {
+      const body = r.request().postDataJSON();
+      updates.push(body);
+      if (body.action === 'set_stealth') state.stealth = body.enabled;
+      if (body.action === 'set_device') state.paused = body.enabled ? [] : [body.source];
+      if (body.action === 'set_timeline') state.timelineDelay = body.delay;
+    }
+    return r.fulfill({ json: state });
+  });
+  await page.goto(origin + '/admin/');
+  await page.click('[data-admin-tab=status]');
+  await page.waitForSelector('#device-stealth:enabled');
+  assert.match(await page.textContent('[data-device=now]'), /在线/);
+  assert.match(await page.textContent('[data-device=health]'), /超过一天/);
+  assert.ok(await page.isDisabled('#device-delay'));
+  await page.check('#device-timeline');
+  assert.equal(await page.inputValue('#device-delay'), '30');
+  await page.click('#device-save-delay');
+  await page.waitForFunction(() => document.querySelector('#device-delay-state').textContent.includes('30 分钟'));
+  await page.click('[data-device-toggle=health]');
+  await page.waitForFunction(() => document.querySelector('[data-device=health]').textContent.includes('已暂停'));
+  await page.click('#device-stealth');
+  await page.waitForFunction(() => document.querySelector('#device-stealth').textContent.includes('退出隐身'));
+  assert.equal(await page.isChecked('[data-status-vis=place]'), false);
+  assert.equal(await page.isChecked('[data-status-vis=now]'), true);
+  assert.deepEqual(updates, [
+    { action: 'set_timeline', delay: 30 },
+    { action: 'set_device', source: 'health', enabled: false },
+    { action: 'set_stealth', enabled: true },
+  ]);
+  fail = true;
+  await page.click('#adm-status-refresh-btn');
+  await page.waitForFunction(() => document.querySelector('#adm-status-badges').textContent.includes('读取失败'));
+  assert.equal(await page.locator('#status-devices :enabled').count(), 0);
+  assert.doesNotMatch(await page.textContent('#status-devices'), /Editor/);
+});
+
+test('yesterday’s timeline clears at local midnight without waiting for the next poll', async t => {
+  const { page } = await site(t);
+  await page.clock.install({ time: new Date(statusNow) });
+  const data = {
+    ...overview, serverNow: Date.parse('2026-12-31T23:59:45+08:00'), hidden: ['health', 'place'],
+    timeline: { delay: 0, spans: [{ start: 480, end: 535, category: 'coding' }] },
+  };
+  await page.route('**/api/status', r => r.fulfill({ json: data }));
+  await page.goto(origin + '/status/');
+  await page.waitForSelector('#timeline-track');
+  assert.match(await page.textContent('#timeline-label'), /编程开发/);
+  await page.clock.fastForward(16000);
+  assert.equal(await page.isVisible('#status-timeline'), false);
+  assert.equal(await page.locator('#timeline-choice option').count(), 0);
+  assert.doesNotMatch(await page.textContent('#status-timeline'), /编程开发/);
+});

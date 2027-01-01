@@ -1,4 +1,5 @@
 ---
+import StatusDevices from '../components/StatusDevices.astro';
 import BaseLayout from '../layouts/BaseLayout.astro';
 import Icon from '../components/Icon.astro';
 import ExpressiveShape from '../components/ExpressiveShape.astro';
@@ -1505,6 +1506,8 @@ import { POST_PASSWORD_MAX } from '../utils/postPolicy';
             <span class="rounded-full bg-surface-container px-3 py-1 text-on-surface-variant">读取中...</span>
           </div>
 
+          <StatusDevices />
+
           <!-- Notice Composer -->
           <form id="adm-status-notice-form" class="space-y-3 rounded-[20px] bg-surface-container p-4">
             <div class="flex items-center justify-between">
@@ -1531,18 +1534,18 @@ import { POST_PASSWORD_MAX } from '../utils/postPolicy';
           <!-- Visibility Switches -->
           <div class="space-y-3 rounded-[20px] bg-surface-container p-4">
             <div class="flex items-center justify-between">
-              <span class="text-xs font-bold text-on-surface">公开模块开关（关闭后接口返回 null）</span>
-              <button id="adm-status-save-vis-btn" type="button" disabled class="md3-btn md3-btn-tonal h-8 px-3 text-[11px] disabled:opacity-40">保存开关</button>
+              <span class="text-xs font-bold text-on-surface">公开模块</span>
+              <button id="adm-status-save-vis-btn" type="button" disabled class="md3-btn md3-btn-tonal min-h-12 px-3 text-[11px] disabled:opacity-40">保存开关</button>
             </div>
             <div class="grid gap-2.5 sm:grid-cols-3">
               {[
-                { key: 'now', label: '此刻动态 (Now)' },
-                { key: 'notice', label: '近况留言 (Notice)' },
-                { key: 'place', label: '模糊区域 (Place)' },
-                { key: 'health', label: '健康数据 (Health)' },
-                { key: 'receipt', label: '状态小票 (Receipt)' },
+                { key: 'now', label: '电脑活动' },
+                { key: 'notice', label: '近况留言' },
+                { key: 'place', label: '模糊区域' },
+                { key: 'health', label: '健康数据' },
+                { key: 'receipt', label: '状态小票' },
               ].map((sec) => (
-                <label class="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-surface-container-low px-3 py-2 text-xs font-semibold text-on-surface">
+                <label class="inline-flex min-h-12 cursor-pointer items-center gap-2 rounded-xl bg-surface-container-low px-3 py-2 text-xs font-semibold text-on-surface">
                   <input type="checkbox" data-status-vis={sec.key} disabled class="h-4 w-4 accent-primary" />
                   <span>{sec.label}</span>
                 </label>
@@ -1552,9 +1555,7 @@ import { POST_PASSWORD_MAX } from '../utils/postPolicy';
 
           <!-- Quick Privacy Clear & Sync Info -->
           <div class="flex flex-wrap items-center justify-between gap-3 rounded-[20px] bg-surface-container p-4 text-xs">
-            <div id="adm-status-sync-meta" class="space-y-1 text-on-surface-variant">
-              <p>最近上报时间读取中...</p>
-            </div>
+            <p class="text-on-surface-variant">清除当前记录后，设备下次同步时会重新显示。</p>
             <div class="flex flex-wrap gap-2">
               <button id="adm-status-clear-presence-btn" type="button" class="md3-btn md3-btn-outlined h-9 px-3 text-xs">清除在线状态</button>
               <button id="adm-status-clear-place-btn" type="button" class="md3-btn md3-btn-outlined h-9 px-3 text-xs">清除模糊位置</button>
@@ -1632,6 +1633,8 @@ import { POST_PASSWORD_MAX } from '../utils/postPolicy';
 </style>
 
 <script>
+  import { bindDevices } from '../scripts/statusDevices';
+  import type { StatusAdminPayload } from '../utils/siteStatus';
   import { isPostPlaceholder, readDraft, serializeDraft } from '../utils/postPolicy';
   const MOMENT_DRAFT_KEY = 'sonetto_admin_moment_draft_v1';
   const POST_DRAFT_KEY = 'sonetto_admin_post_draft_v1';
@@ -4382,23 +4385,15 @@ import { POST_PASSWORD_MAX } from '../utils/postPolicy';
     const admStatusNoticeInput = document.getElementById('adm-status-notice-input') as HTMLInputElement | null;
     const admStatusNoticeCurrent = document.getElementById('adm-status-notice-current');
     const admStatusSaveVisBtn = document.getElementById('adm-status-save-vis-btn') as HTMLButtonElement | null;
-    const admStatusSyncMeta = document.getElementById('adm-status-sync-meta');
+    const devices = bindDevices(studioView.querySelector<HTMLElement>('#status-devices')!, (payload, message) => {
+      void postAdminStatus(payload, message);
+    });
     const admStatusClearPresenceBtn = document.getElementById('adm-status-clear-presence-btn') as HTMLButtonElement | null;
     const admStatusClearPlaceBtn = document.getElementById('adm-status-clear-place-btn') as HTMLButtonElement | null;
     const admStatusCopyEndpointsBtn = document.getElementById('adm-status-copy-endpoints-btn') as HTMLButtonElement | null;
 
-    const fmtAdminTs = (ts: number | null) => (ts ? new Date(ts).toLocaleString('zh-CN', { hour12: false }) : '暂无');
-
-    const renderAdminStatus = (data: {
-      dbConfigured?: boolean;
-      doConfigured?: boolean;
-      tokenConfigured?: boolean;
-      notice?: { text?: string; untilMs?: number | null } | null;
-      place?: { city?: string; region?: string; latCell?: number; lonCell?: number } | null;
-      presence?: { online?: boolean; appName?: string } | null;
-      hidden?: string[];
-      meta?: { lastPresenceAt?: number | null; lastHealthAt?: number | null; lastPlaceAt?: number | null };
-    }) => {
+    const renderAdminStatus = (data: StatusAdminPayload) => {
+      devices.render(data);
       if (admStatusBadges) {
         const pill = (ok: boolean, label: string) =>
           `<span class="rounded-full px-3 py-1 ${ok ? 'bg-primary-container text-on-primary-container' : 'bg-error-container text-on-error-container'}">${escapeHtml(label)}：${ok ? '已就绪' : '未配置'}</span>`;
@@ -4411,29 +4406,23 @@ import { POST_PASSWORD_MAX } from '../utils/postPolicy';
       if (admStatusNoticeCurrent) {
         admStatusNoticeCurrent.textContent = data.notice?.text ? `当前：${data.notice.text}` : '当前无留言';
       }
-      const hiddenSet = new Set(Array.isArray(data.hidden) ? data.hidden : []);
+      const hiddenSet = new Set<string>(data.hidden);
       document.querySelectorAll<HTMLInputElement>('[data-status-vis]').forEach((input) => {
         input.checked = !hiddenSet.has(input.dataset.statusVis || '');
       });
-      if (admStatusSyncMeta) {
-        const presStr = data.presence?.online ? `在线（${escapeHtml(data.presence.appName || '活跃中')}）` : '离线';
-        const placeStr = data.place ? `${escapeHtml([data.place.city, data.place.region].filter(Boolean).join(' · ') || '已定位')} (${data.place.latCell}, ${data.place.lonCell})` : '无';
-        admStatusSyncMeta.innerHTML = `
-          <p>此刻状态：<strong>${presStr}</strong> · ${data.presence?.online ? '最近心跳' : '最近汇总'}：${escapeHtml(fmtAdminTs(data.meta?.lastPresenceAt ?? null))}</p>
-          <p>模糊区域：<strong>${placeStr}</strong> · 最近位置：${escapeHtml(fmtAdminTs(data.meta?.lastPlaceAt ?? null))}</p>
-          <p>健康数据最近同步：${escapeHtml(fmtAdminTs(data.meta?.lastHealthAt ?? null))}</p>
-        `;
-      }
     };
 
+    let statusWriting = false;
     let statusReadVersion = 0;
     const setVisibilityEnabled = (enabled: boolean) => {
+      devices.enable(enabled);
       if (admStatusSaveVisBtn) admStatusSaveVisBtn.disabled = !enabled;
       document.querySelectorAll<HTMLInputElement>('[data-status-vis]').forEach((input) => {
         input.disabled = !enabled;
       });
     };
     const loadAdminStatus = async () => {
+      if (statusWriting) return;
       const version = ++statusReadVersion;
       setVisibilityEnabled(false);
       try {
@@ -4446,17 +4435,23 @@ import { POST_PASSWORD_MAX } from '../utils/postPolicy';
         const data = await parseJsonSafe<any>(res);
         if (!res.ok || !data.ok) throw new Error(data.error || `读取失败 (${res.status})`);
         if (version !== statusReadVersion) return;
-        if (!Array.isArray(data.hidden)) throw new Error('无法确认当前公开范围，请刷新');
+        if (!Array.isArray(data.hidden) || !Array.isArray(data.paused) || typeof data.stealth !== 'boolean'
+          || !data.meta || !Number.isFinite(data.serverNow) || !('timelineDelay' in data)) throw new Error('无法确认当前公开范围，请刷新');
         renderAdminStatus(data);
         setVisibilityEnabled(data.dbConfigured === true);
       } catch (err) {
         if (version !== statusReadVersion) return;
+        devices.clear();
         if (admStatusBadges) admStatusBadges.textContent = '读取失败，公开范围已锁定。请刷新后再编辑。';
         showBanner('error', escapeHtml(err instanceof Error ? err.message : '读取实时状态失败'));
       }
     };
 
     const postAdminStatus = async (payload: Record<string, unknown>, okMsg: string) => {
+      if (statusWriting) return;
+      statusWriting = true;
+      ++statusReadVersion;
+      setVisibilityEnabled(false);
       hideBanner();
       try {
         const res = await fetch('/api/admin/status', {
@@ -4471,10 +4466,12 @@ import { POST_PASSWORD_MAX } from '../utils/postPolicy';
         const data = await parseJsonSafe<{ ok?: boolean; error?: string }>(res);
         if (!res.ok || !data.ok) throw new Error(data.error || `操作失败 (${res.status})`);
         showBanner('success', escapeHtml(okMsg));
-        await loadAdminStatus();
       } catch (err) {
         showBanner('error', escapeHtml(err instanceof Error ? err.message : '操作失败'));
+      } finally {
+        statusWriting = false;
       }
+      if (!studioView.classList.contains('hidden')) await loadAdminStatus();
     };
 
     admStatusRefreshBtn?.addEventListener('click', () => {
@@ -4538,6 +4535,8 @@ import { POST_PASSWORD_MAX } from '../utils/postPolicy';
     };
 
     const enterLogin = (missing: string[] = [], unconfigured = false) => {
+      statusReadVersion++;
+      devices.clear();
       loadingView.classList.add('hidden');
       studioView.classList.add('hidden');
       loginView.classList.remove('hidden');

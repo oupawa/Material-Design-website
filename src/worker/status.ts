@@ -1,3 +1,4 @@
+import { recordTimeline, visibleSpans, type TimelineDay } from './statusTimeline';
 import { flushActivity, foregroundStart, recordInterval, type ActivityDay } from './statusActivity';
 import { healthHistory, expireHealthHistory } from './statusHealth';
 import { DurableObject } from 'cloudflare:workers';
@@ -20,6 +21,7 @@ import {
   sanitizeHealthPayload,
   sanitizePlacePayload,
   sanitizePresencePayload,
+  type ActivitySpan,
   type ActivityRollup,
   type ReceiptActivity,
   type HealthDailyPoint,
@@ -131,6 +133,8 @@ function getEdgeCache(): Cache | null {
    eviction during 120s TTL; 0 Workers KV / 0 D1 writes on heartbeats!).
    ============================================================================ */
 interface DoPresenceStored {
+  timeline?: TimelineDay;
+  lastReportAt?: number;
   foregroundSince?: number;
   snapshot: PresenceSnapshot | null;
   lastSeq: number;
@@ -143,6 +147,8 @@ export class StatusPresenceDO extends DurableObject<StatusEnv> {
     const raw = this.ctx.storage.kv.get<DoPresenceStored>('presence_state');
     if (raw && typeof raw.lastSeq === 'number') {
       return {
+        timeline: raw.timeline,
+        lastReportAt: raw.lastReportAt,
         foregroundSince: raw.foregroundSince,
         days: raw.days ?? [],
         snapshot: raw.snapshot ?? null,
@@ -183,18 +189,25 @@ export class StatusPresenceDO extends DurableObject<StatusEnv> {
         // Keep unconfirmed totals for the next heartbeat or alarm.
       }
     }
+    if (state.timeline && state.timeline.date !== today) state.timeline = undefined;
     state.days = state.days.filter(d => d.dirty || d.date === today);
     this.writeState(state);
     if (state.snapshot || (db && state.days.some(d => d.dirty))) {
       await this.ctx.storage.setAlarm(state.snapshot ? state.snapshot.expiresAt + 1000 : now + 60_000);
+    } else if (state.timeline) {
+      await this.ctx.storage.setAlarm(endOfLocalDayMs(now) + 1000);
     }
   }
 
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
     if (request.method === 'GET' || request.method === 'HEAD') {
-      const { state, active } = this.readActive(Date.now());
-      return jsonRes({ ok: true, presence: active, lastSeq: state.lastSeq, lastRollupAt: state.lastRollupAt });
+      const now = Date.now();
+      const { state, active } = this.readActive(now);
+      const since = Number(url.searchParams.get('since'));
+      const delay = Number(url.searchParams.get('delay'));
+      const spans = since > 0 && DELAYS.includes(delay) ? visibleSpans(state.timeline, since, delay, now) : undefined;
+      return jsonRes({ ok: true, presence: active, lastReportAt: state.lastReportAt ?? null, spans });
     }
 
     const clear = request.method === 'DELETE' || url.pathname === '/clear';
@@ -203,7 +216,7 @@ export class StatusPresenceDO extends DurableObject<StatusEnv> {
     if (url.pathname === '/health') {
       return this.ctx.blockConcurrencyWhile(() => ingestHealth(this.ctx.storage, this.env, body, Date.now()));
     }
-    const parsed = body as { sequence: number; clear: boolean; snapshot: PresenceSnapshot } | null;
+    const parsed = body as { sequence: number; clear: boolean; snapshot: PresenceSnapshot; timelineSince?: number; resumedAt?: number } | null;
     if (!clear && (!parsed?.snapshot || typeof parsed.sequence !== 'number')) {
       return jsonRes({ ok: false, error: 'Invalid DO payload' }, 400);
     }
@@ -217,6 +230,13 @@ export class StatusPresenceDO extends DurableObject<StatusEnv> {
       if (sequence <= state.lastSeq) {
         return jsonRes({ ok: false, error: 'Stale sequence ignored', lastSeq: state.lastSeq }, 409);
       }
+      // Do not bridge a pause with an otherwise valid short heartbeat interval.
+      if (state.snapshot && parsed?.resumedAt && state.snapshot.updatedAt < parsed.resumedAt) {
+        state.snapshot = null;
+        state.foregroundSince = undefined;
+      }
+      state.timeline = recordTimeline(state.timeline, parsed?.timelineSince ?? null, state.snapshot, now);
+      if (!clear) state.lastReportAt = now;
       recordInterval(state.days, state.snapshot, now);
       state.lastSeq = sequence;
       const next = clear || !parsed || parsed.clear || !parsed.snapshot.online ? null : {
@@ -250,17 +270,38 @@ export class StatusPresenceDO extends DurableObject<StatusEnv> {
 /* ============================================================================
    D1 Persistence Helpers (all fail cleanly when STATUS_DB is unbound)
    ============================================================================ */
-async function readHiddenSections(db: D1Database): Promise<Set<StatusSection> | null> {
-  const hidden = new Set<StatusSection>();
+const SOURCES = ['now', 'place', 'health'] as const;
+const DELAYS = [0, 15, 30, 60, 120];
+
+// A single read resolves saved visibility, device pauses and the temporary privacy override.
+async function readAccess(db?: D1Database) {
+  const saved = new Set<StatusSection>(db ? [] : STATUS_SECTIONS);
+  const paused = new Set<StatusSection>();
+  let stealth = false;
+  let delay: number | null = null;
+  let since = 0;
+  let resumedAt = 0;
   try {
-    const res = await db.prepare('SELECT section FROM status_visibility WHERE hidden = 1').all<{ section: string }>();
-    if (!res.success || !Array.isArray(res.results)) return null;
-    for (const row of res.results) {
-      if (VALID_SECTION_SET.has(row.section)) hidden.add(row.section as StatusSection);
+    if (db) {
+      const res = await db.prepare(`
+        SELECT section AS key, CAST(hidden AS TEXT) AS value, updated_at FROM status_visibility
+        UNION ALL SELECT key, value, updated_at FROM status_meta WHERE key = 'timeline_mode'
+      `).all<{ key: string; value: string; updated_at: number }>();
+      if (!res.success || !Array.isArray(res.results)) return null;
+      for (const { key, value, updated_at } of res.results) {
+        if (['now', 'pause_now', 'stealth', 'timeline_mode'].includes(key)) since = Math.max(since, updated_at);
+        if (key === 'pause_now' && value === '0') resumedAt = updated_at;
+        if (key === 'timeline_mode' && DELAYS.some(n => String(n) === value)) delay = Number(value);
+        if (value !== '1') continue;
+        if (VALID_SECTION_SET.has(key)) saved.add(key as StatusSection);
+        if (key === 'stealth') stealth = true;
+        for (const name of SOURCES) if (key === 'pause_' + name) paused.add(name);
+      }
     }
-    return hidden;
+    const hidden = new Set<StatusSection>(stealth ? STATUS_SECTIONS : [...saved, ...paused]);
+    const timeline = delay != null && since > 0 && !hidden.has('now') ? { since, delay } : null;
+    return { hidden, saved, paused, stealth, delay, timeline, resumedAt };
   } catch {
-    // Unknown visibility is different from a successful, empty list.
     return null;
   }
 }
@@ -323,16 +364,19 @@ async function readStatusMeta(db: D1Database): Promise<{ lastPresenceAt: number 
   }
 }
 
-async function readPresenceFromDo(env: StatusEnv): Promise<PresenceSnapshot | null> {
-  if (!env.STATUS_PRESENCE_DO) return null;
+async function readDevice(env: StatusEnv, resumedAt: number, timeline: { since: number; delay: number } | null = null) {
+  const empty = { presence: null, lastReportAt: null, spans: [] as ActivitySpan[] };
+  if (!env.STATUS_PRESENCE_DO) return empty;
   try {
     const stub = env.STATUS_PRESENCE_DO.get(env.STATUS_PRESENCE_DO.idFromName('primary'));
-    const res = await stub.fetch('https://status-presence.internal/state');
-    if (!res.ok) return null;
-    const data = (await res.json()) as { presence?: PresenceSnapshot | null };
-    return data.presence ?? null;
+    const params = timeline ? '?since=' + timeline.since + '&delay=' + timeline.delay : '';
+    const res = await stub.fetch('https://status-presence.internal/state' + params);
+    if (!res.ok) return empty;
+    const data = await res.json() as { presence: PresenceSnapshot | null; lastReportAt?: number | null; spans?: ActivitySpan[] };
+    if (data.presence && data.presence.updatedAt < resumedAt) data.presence = null;
+    return data;
   } catch {
-    return null;
+    return empty;
   }
 }
 
@@ -782,14 +826,16 @@ export async function handleStatusPublicRoute(request: Request, env: StatusEnv, 
   const now = Date.now();
   const db = env.STATUS_DB;
   const configured = Boolean(db || env.STATUS_PRESENCE_DO);
-  const hiddenSet = db ? await readHiddenSections(db) : new Set<StatusSection>(STATUS_SECTIONS);
-  if (!hiddenSet) return jsonRes({ ok: false, error: 'Status temporarily unavailable' }, 503);
+  const access = await readAccess(db);
+  if (!access) return jsonRes({ ok: false, error: 'Status temporarily unavailable' }, 503);
 
+  const hiddenSet = access.hidden;
   if (path === '/api/status/summary') {
-    const [presence, notice] = await Promise.all([
-      hiddenSet.has('now') ? null : readPresenceFromDo(env),
+    const [device, notice] = await Promise.all([
+      hiddenSet.has('now') ? null : readDevice(env, access.resumedAt),
       hiddenSet.has('notice') || !db ? null : readActiveNotice(db, now),
     ]);
+    const presence = device?.presence;
     const summary: StatusSummaryPayload = {
       serverNow: now,
       presence: presence?.online ? {
@@ -924,8 +970,8 @@ export async function handleStatusPublicRoute(request: Request, env: StatusEnv, 
 
   // Default: GET /api/status overview
   const today = formatLocalDateKey(now, DEFAULT_STATUS_TZ_OFFSET_MIN);
-  const [presence, notice, place, latestHealth, topAppsRow] = await Promise.all([
-    hiddenSet.has('now') ? Promise.resolve(null) : readPresenceFromDo(env),
+  const [device, notice, place, latestHealth, topAppsRow] = await Promise.all([
+    hiddenSet.has('now') ? Promise.resolve(null) : readDevice(env, access.resumedAt, access.timeline),
     hiddenSet.has('notice') || !db ? Promise.resolve(null) : readActiveNotice(db, now),
     hiddenSet.has('place') || !db ? Promise.resolve(null) : readPlace(db, false),
     hiddenSet.has('health') || !db
@@ -963,7 +1009,8 @@ export async function handleStatusPublicRoute(request: Request, env: StatusEnv, 
     configured,
     serverNow: now,
     hidden: Array.from(hiddenSet),
-    presence,
+    presence: device?.presence ?? null,
+    ...(access.timeline ? { timeline: { delay: access.timeline.delay, spans: device?.spans ?? [] } } : {}),
     notice,
     place,
     healthToday: latestHealth?.date === today
@@ -1007,6 +1054,12 @@ export async function handleStatusIngestRoute(request: Request, env: StatusEnv, 
   const path = url.pathname.replace(/\/+$/, '');
   const now = Date.now();
 
+  // Paused sources accept no new data. Existing senders can resume without retry storms.
+  const source = path === '/api/status/ingest/presence' ? 'now' : path === '/api/status/ingest/place' ? 'place' : 'health';
+  const access = await readAccess(env.STATUS_DB);
+  if (!access) return jsonRes({ ok: false, error: 'Device settings unavailable' }, 503);
+  if (access.paused.has(source)) return jsonRes({ ok: true, paused: true }, 202);
+
   if (path === '/api/status/ingest/presence') {
     const raw = await readJsonWithLimit(request, MAX_PRESENCE_BYTES);
     if (!raw.ok) return jsonRes({ ok: false, error: raw.error }, raw.status);
@@ -1020,7 +1073,7 @@ export async function handleStatusIngestRoute(request: Request, env: StatusEnv, 
     const doRes = await stub.fetch('https://status-presence.internal/update', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(parsed.value),
+      body: JSON.stringify({ ...parsed.value, timelineSince: access.timeline?.since, resumedAt: access.resumedAt }),
     });
     const doBody = (await doRes.json()) as {
       ok?: boolean;
@@ -1070,12 +1123,12 @@ export async function handleAdminStatusRoute(request: Request, env: StatusEnv): 
   const db = env.STATUS_DB;
 
   if (request.method === 'GET') {
-    const hiddenSet = db ? await readHiddenSections(db) : new Set<StatusSection>(STATUS_SECTIONS);
-    if (!hiddenSet) return jsonRes({ ok: false, error: '无法读取公开范围，请稍后刷新' }, 503);
-    const [notice, place, presence, meta] = await Promise.all([
+    const access = await readAccess(db);
+    if (!access) return jsonRes({ ok: false, error: '无法读取公开范围，请稍后刷新' }, 503);
+    const [notice, place, device, meta] = await Promise.all([
       db ? readActiveNotice(db, now) : Promise.resolve(null),
       db ? readPlace(db, true) : Promise.resolve(null),
-      readPresenceFromDo(env),
+      readDevice(env, access.resumedAt),
       db ? readStatusMeta(db) : Promise.resolve({ lastPresenceAt: null, lastHealthAt: null, lastPlaceAt: null }),
     ]);
 
@@ -1086,9 +1139,13 @@ export async function handleAdminStatusRoute(request: Request, env: StatusEnv): 
       tokenConfigured: Boolean(env.STATUS_INGEST_TOKEN?.trim()),
       notice,
       place,
-      presence,
-      hidden: Array.from(hiddenSet),
-      meta: { ...meta, lastPresenceAt: presence?.updatedAt ?? meta.lastPresenceAt },
+      serverNow: now,
+      presence: device.presence,
+      hidden: Array.from(access.saved),
+      paused: Array.from(access.paused),
+      stealth: access.stealth,
+      timelineDelay: access.delay,
+      meta: { ...meta, lastPresenceAt: device.lastReportAt ?? device.presence?.updatedAt ?? meta.lastPresenceAt },
     };
     return jsonRes(body);
   }
@@ -1125,6 +1182,31 @@ export async function handleAdminStatusRoute(request: Request, env: StatusEnv): 
       return jsonRes({ ok: true, notice: { text, untilMs, updatedAt: now } });
     }
 
+    if (action === 'set_stealth' || action === 'set_device') {
+      if (!db) return jsonRes({ ok: false, error: '尚未配置状态存储' }, 503);
+      const source = SOURCES.find(key => body.source === key);
+      if (typeof body.enabled !== 'boolean' || (action === 'set_device' && !source)) {
+        return jsonRes({ ok: false, error: '请选择设备与开关状态' }, 400);
+      }
+      const section = action === 'set_stealth' ? 'stealth' : 'pause_' + source;
+      const value = action === 'set_stealth' ? body.enabled : !body.enabled;
+      await db.prepare(`
+        INSERT INTO status_visibility (section, hidden, updated_at) VALUES (?, ?, ?)
+        ON CONFLICT(section) DO UPDATE SET hidden = excluded.hidden, updated_at = excluded.updated_at
+        WHERE status_visibility.hidden <> excluded.hidden
+      `).bind(section, value ? 1 : 0, now).run();
+      return jsonRes({ ok: true });
+    }
+
+    if (action === 'set_timeline') {
+      if (!db) return jsonRes({ ok: false, error: '尚未配置状态存储' }, 503);
+      if (body.delay !== null && (typeof body.delay !== 'number' || !DELAYS.includes(body.delay))) {
+        return jsonRes({ ok: false, error: '不支持的延迟时间' }, 400);
+      }
+      await setStatusMeta(db, 'timeline_mode', body.delay == null ? 'off' : String(body.delay), now);
+      return jsonRes({ ok: true });
+    }
+
     if (action === 'set_visibility') {
       if (!db) return jsonRes({ ok: false, error: '尚未绑定 STATUS_DB (D1)' }, 503);
       if (!Array.isArray(body.hidden) || body.hidden.some((x) => !VALID_SECTION_SET.has(x))) {
@@ -1134,7 +1216,7 @@ export async function handleAdminStatusRoute(request: Request, env: StatusEnv): 
       const stmts = STATUS_SECTIONS.map((sec) =>
         db
           .prepare(
-            'INSERT INTO status_visibility (section, hidden, updated_at) VALUES (?, ?, ?) ON CONFLICT(section) DO UPDATE SET hidden = excluded.hidden, updated_at = excluded.updated_at'
+            'INSERT INTO status_visibility (section, hidden, updated_at) VALUES (?, ?, ?) ON CONFLICT(section) DO UPDATE SET hidden = excluded.hidden, updated_at = CASE WHEN status_visibility.hidden <> excluded.hidden THEN excluded.updated_at ELSE status_visibility.updated_at END'
           )
           .bind(sec, hidden.has(sec) ? 1 : 0, now)
       );
