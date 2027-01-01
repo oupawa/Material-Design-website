@@ -318,6 +318,12 @@ test('a previous night is dated even when sleep stages are present', async t => 
   assert.equal(await page.textContent('#status-sleep-label'), '最近睡眠');
   assert.match(await page.textContent('#status-kpi-sleep-sub'), /2026-12-27/);
   assert.equal(await page.textContent('#status-kpi-sleep'), '7h 7m');
+  assert.match(await page.textContent('#status-health-subtitle'), /手表.*2026-12-27/);
+  const info = page.getByRole('button', { name: '数据与隐私', exact: true });
+  await info.press('Enter');
+  await page.getByRole('dialog', { name: '数据与隐私' }).waitFor();
+  await page.keyboard.press('Escape');
+  assert.equal(await info.evaluate(el => el === document.activeElement), true);
 });
 
 test('private health leaves weekly activity available on demand, revoking visibility closes the receipt', async t => {
@@ -370,6 +376,8 @@ test('the overview keeps activity guesses out of the headline and respects hidde
   await page.waitForSelector('#status-overview');
   assert.equal(await page.textContent('#status-headline'), '电脑在线');
   assert.match(await page.textContent('#status-foreground'), /Editor.*42 分钟/);
+  assert.match(await page.innerText('#status-now-device'), /Test PC.*11:59 上报/);
+  assert.match(await page.innerText('#status-updated-label'), /页面更新于 12:00/);
   assert.doesNotMatch(await page.innerText('#status-overview'), /正在|Test track|CPU/);
   assert.equal(await page.getAttribute('#status-details-toggle', 'aria-expanded'), 'false');
   await page.click('#status-details-toggle');
@@ -409,6 +417,7 @@ test('new app names are literal, and missing names or places do not produce fill
   await page.click('#status-refresh-btn');
   await page.waitForFunction(() => document.querySelector('#status-headline').textContent === '电脑离线');
   assert.equal(await page.textContent('#status-foreground'), '');
+  assert.equal(await page.textContent('#status-now-device'), '');
 });
 
 test('heatmap offers touch-sized controls, date navigation and keyboard selection', async t => {
