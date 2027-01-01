@@ -420,7 +420,7 @@ test('new app names are literal, and missing names or places do not produce fill
   assert.equal(await page.textContent('#status-now-device'), '');
 });
 
-test('heatmap offers touch-sized controls, date navigation and keyboard selection', async t => {
+test('calendar offers touch-sized controls, goal switching and cross-month keyboard selection', async t => {
   const { page } = await site(t, { viewport: phone });
   await page.route('**/api/status', r => r.fulfill({ json: overview }));
   await page.route('**/api/status/health*', r => r.fulfill({ json: {
@@ -435,14 +435,30 @@ test('heatmap offers touch-sized controls, date navigation and keyboard selectio
   await cell.waitFor();
   const rect = await cell.boundingBox();
   assert.ok(rect.width >= 48 && rect.height >= 48);
+  assert.equal(await cell.getAttribute('data-note'), 'below');
+  assert.equal(await page.locator('[data-week] i').count(), 21);
+  assert.ok(await page.locator('.calendar-sheet').evaluate(el => {
+    const outer = el.closest('#status-health-details > div').getBoundingClientRect();
+    const box = el.getBoundingClientRect();
+    return box.left >= outer.left && box.right <= outer.right;
+  }));
+  await page.click('[data-goal="sleepMinutes"]');
+  assert.match(await page.textContent('#goal-count'), /睡眠 0 \/ 1 天达标/);
+  await page.click('[data-goal="exerciseMinutes"]');
+  assert.equal(await cell.getAttribute('data-note'), 'missing');
   await page.click('#heat-next');
   assert.equal(await page.textContent('#heat-selection'), '2026-12-28');
   await page.locator('.heat-cell[aria-pressed=true]').press('ArrowLeft');
   assert.equal(await page.textContent('#heat-selection'), '2026-12-27');
   await page.click('[data-health-days="371"]');
-  await page.waitForFunction(() => document.querySelectorAll('.heat-cell').length === 371);
+  await page.waitForSelector('#month-previous:enabled');
   assert.equal(await cell.getAttribute('aria-pressed'), 'true');
-  await cell.press('End');
+  assert.ok(await page.locator('.heat-cell').count() <= 31);
+  await cell.press('PageUp');
+  assert.equal(await page.textContent('#heat-selection'), '2026-11-27');
+  await page.locator('.heat-cell[aria-pressed=true]').press('Home');
+  assert.equal(await page.textContent('#heat-selection'), '2025-12-26');
+  await page.locator('.heat-cell[aria-pressed=true]').press('End');
   assert.equal(await page.textContent('#heat-selection'), history.today);
   assert.ok(await page.isDisabled('#heat-next'));
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
@@ -697,6 +713,7 @@ test('admin device actions preserve saved visibility and lock controls after a f
       if (body.action === 'set_stealth') state.stealth = body.enabled;
       if (body.action === 'set_device') state.paused = body.enabled ? [] : [body.source];
       if (body.action === 'set_timeline') state.timelineDelay = body.delay;
+      if (body.action === 'set_goals') state.goals = body.goals;
     }
     return r.fulfill({ json: state });
   });
@@ -706,6 +723,12 @@ test('admin device actions preserve saved visibility and lock controls after a f
   assert.match(await page.textContent('[data-device=now]'), /在线/);
   assert.match(await page.textContent('[data-device=health]'), /超过一天/);
   assert.ok(await page.isDisabled('#device-delay'));
+  const goal = page.locator('#device-goals input[name=steps]');
+  await goal.fill('0');
+  assert.ok(await page.isDisabled('#device-goals button'));
+  await goal.fill('9200');
+  await page.click('#device-goals button');
+  await page.waitForSelector('#device-stealth:enabled');
   await page.check('#device-timeline');
   assert.equal(await page.inputValue('#device-delay'), '30');
   await page.click('#device-save-delay');
@@ -717,6 +740,7 @@ test('admin device actions preserve saved visibility and lock controls after a f
   assert.equal(await page.isChecked('[data-status-vis=place]'), false);
   assert.equal(await page.isChecked('[data-status-vis=now]'), true);
   assert.deepEqual(updates, [
+    { action: 'set_goals', goals: { steps: 9200, sleepMinutes: 480, exerciseMinutes: 30 } },
     { action: 'set_timeline', delay: 30 },
     { action: 'set_device', source: 'health', enabled: false },
     { action: 'set_stealth', enabled: true },

@@ -1,3 +1,4 @@
+import { DEFAULT_GOALS, GOAL_KEYS, parseGoals } from '../utils/statusGoals';
 import { PRESENCE_TTL_MS, type StatusAdminPayload } from '../utils/siteStatus';
 
 const HOUR = 3_600_000;
@@ -16,6 +17,14 @@ export function bindDevices(root: HTMLElement, post: (payload: Record<string, un
   const mode = root.querySelector<HTMLSelectElement>('#device-delay')!;
   const detail = root.querySelector<HTMLElement>('#device-delay-state')!;
   const save = root.querySelector<HTMLButtonElement>('#device-save-delay')!;
+  const goalsForm = root.querySelector<HTMLFormElement>('#device-goals')!;
+  const saveGoals = goalsForm.querySelector('button')!;
+  const field = (key: string) => goalsForm.elements.namedItem(key) as HTMLInputElement;
+  const readGoals = () => parseGoals(Object.fromEntries(GOAL_KEYS.map(key => [key, field(key).valueAsNumber])));
+  const validateGoals = () => {
+    const goals = readGoals();
+    saveGoals.disabled = !unlocked || !goals || GOAL_KEYS.every(key => goals[key] === (state?.goals ?? DEFAULT_GOALS)[key]);
+  };
   let state: StatusAdminPayload | undefined;
   let readAt = 0;
   let unlocked = false;
@@ -24,6 +33,7 @@ export function bindDevices(root: HTMLElement, post: (payload: Record<string, un
     root.querySelectorAll<HTMLInputElement | HTMLButtonElement | HTMLSelectElement>('button, input, select').forEach(input => {
       input.disabled = !unlocked;
     });
+    validateGoals();
     mode.disabled = !unlocked || !timeline.checked;
     save.disabled = !unlocked || (timeline.checked ? Number(mode.value) : null) === state?.timelineDelay;
   };
@@ -74,6 +84,12 @@ export function bindDevices(root: HTMLElement, post: (payload: Record<string, un
       post({ action: 'set_device', source, enabled }, enabled ? '设备已恢复同步' : '设备同步已暂停');
     });
   });
+  goalsForm.addEventListener('input', validateGoals);
+  goalsForm.addEventListener('submit', event => {
+    event.preventDefault();
+    const goals = readGoals();
+    if (unlocked && goals && !saveGoals.disabled) post({ action: 'set_goals', goals }, '每日目标已保存');
+  });
   timeline.addEventListener('change', () => enable(unlocked));
   mode.addEventListener('change', () => enable(unlocked));
   save.addEventListener('click', () => {
@@ -85,6 +101,7 @@ export function bindDevices(root: HTMLElement, post: (payload: Record<string, un
     enable,
     render(data: StatusAdminPayload) {
       state = data;
+      for (const key of GOAL_KEYS) field(key).value = String((data.goals ?? DEFAULT_GOALS)[key]);
       readAt = Date.now();
       info.textContent = data.stealth ? '隐身中 · 所有公开模块已隐藏。设备继续同步，退出后恢复原设置。'
         : '隐身会临时隐藏全部公开内容，不改变设备与模块设置。';
@@ -99,6 +116,7 @@ export function bindDevices(root: HTMLElement, post: (payload: Record<string, un
     },
     clear() {
       state = undefined;
+      goalsForm.reset();
       enable(false);
       info.textContent = '等待刷新设备状态';
       detail.textContent = timestamp.textContent = '';

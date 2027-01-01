@@ -1,5 +1,6 @@
+import { DEFAULT_GOALS } from '../utils/statusGoals';
 import { formatLocalDateKey, inDateWindow, type ReceiptActivity, type StatusHealthPayload, type StatusOverviewPayload } from '../utils/siteStatus';
-import { metric, series, STEP_GOAL } from '../utils/statusTrends';
+import { metric, series } from '../utils/statusTrends';
 
 export type ReceiptPeriod = 'day' | 'week' | 'month';
 type Group = {
@@ -45,6 +46,7 @@ export function receiptData(ov: StatusOverviewPayload, health: StatusHealthPaylo
     groups.push({ name: '所在区域', rows: [['模糊位置', [ov.place.city, ov.place.region].filter(Boolean).join(' · ') || '已模糊定位']] });
   }
   if (selected.has('health') && !ov.hidden.includes('health') && health && !health.hidden && health.today === today) {
+    const stepGoal = health.goals?.steps ?? DEFAULT_GOALS.steps;
     const rows = inDateWindow(health.daily, today, days);
     const steps = metric(rows, 'steps');
     const sleep = metric(rows, 'sleepMinutes');
@@ -54,8 +56,8 @@ export function receiptData(ov: StatusOverviewPayload, health: StatusHealthPaylo
       watch.rows.push([days === 1 ? '今日步数' : '累计步数', count(steps.sum) + ' 步']);
       if (days > 1) watch.rows.push(['日均步数', count(steps.mean!) + ' 步 · ' + steps.days + ' 天']);
       if (days === 1) {
-        watch.share = { label: '步数目标 ' + count(STEP_GOAL), percent: Math.floor(steps.sum * 100 / STEP_GOAL) };
-        summary = steps.sum >= STEP_GOAL ? '今天走了 ' + count(steps.sum) + ' 步，达成了步数目标。' : '今天的脚步，累计 ' + count(steps.sum) + ' 步。';
+        watch.share = { label: '步数目标 ' + count(stepGoal), percent: Math.floor(steps.sum * 100 / stepGoal) };
+        summary = steps.sum >= stepGoal ? '今天走了 ' + count(steps.sum) + ' 步，达成了步数目标。' : '今天的脚步，累计 ' + count(steps.sum) + ' 步。';
       } else {
         summary = '在有记录的 ' + steps.days + ' 天里，走了 ' + count(steps.sum) + ' 步。';
         watch.chart = { label: '每日步数', points: series(rows, today, days, 'steps').map(p => p.value) };

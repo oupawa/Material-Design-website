@@ -1,3 +1,4 @@
+import { DEFAULT_GOALS, parseGoals } from '../utils/statusGoals';
 import { recordTimeline, visibleSpans, type TimelineDay } from './statusTimeline';
 import { flushActivity, foregroundStart, recordInterval, type ActivityDay } from './statusActivity';
 import { healthHistory, expireHealthHistory } from './statusHealth';
@@ -281,17 +282,21 @@ async function readAccess(db?: D1Database) {
   let delay: number | null = null;
   let since = 0;
   let resumedAt = 0;
+  let goals = DEFAULT_GOALS;
   try {
     if (db) {
       const res = await db.prepare(`
         SELECT section AS key, CAST(hidden AS TEXT) AS value, updated_at FROM status_visibility
-        UNION ALL SELECT key, value, updated_at FROM status_meta WHERE key = 'timeline_mode'
+        UNION ALL SELECT key, value, updated_at FROM status_meta WHERE key IN ('timeline_mode', 'health_goals')
       `).all<{ key: string; value: string; updated_at: number }>();
       if (!res.success || !Array.isArray(res.results)) return null;
       for (const { key, value, updated_at } of res.results) {
         if (['now', 'pause_now', 'stealth', 'timeline_mode'].includes(key)) since = Math.max(since, updated_at);
         if (key === 'pause_now' && value === '0') resumedAt = updated_at;
         if (key === 'timeline_mode' && DELAYS.some(n => String(n) === value)) delay = Number(value);
+        if (key === 'health_goals') {
+          try { goals = parseGoals(JSON.parse(value)) ?? DEFAULT_GOALS; } catch { /* Keep defaults for malformed settings. */ }
+        }
         if (value !== '1') continue;
         if (VALID_SECTION_SET.has(key)) saved.add(key as StatusSection);
         if (key === 'stealth') stealth = true;
@@ -300,7 +305,7 @@ async function readAccess(db?: D1Database) {
     }
     const hidden = new Set<StatusSection>(stealth ? STATUS_SECTIONS : [...saved, ...paused]);
     const timeline = delay != null && since > 0 && !hidden.has('now') ? { since, delay } : null;
-    return { hidden, saved, paused, stealth, delay, timeline, resumedAt };
+    return { hidden, saved, paused, stealth, delay, timeline, resumedAt, goals };
   } catch {
     return null;
   }
@@ -960,6 +965,7 @@ export async function handleStatusPublicRoute(request: Request, env: StatusEnv, 
         daily,
         sleepNights,
         heartRateToday,
+        goals: access.goals,
         records: records ?? undefined,
       };
       return jsonRes(body);
@@ -1145,6 +1151,7 @@ export async function handleAdminStatusRoute(request: Request, env: StatusEnv): 
       paused: Array.from(access.paused),
       stealth: access.stealth,
       timelineDelay: access.delay,
+      goals: access.goals,
       meta: { ...meta, lastPresenceAt: device.lastReportAt ?? device.presence?.updatedAt ?? meta.lastPresenceAt },
     };
     return jsonRes(body);
@@ -1196,6 +1203,14 @@ export async function handleAdminStatusRoute(request: Request, env: StatusEnv): 
         WHERE status_visibility.hidden <> excluded.hidden
       `).bind(section, value ? 1 : 0, now).run();
       return jsonRes({ ok: true });
+    }
+
+    if (action === 'set_goals') {
+      if (!db) return jsonRes({ ok: false, error: '尚未配置状态存储' }, 503);
+      const goals = parseGoals(body.goals);
+      if (!goals) return jsonRes({ ok: false, error: '请检查步数、睡眠与运动目标' }, 400);
+      await setStatusMeta(db, 'health_goals', JSON.stringify(goals), now);
+      return jsonRes({ ok: true, goals });
     }
 
     if (action === 'set_timeline') {

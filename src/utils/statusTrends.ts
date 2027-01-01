@@ -1,8 +1,5 @@
 import { addDaysToDateKey, inDateWindow, type HealthDailyPoint } from './siteStatus';
 
-// A display goal, independent of whether a watch has sent a reading.
-export const STEP_GOAL = 8000;
-
 export function metric(rows: HealthDailyPoint[], key: 'steps' | 'sleepMinutes' | 'exerciseMinutes') {
   const values = rows.map(d => d[key]).filter((n): n is number =>
     n != null && Number.isFinite(n) && (key === 'sleepMinutes' ? n > 0 : n >= 0));
