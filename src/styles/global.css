@@ -1897,12 +1897,23 @@ html[data-immersive="true"] .layout-shell {
   outline-offset: 2px;
 }
 
-/* Full touch targets for filters, media, feed actions and reader controls.
-   Includes queue and feed rows rendered after the initial page load. */
-:is(#music-hall-root, #music-card, #music-fullscreen-overlay, #rss-hub-root, #rss-read-root) :where(
-  button, .md3-icon-btn, .md3-btn, a.md3-chip, #music-hall-link, input[type="text"], input[type="search"],
-  [role="slider"], .music-volume-slider
-),
+/* Music controls use their compact component sizes on desktops. Keep the
+   larger hit areas on phones and devices whose primary input is touch. */
+@media (width < 40rem), (pointer: coarse) {
+  :is(#music-hall-root, #music-card, #music-fullscreen-overlay) :where(
+    button, .md3-btn, #music-hall-link, input[type="text"], input[type="search"],
+    [role="slider"], .music-volume-slider
+  ) {
+    min-width: 48px;
+    min-height: 48px;
+  }
+  #music-card .md3-icon-btn {
+    border: 6px solid transparent;
+    background-clip: padding-box;
+  }
+}
+
+:is(#rss-hub-root, #rss-read-root) :where(button, .md3-icon-btn, .md3-btn, a.md3-chip, input[type="text"], input[type="search"]),
 .md3-segmented:is([role="group"], [role="tablist"]) > button,
 .reader-floating-toolbar .md3-icon-btn {
   min-width: 48px;

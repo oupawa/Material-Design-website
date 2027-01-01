@@ -185,7 +185,7 @@ const ROOM_STATUS_PRESETS = ['Coding', 'Chilling', 'Night Owl', 'Focus', 'Vibing
             </div>
 
             <!-- Controls Row -->
-            <div class="mt-2 flex items-center justify-between">
+            <div class="mx-auto mt-2 flex w-full max-w-72 items-center justify-between">
               <button id="mh-mode-btn" type="button" class="md3-icon-btn h-10 w-10" aria-label="切换播放模式">
                 <span class="mode-repeat"><Icon name="repeat" size={20} /></span>
                 <span class="mode-shuffle hidden"><Icon name="shuffle" size={20} /></span>
@@ -366,7 +366,7 @@ const ROOM_STATUS_PRESETS = ['Coding', 'Chilling', 'Night Owl', 'Focus', 'Vibing
             type="search"
             aria-label="搜索播放队列中的曲目或歌手"
             placeholder="搜索曲目或歌手..."
-            class="min-w-0 flex-1 bg-transparent text-xs text-on-surface placeholder:text-on-surface-variant focus:outline-none"
+            class="h-8 min-w-0 flex-1 rounded-lg bg-transparent text-xs text-on-surface placeholder:text-on-surface-variant"
           />
           <button id="mh-refresh-pl-btn" type="button" class="md3-icon-btn h-8 w-8" title="刷新歌单" aria-label="刷新当前歌单">
             <Icon name="restart_alt" size={17} />
@@ -730,7 +730,7 @@ const ROOM_STATUS_PRESETS = ['Coding', 'Chilling', 'Night Owl', 'Focus', 'Vibing
     align-items: center;
     gap: 0.4rem;
     flex-shrink: 0;
-    height: 48px;
+    height: 36px;
     border-radius: 18px;
     padding: 0 clamp(0.25rem, 2vw, 1rem);
     outline-offset: -3px;

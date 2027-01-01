@@ -878,16 +878,47 @@ test('search scope selects and labels the results panel on arrow navigation', as
   assert.equal(await page.locator('#search-scope-all:focus').count(), 1);
 });
 
-test('music controls, queue actions and tabs fit narrow phones without losing state', async t => {
-  const { page } = await site(t, { viewport: { ...phone, width: 320 } });
+async function openMusicHall(page, count = 3) {
   await page.route('**/api/music/playlist*', route => route.fulfill({ json: {
-    ok: true, tracks: [1, 2, 3].map(id => ({
+    ok: true, tracks: Array.from({ length: count }, (_, i) => i + 1).map(id => ({
       id: String(id), title: 'Sample track ' + id, artist: 'Example', album: '', duration: 0,
       cover: '/images/cover-m3.jpg', src: 'https://example.invalid/' + id, lrc: '',
     })),
   } }));
   await page.goto(origin + '/music/');
   await page.waitForSelector('[data-mh-play-idx="1"]');
+}
+
+test('desktop music keeps a compact toolbar, centered playback controls and five visible tracks', async t => {
+  const { page } = await site(t);
+  await openMusicHall(page, 12);
+  const size = async selector => page.locator(selector).boundingBox();
+  assert.ok((await size('#mh-style-monet')).height <= 32);
+  assert.ok((await size('#mh-toggle-trans')).height <= 34);
+  await page.click('#music-pill-toggle');
+  const card = page.locator('#music-card[data-open=true]');
+  await card.waitFor();
+  await card.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)));
+  const panel = await card.boundingBox();
+  assert.ok(panel.height < 550);
+  assert.equal((await size('#music-collapse-btn')).width, 32);
+  assert.equal((await size('#music-play-btn')).width, 48);
+  assert.equal((await size('#music-volume-slider')).height, 24);
+  assert.equal((await size('#music-hall-link span')).height, 24);
+  const left = await size('#music-mute-btn');
+  const right = await size('#music-mode-btn');
+  assert.ok(left.x - panel.x >= 48 && panel.x + panel.width - right.x - right.width >= 48);
+  const list = await size('#music-playlist-rows');
+  const fifth = await size('[data-track-index="4"]');
+  assert.ok(fifth.y + fifth.height <= list.y + list.height);
+  await page.fill('#music-playlist-filter', 'Sample track 12');
+  await page.waitForSelector('[data-track-index="11"]');
+  assert.equal(await page.locator('[data-track-index]').count(), 1);
+});
+
+test('music controls, queue actions and tabs fit narrow phones without losing state', async t => {
+  const { page } = await site(t, { viewport: { ...phone, width: 320 } });
+  await openMusicHall(page);
   const targets = '#music-hall-root button, #mh-volume-slider, #mh-progress-track, #mh-queue-filter';
   await expectTargets(page, targets);
   const fullscreen = await page.locator('#mh-fullscreen-btn').boundingBox();

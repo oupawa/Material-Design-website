@@ -164,7 +164,7 @@ const initialLabel =
       </div>
 
       <!-- Controls -->
-      <div class="relative z-10 flex shrink-0 items-center justify-between px-4 pb-2.5 pt-0.5">
+      <div class="relative z-10 mx-auto flex w-full max-w-72 shrink-0 items-center justify-between px-4 pb-1.5 pt-0.5">
         <button id="music-mute-btn" type="button" class="md3-icon-btn h-9 w-9" aria-label="静音切换" title="静音 (Alt+M)">
           <span class="vol-on"><Icon name="volume_up" size={18} /></span>
           <span class="vol-off hidden"><Icon name="volume_off" size={18} /></span>
@@ -204,7 +204,7 @@ const initialLabel =
       </div>
 
       <!-- M3 Expressive Straight 3px Volume Slider Row -->
-      <div class="relative z-10 flex shrink-0 items-center gap-2.5 px-4 pb-3">
+      <div class="relative z-10 flex shrink-0 items-center gap-2.5 px-4 pb-2">
         <span class="text-[11px] font-semibold text-on-surface-variant">音量</span>
         <div
           id="music-volume-wrap"
@@ -242,14 +242,14 @@ const initialLabel =
       />
 
       <!-- Playlist Search, Count & Music Hall Entry -->
-      <div class="relative z-10 flex shrink-0 items-center gap-2 border-t border-outline-variant/45 bg-surface-container/90 px-3 py-2 backdrop-blur-md">
+      <div class="relative z-10 flex shrink-0 items-center gap-2 border-t border-outline-variant/45 bg-surface-container/90 px-3 py-1 backdrop-blur-md">
         <Icon name="search" size={15} class="shrink-0 text-on-surface-variant" />
         <input
           id="music-playlist-filter"
           aria-label="搜索曲目或歌手"
           type="search"
           placeholder="搜索曲目或歌手..."
-          class="min-w-0 flex-1 bg-transparent text-xs text-on-surface placeholder:text-on-surface-variant focus:outline-none"
+          class="h-8 min-w-0 flex-1 rounded-lg bg-transparent text-xs text-on-surface placeholder:text-on-surface-variant"
         />
         <span id="music-count-badge" class="m3e-tabular shrink-0 rounded-full bg-surface-container-highest px-2 py-0.5 font-mono text-[10px] font-bold text-on-surface-variant">
           --
@@ -257,9 +257,9 @@ const initialLabel =
         <a
           id="music-hall-link"
           href="/music"
-          class="inline-flex h-6 shrink-0 items-center gap-1 rounded-full bg-primary-container px-2 text-[10px] font-bold text-on-primary-container transition-opacity hover:opacity-90"
+          class="inline-flex h-8 shrink-0 items-center rounded-full transition-opacity hover:opacity-90"
         >
-          <span>Netease Music(雾</span>
+          <span class="inline-flex h-6 items-center rounded-full bg-primary-container px-2 text-[10px] font-bold text-on-primary-container">Netease Music(雾</span>
         </a>
       </div>
 
@@ -479,7 +479,7 @@ const initialLabel =
             </div>
 
             <!-- Main Transport Controls -->
-            <div class="mt-4 flex items-center justify-between">
+            <div class="mx-auto mt-4 flex w-full max-w-72 items-center justify-between">
               <button id="fs-mode-btn" type="button" class="md3-icon-btn h-10 w-10" aria-label="切换播放模式">
                 <span class="mode-repeat"><Icon name="repeat" size={20} /></span>
                 <span class="mode-shuffle hidden"><Icon name="shuffle" size={20} /></span>
