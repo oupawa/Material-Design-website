@@ -43,8 +43,11 @@ async function site(t, { viewport = desktop, prefs = {}, js = true, hasTouch = f
       if (request.resourceType() === 'script') return route.fulfill({ contentType: 'text/javascript', body: '' });
       return route.fulfill({ json: { ok: true, configured: false, enabled: false, items: [], data: [], songs: [], wallpapers: [] } });
     }
-    const file = resolve(dist, '.' + path, path.endsWith('/') ? 'index.html' : '');
-    if (!file.startsWith(dist) || !statSync(file, { throwIfNoEntry: false })?.isFile()) {
+    const candidate = resolve(dist, '.' + path, path.endsWith('/') ? 'index.html' : '');
+    if (!candidate.startsWith(dist)) return route.fulfill({ status: 404 });
+    // Match the Worker's auto-trailing-slash handling for internal links.
+    const file = statSync(candidate, { throwIfNoEntry: false })?.isDirectory() ? resolve(candidate, 'index.html') : candidate;
+    if (!statSync(file, { throwIfNoEntry: false })?.isFile()) {
       return route.fulfill({ status: 404 });
     }
     return route.fulfill({ path: file });
@@ -1069,6 +1072,101 @@ test('RSS filters reflect read status, bookmarks and refreshing the current sour
   assert.ok(reader.x + reader.width < music.x);
   await page.click('#reader-immersive-btn');
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
+});
+
+test('home links and calendar dates stay clickable beside both desktop FABs', async t => {
+  const { page } = await site(t);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  for (const width of [1280, 1440, 1536, 1600, 1024]) {
+    await page.setViewportSize({ ...desktop, width });
+    await page.goto(origin + '/');
+    await page.waitForSelector('[data-cal-key]');
+    const rail = await page.locator('.layout-shell').boundingBox();
+    const music = await page.locator('#music-pill-toggle').boundingBox();
+    const back = await page.locator('#back-to-top-fab').boundingBox();
+    assert.ok(rail.x + rail.width <= Math.min(music.x, back.x) - 12, 'FAB clearance at ' + width);
+    if (width >= 1600) assert.equal(rail.x, width - rail.x - rail.width);
+
+    const target = width === 1024
+      ? page.locator('#home-post-feed a:has([data-i18n="action.readMore"])').last()
+      : page.locator('[data-cal-key]').first();
+    await target.evaluate((el, y) => {
+      const box = el.getBoundingClientRect();
+      window.scrollBy({ top: box.y + box.height / 2 - y, behavior: 'instant' });
+    }, music.y + music.height / 2);
+    await frames(page);
+    const box = await target.boundingBox();
+    // A raw click must reach the target, without Playwright scrolling it clear.
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    if (width === 1024) {
+      await page.waitForURL('**/posts/**');
+    } else {
+      assert.ok(await page.locator('.cal-selected-list a').first().isVisible());
+      assert.equal(await page.locator('#music-pill-toggle').getAttribute('aria-expanded'), 'false');
+    }
+  }
+});
+
+test('short home feeds keep the three supporting widgets together on compact laptops', async t => {
+  const { page } = await site(t);
+  await page.goto(origin + '/');
+  await page.waitForSelector('[data-cal-key]');
+  for (const width of [1024, 1180, 1279]) {
+    await page.setViewportSize({ ...desktop, width });
+    const row = await page.locator('.sidebar-right-col').boundingBox();
+    const left = await page.locator('.sidebar-left-col').boundingBox();
+    const main = await page.locator('.layout-main-col').boundingBox();
+    assert.equal(row.y - Math.max(left.y + left.height, main.y + main.height), 24);
+    assert.equal(row.x, left.x);
+    assert.equal(row.x + row.width, main.x + main.width);
+    const tops = await page.locator('.sidebar-right-col > *').evaluateAll(nodes => nodes.map(n => n.offsetTop));
+    assert.equal(new Set(tops).size, 1);
+    await expectCompactRow(page, '#site-footer nav a', 48);
+  }
+});
+
+test('translated navigation leaves room for the brand, captions and menu labels', async t => {
+  for (const lang of ['en', 'ja']) {
+    const { page } = await site(t, { prefs: { lang } });
+    await page.goto(origin + '/archive/');
+    await page.waitForSelector('html[lang="' + lang + '"]');
+    await page.evaluate(() => document.fonts.ready);
+    for (const width of [1024, 1100, 1136, 1280]) {
+      await page.setViewportSize({ ...desktop, width });
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
+      const clipped = await page.locator('#site-brand .truncate, #site-brand .brand-caption, .nav-pill, .nav-pill [data-i18n]')
+        .evaluateAll(els => els.filter(el => el.scrollWidth > el.clientWidth + 1 ||
+          el.matches('span') && el.clientHeight > parseFloat(getComputedStyle(el).lineHeight) + 1).map(el => el.innerText));
+      assert.deepEqual(clipped, [], lang + ' at ' + width);
+    }
+    await page.setViewportSize({ ...phone, width: 320 });
+    const labels = await page.locator('.m3e-mnav-item').evaluateAll(items => items.map(item => {
+      const label = [...item.querySelectorAll('.m3e-mnav-label')].find(el => el.offsetWidth > 1);
+      return label.offsetWidth <= item.clientWidth + 1;
+    }));
+    assert.ok(labels.length && labels.every(Boolean), lang + ' mobile navigation');
+  }
+});
+
+test('mobile footer links fit one row and clear the bottom navigation', async t => {
+  const { page } = await site(t, { viewport: phone, hasTouch: true, prefs: { lang: 'ja' } });
+  await page.goto(origin + '/archive/');
+  await page.evaluate(() => document.fonts.ready);
+  const cdp = await page.context().newCDPSession(page);
+  for (const [width, bottom] of [[320, 0], [390, 34], [768, 0]]) {
+    await page.setViewportSize({ ...phone, width });
+    await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { bottom } });
+    await page.evaluate(() => window.scrollTo({ top: document.body.scrollHeight, behavior: 'instant' }));
+    await frames(page);
+    await expectCompactRow(page, '#site-footer nav a', 48);
+    await expectTargets(page, '#site-footer nav a, #site-topbar .topbar-actions button');
+    const links = await page.locator('#site-footer nav').boundingBox();
+    const bar = await page.locator('#m3-mobile-nav-bar').boundingBox();
+    const gap = bar.y - links.y - links.height;
+    assert.equal(bar.height, 64 + bottom);
+    assert.ok(Math.abs(gap - (width < 640 ? 28 : 40)) < 1, 'footer gap at ' + width + ': ' + gap);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
+  }
 });
 
 test('mobile music and back-to-top share the bars and leave scrolled content clear', async t => {
