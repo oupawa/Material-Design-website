@@ -23,6 +23,7 @@ import {
   type ActivityRollup,
   type ReceiptActivity,
   type HealthDailyPoint,
+  type HealthRecords,
   type HeartRateBucket,
   type NoticeState,
   type PlaceState,
@@ -845,7 +846,7 @@ export async function handleStatusPublicRoute(request: Request, env: StatusEnv, 
     const sleepFrom = addDaysToDateKey(today, -13);
 
     try {
-      const [dailyRes, sleepRes, hrRes] = await Promise.all([
+      const [dailyRes, sleepRes, hrRes, records] = await Promise.all([
         db
           .prepare(
             'SELECT date, steps, sleep_minutes, exercise_minutes, resting_hr FROM health_daily WHERE date BETWEEN ? AND ? ORDER BY date ASC'
@@ -860,6 +861,24 @@ export async function handleStatusPublicRoute(request: Request, env: StatusEnv, 
           .prepare('SELECT bucket_start, date, avg_bpm, min_bpm, max_bpm FROM health_heart_rate WHERE date = ? ORDER BY bucket_start ASC')
           .bind(today)
           .all<{ bucket_start: number; date: string; avg_bpm: number; min_bpm: number; max_bpm: number }>(),
+        // Keep lifetime records and the calendar month independent of the selected chart range.
+        // Count consecutive positive days only. If today hasn't synced yet, end at yesterday.
+        db.prepare(`
+          WITH RECURSIVE anchor(d) AS (
+            SELECT CASE WHEN EXISTS (SELECT 1 FROM health_daily WHERE date = ?1 AND exercise_minutes IS NOT NULL)
+              THEN ?1 ELSE date(?1, '-1 day') END
+          ), streak(d) AS (
+            SELECT date FROM health_daily WHERE date = (SELECT d FROM anchor) AND exercise_minutes > 0
+            UNION ALL
+            SELECT h.date FROM health_daily h JOIN streak s ON h.date = date(s.d, '-1 day') WHERE h.exercise_minutes > 0
+          )
+          SELECT MAX(steps) bestSteps, MAX(exercise_minutes) bestExercise,
+            (SELECT COUNT(*) FROM streak) streakDays, (SELECT d FROM anchor) streakEnd,
+            SUM(CASE WHEN date >= ?2 THEN steps END) monthSteps,
+            SUM(CASE WHEN date >= ?2 THEN exercise_minutes END) monthExercise,
+            COUNT(CASE WHEN date >= ?2 AND (exercise_minutes IS NOT NULL OR steps IS NOT NULL) THEN 1 END) monthDays
+          FROM health_daily WHERE date <= ?1
+        `).bind(today, today.slice(0, 7) + '-01').first<HealthRecords>(),
       ]);
 
       const daily: HealthDailyPoint[] = (dailyRes.results || []).map((r) => ({
@@ -895,6 +914,7 @@ export async function handleStatusPublicRoute(request: Request, env: StatusEnv, 
         daily,
         sleepNights,
         heartRateToday,
+        records: records ?? undefined,
       };
       return jsonRes(body);
     } catch {

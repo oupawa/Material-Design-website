@@ -130,7 +130,18 @@ export interface StatusOverviewPayload {
   hasAnyHealth: boolean;
 }
 
+export interface HealthRecords {
+  bestSteps: number | null;
+  bestExercise: number | null;
+  streakDays: number;
+  streakEnd: string;
+  monthSteps: number | null;
+  monthExercise: number | null;
+  monthDays: number;
+}
+
 export interface StatusHealthPayload {
+  records?: HealthRecords;
   ok: true;
   configured: boolean;
   hidden: boolean;

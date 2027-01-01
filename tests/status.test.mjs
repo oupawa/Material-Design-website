@@ -617,3 +617,64 @@ test('overview distinguishes older health, today and private rows without using 
   assert.equal(masked.hasAnyHealth, false);
   assert.equal(masked.healthToday, null);
 });
+
+async function statusModule(entry) {
+  const bundled = await build({ entryPoints: [entry], bundle: true, format: 'esm', write: false });
+  return import('data:text/javascript;base64,' + Buffer.from(bundled.outputFiles[0].contents).toString('base64'));
+}
+
+test('week comparison and sleep chart preserve gaps, zero steps and leap days', async () => {
+  const { compareWeeks, series } = await statusModule('src/utils/statusTrends.ts');
+  const rows = [
+    { date: '2024-02-16', steps: 999 }, { date: '2024-02-17', steps: 2 },
+    { date: '2024-02-24', steps: 0 }, { date: '2024-02-28', sleepMinutes: 400 },
+    { date: '2024-03-01', steps: 8, sleepMinutes: 380 }, { date: '2024-03-02', steps: 999 },
+  ];
+  const [steps, sleep, exercise] = compareWeeks(rows, '2024-03-01');
+  assert.deepEqual(steps.current, { sum: 8, days: 2, mean: 4 });
+  assert.equal(steps.delta, 2);
+  assert.equal(sleep.delta, null);
+  assert.equal(exercise.current.mean, null);
+  assert.deepEqual(series(rows, '2024-03-01', 3, 'sleepMinutes').map(p => p.value), [400, null, 380]);
+});
+
+test('health records include earlier bests and stop a streak at the first gap', async t => {
+  const mf = await createStatusWorker(t);
+  const db = await mf.getD1Database('STATUS_DB', 'status-test');
+  const { today, tomorrow, yesterday } = await fixtureDates(mf);
+  const get = async () => (await mf.dispatchFetch('https://sonetto.wiki/api/status/health?days=7')).json();
+  const insert = (date, steps, exercise) => db.prepare('INSERT INTO health_daily (date, steps, exercise_minutes, updated_at) VALUES (?, ?, ?, ?)')
+    .bind(date, steps, exercise, Date.now()).run();
+  await insert(tomorrow, 50000, 120);
+  await insert(addDaysToDateKey(today, -40), 12000, 90);
+  for (const n of [-4, -2, -1]) await insert(addDaysToDateKey(today, n), 400, 20);
+  const { daily, records } = await get();
+  assert.equal(daily.length, 3);
+  assert.equal(records.bestSteps, 12000);
+  assert.equal(records.bestExercise, 90);
+  assert.equal(records.streakDays, 2);
+  assert.equal(records.streakEnd, yesterday);
+  assert.equal(records.monthDays, daily.filter(d => d.date.startsWith(today.slice(0, 7))).length);
+  await insert(today, 600, 0);
+  const updated = (await get()).records;
+  assert.equal(updated.monthSteps, records.monthDays * 400 + 600);
+  assert.equal(updated.streakDays, 0);
+  await db.prepare("INSERT INTO status_visibility VALUES ('health', 1, 0)").run();
+  assert.equal((await get()).records, undefined);
+});
+
+test('receipt summaries and chart labels obey both switches and selected content', async () => {
+  const { receiptData } = await statusModule('src/scripts/statusReceipt.ts');
+  const ov = { serverNow: Date.parse('2026-01-01T08:00:00+08:00'), hidden: ['place'],
+    presence: { online: true, appName: 'Editor', media: { title: 'Track' } }, place: { city: 'Town' },
+    notice: { text: 'Hello' }, activeMinutesToday: 100, topAppsToday: [{ appName: 'Editor', minutes: 25 }] };
+  const health = { today: '2026-01-01', daily: [{ date: '2026-01-01', steps: 9011 }], heartRateToday: [] };
+  const draw = (...options) => receiptData(ov, health, null, 'day', new Set(options));
+  assert.equal(draw('now').groups[0].share.percent, 25);
+  assert.doesNotMatch(JSON.stringify(draw('now', 'place')), /Town|Track|Hello|9,011/);
+  assert.doesNotMatch(JSON.stringify(draw('health')), /Editor|Track|Town|Hello/);
+  ov.hidden = ['now', 'health', 'notice'];
+  assert.equal(draw('now', 'media', 'health', 'notice').groups.length, 0);
+  ov.hidden = ['receipt'];
+  assert.equal(draw('now', 'health').groups.length, 0);
+});
