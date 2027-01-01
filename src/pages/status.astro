@@ -177,6 +177,8 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
             </div>
           </div>
 
+          <section id="status-trends" class="m3e-tabular" aria-label="健康趋势和个人记录"></section>
+
           <!-- Charts Row -->
           <div class="grid gap-4 lg:grid-cols-2">
             <!-- Today Heart Rate Curve -->
@@ -475,6 +477,7 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
 </style>
 
 <script>
+  import { renderTrends } from '../scripts/statusTrends';
   import { watchStatus } from '../scripts/statusPolling';
   import { bindStatusOverview } from '../scripts/statusOverview';
   import {
@@ -648,6 +651,7 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
     const placeCoords = document.getElementById('status-place-coords');
     const mapFrame = document.getElementById('status-map-frame');
 
+    const trends = root.querySelector<HTMLElement>('#status-trends')!;
     const healthCard = document.getElementById('status-health-card');
     const healthSubtitle = document.getElementById('status-health-subtitle');
     const healthEmpty = document.getElementById('status-health-empty');
@@ -960,7 +964,7 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
 
     const renderHealth = (data: StatusHealthPayload) => {
       if (!healthEmpty || !healthBody) return;
-      const hasData = data.daily.length > 0 || data.sleepNights.length > 0 || data.heartRateToday.length > 0;
+      const hasData = data.daily.length > 0 || data.sleepNights.length > 0 || data.heartRateToday.length > 0 || data.records?.bestSteps != null || data.records?.bestExercise != null;
       healthEmpty.classList.toggle('hidden', hasData);
       healthBody.classList.toggle('hidden', !hasData);
       if (healthSubtitle) {
@@ -968,7 +972,7 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
           ? `CMF Watch Pro 2 · Health Connect · 已记录 ${data.daily.length} 天`
           : 'CMF Watch Pro 2 · Health Connect';
       }
-      const signature = JSON.stringify([data.days, data.today, data.daily, data.sleepNights, data.heartRateToday]);
+      const signature = JSON.stringify([data.days, data.today, data.daily, data.sleepNights, data.heartRateToday, data.records]);
       if (signature === healthSignature) return;
       healthSignature = signature;
       chartEvents?.abort();
@@ -977,7 +981,11 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
       const restoreHeatFocus = heatmapGrid?.contains(document.activeElement);
       const restoreHrFocus = hrChart?.contains(document.activeElement);
       const restoreSleepFocus = sleepBars?.contains(document.activeElement);
-      if (!hasData) return;
+      if (!hasData) {
+        trends.replaceChildren();
+        return;
+      }
+      renderTrends(trends, data);
 
       const byDate = new Map(data.daily.map((d) => [d.date, d]));
       const todayPoint = byDate.get(data.today) || null;
@@ -1347,7 +1355,7 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
       healthRequest?.abort();
       healthRequest = undefined;
       chartEvents?.abort();
-      for (const el of [heatmapGrid, heatmapMeta, heatmapDetail, document.getElementById('heat-selection'), hrRange, hrChart, hrDetail, sleepAvg,
+      for (const el of [trends, heatmapGrid, heatmapMeta, heatmapDetail, document.getElementById('heat-selection'), hrRange, hrChart, hrDetail, sleepAvg,
         sleepBars, sleepDetail, kpiSteps, kpiStepsSub, kpiSleep, kpiSleepSub, kpiExercise,
         kpiExerciseSub, kpiRhr, kpiRhrSub]) el?.replaceChildren();
       if (sleepLabel) sleepLabel.textContent = '昨晚睡眠';

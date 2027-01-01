@@ -571,3 +571,43 @@ test('delayed map and receipt data cannot restore revoked public sections', { ti
   assert.equal(await page.getAttribute('#status-receipt-backdrop', 'data-open'), 'false');
   assert.ok(await page.isDisabled('#status-receipt-open-btn'));
 });
+
+test('trends count synced dates and receipt customization changes the exported PNG safely', async t => {
+  const { page } = await site(t, { viewport: phone });
+  await page.addInitScript(() => {
+    window.shared = [];
+    Object.defineProperty(navigator, 'canShare', { value: () => true });
+    Object.defineProperty(navigator, 'share', { value: ({ files }) => { window.shared.push(files[0].type); } });
+  });
+  await page.route('**/api/status', r => r.fulfill({ json: { ...overview, presence: activePC } }));
+  await page.route('**/api/status/health*', r => r.fulfill({ json: { ...history,
+    daily: [...history.daily, { date: history.today, steps: 8123, exerciseMinutes: 48 }],
+    records: { bestSteps: 9022, bestExercise: 75, streakDays: 1, streakEnd: history.today, monthDays: 2, monthSteps: 12323, monthExercise: 48 },
+  } }));
+  await page.goto(origin + '/status/');
+  await page.locator('#status-health-card').scrollIntoViewIfNeeded();
+  await page.waitForSelector('#status-trends table');
+  assert.match(await page.textContent('#status-trends'), /9,022 步/);
+  assert.equal(await page.locator('#status-trends svg[role=img] circle').count(), 1);
+  await page.click('#status-receipt-open-btn');
+  const canvas = page.locator('#status-receipt-canvas');
+  assert.match(await canvas.getAttribute('aria-label'), /8,123/);
+  await page.click('#receipt-options-btn');
+  const colors = new Set();
+  for (const style of ['light', 'dark', 'retro']) {
+    await page.click('[data-paper=' + style + ']');
+    colors.add(await canvas.evaluate(c => String(c.getContext('2d').getImageData(45, 200, 1, 1).data)));
+  }
+  assert.equal(colors.size, 3);
+  await page.uncheck('[data-receipt-field=health]');
+  await page.uncheck('[data-receipt-field=media]');
+  assert.doesNotMatch(await canvas.getAttribute('aria-label'), /8,123|手表|Test track/);
+  await page.click('#receipt-options-btn');
+  const download = page.waitForEvent('download');
+  await page.click('#download-receipt-btn');
+  assert.equal((await download).suggestedFilename(), 'sonetto-status-day-2026-12-31.png');
+  await page.click('#share-receipt-btn');
+  await page.waitForFunction(() => window.shared[0] === 'image/png');
+  await page.keyboard.press('Escape');
+  assert.equal(await canvas.getAttribute('aria-label'), null);
+});

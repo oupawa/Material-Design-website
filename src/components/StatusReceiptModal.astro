@@ -1,6 +1,13 @@
 ---
 import Icon from './Icon.astro';
 import { siteConfig } from '../config';
+import { generateM3TokensFromHex, M3_SEED_PRESETS } from '../utils/m3Theme';
+
+const palettes = {
+  light: generateM3TokensFromHex(M3_SEED_PRESETS[0].hex, false),
+  dark: generateM3TokensFromHex(M3_SEED_PRESETS[1].hex, true),
+  retro: generateM3TokensFromHex(M3_SEED_PRESETS.find(p => p.id === 'warm-clay')!.hex, false, 'fidelity'),
+};
 ---
 
 <div
@@ -11,11 +18,12 @@ import { siteConfig } from '../config';
   role="dialog"
   aria-modal="true"
   aria-label="状态小票预览"
+  data-palettes={JSON.stringify(palettes, (key, value) => !key.startsWith('--md-') || /-(?:surface-container(?:-lowest|-high|-low|-highest)?|on-surface(?:-variant)?|primary(?:-container)?|tertiary|outline-variant)$/.test(key) ? value : undefined)}
   data-site-title={siteConfig.title}
   data-site-author={siteConfig.author}
 >
-  <div class="m3e-modal-surface flex max-h-[92vh] w-full max-w-md flex-col overflow-hidden rounded-[28px] bg-surface-container-high p-5 text-on-surface shadow-2xl ring-1 ring-outline-variant/45">
-    <div class="mb-3 flex items-center justify-between gap-2">
+  <div class="m3e-modal-surface flex max-h-[92dvh] w-full max-w-md flex-col overflow-hidden rounded-[28px] bg-surface-container-high p-3 sm:p-5 text-on-surface shadow-2xl ring-1 ring-outline-variant/45">
+    <div class="mb-1 flex shrink-0 items-center justify-between gap-2">
       <div class="flex items-center gap-2">
         <Icon name="receipt_long" size={20} class="text-primary" />
         <h3 class="text-base font-bold">状态小票</h3>
@@ -25,104 +33,82 @@ import { siteConfig } from '../config';
       </button>
     </div>
 
-    <!-- Period Switcher (Day / Week / Month) -->
-    <div class="mb-3 inline-flex self-start rounded-full bg-surface-container p-1" role="tablist" aria-label="小票周期">
-      <button type="button" data-receipt-period="day" role="tab" aria-selected="true" class="receipt-period-btn is-active">
-        今日
-      </button>
-      <button type="button" data-receipt-period="week" role="tab" aria-selected="false" class="receipt-period-btn">
-        近 7 天
-      </button>
-      <button type="button" data-receipt-period="month" role="tab" aria-selected="false" class="receipt-period-btn">
-        近 30 天
-      </button>
+    <div class="mb-2 flex shrink-0 flex-wrap items-center justify-between gap-1">
+      <div class="flex items-center rounded-full bg-surface-container p-1" aria-label="小票周期" role="group">
+        {(['day', 'week', 'month'] as const).map((key, i) => (
+          <button type="button" data-receipt-period={key} aria-pressed={i === 0} class="receipt-period-btn">
+            {['今日', '7 天', '30 天'][i]}
+          </button>
+        ))}
+      </div>
+      <button type="button" id="receipt-options-btn" class="receipt-period-btn text-primary" aria-expanded="false" aria-controls="receipt-options">自定义</button>
     </div>
 
-    <div class="min-h-0 flex-1 overflow-y-auto rounded-2xl bg-surface-container p-3">
-      <canvas id="status-receipt-canvas" width="900" height="1220" class="mx-auto block h-auto w-full max-w-[340px]" />
+    <div class="min-h-0 flex-auto overflow-y-auto overscroll-contain rounded-[20px] bg-surface-container" id="receipt-scroll">
+      <div id="receipt-options" class="hidden space-y-3 p-3">
+        <fieldset>
+          <legend class="text-xs font-bold">纸张样式</legend>
+          <div class="mt-1 grid grid-cols-2 gap-1">
+            {['auto', 'light', 'dark', 'retro'].map((style, i) => (
+              <button type="button" class="receipt-period-btn" data-paper={style} aria-pressed={i === 0}>
+                {['主题彩色', '浅色', '深色', '复古热敏'][i]}
+              </button>
+            ))}
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend class="text-xs font-bold">包含在图片中</legend>
+          <div class="grid grid-cols-2 gap-x-1">
+            {['now', 'media', 'health', 'notice', 'place'].map((section, i) => (
+              <label class="flex min-h-12 cursor-pointer items-center gap-2 text-xs font-semibold">
+                <input type="checkbox" data-receipt-field={section} class="h-4 w-4 accent-primary" checked={section !== 'place'} />
+                {['电脑活动', '播放信息', '手表记录', '近况留言', '模糊位置'][i]}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      </div>
+      <canvas id="status-receipt-canvas" width="900" height="1120" role="img" aria-label="状态小票" class="mx-auto block h-auto w-full max-w-[380px]" />
     </div>
 
     <p id="receipt-sync" class="mt-2 text-center text-xs text-on-surface-variant empty:hidden" role="status"></p>
-    <div class="mt-4 flex items-center gap-2">
-      <button id="download-receipt-btn" type="button" class="md3-btn md3-btn-filled md3-ripple w-full">
+    <div class="mt-3 flex shrink-0 items-center gap-2">
+      <button id="download-receipt-btn" type="button" class="md3-btn md3-btn-filled md3-ripple min-h-12 flex-1">
         <Icon name="download" size={18} />
-        <span>保存 PNG 小票</span>
+        <span>保存 PNG</span>
       </button>
+      <button id="share-receipt-btn" type="button" class="md3-btn md3-btn-tonal min-h-12 flex-1">分享长图</button>
     </div>
   </div>
 </div>
 
 <style>
   .receipt-period-btn {
-    height: 30px;
-    padding: 0 0.9rem;
+    min-width: 48px;
+    min-height: 48px;
+    padding: 0 .65rem;
     border-radius: 9999px;
-    font-size: 0.75rem;
+    font-size: .78rem;
     font-weight: 700;
-    color: var(--md-sys-color-on-surface-variant);
     cursor: pointer;
-    transition: background-color 180ms var(--md-sys-motion-emphasized),
-                color 180ms var(--md-sys-motion-emphasized);
   }
-  @media (max-width: 639px), (pointer: coarse) {
-    .receipt-period-btn { height: 48px; }
-  }
-  .receipt-period-btn:hover {
-    background-color: color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent);
-    color: var(--md-sys-color-on-surface);
-  }
-  .receipt-period-btn.is-active {
+  .receipt-period-btn:hover { background: color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent); }
+  .receipt-period-btn:active { background: color-mix(in srgb, var(--md-sys-color-on-surface) 10%, transparent); }
+  .receipt-period-btn[aria-pressed="true"] {
     background-color: var(--md-sys-color-secondary-container);
     color: var(--md-sys-color-on-secondary-container);
+  }
+  #receipt-options label[hidden], #share-receipt-btn[hidden] { display: none; }
+  @media (max-height: 520px) {
+    .m3e-modal-surface { display: block; overflow-y: auto; }
+    #receipt-scroll { overflow: visible; }
   }
 </style>
 
 <script>
   import { createFocusTrapController } from '../utils/focusTrap';
-  import { formatLocalDateKey, inDateWindow, type ReceiptActivity, type StatusHealthPayload, type StatusOverviewPayload } from '../utils/siteStatus';
-
-  type ReceiptPeriod = 'day' | 'week' | 'month';
-
-  function fmtHours(minutes: number | null | undefined): string {
-    if (minutes == null || minutes < 0) return '—';
-    const h = Math.floor(minutes / 60);
-    const m = Math.round(minutes % 60);
-    return h > 0 ? `${h}h ${m}m` : `${m}m`;
-  }
-
-  function wrapLine(ctx: CanvasRenderingContext2D, text: string, maxW: number): string[] {
-    const out: string[] = [];
-    let cur = '';
-    for (const ch of Array.from(text)) {
-      const next = cur + ch;
-      if (ctx.measureText(next).width > maxW && cur.length > 0) {
-        const chars = Array.from(cur);
-        if (/^[，。！？、；：）】》]$/u.test(ch) && chars.length > 1) {
-          cur = chars.pop()! + ch;
-          out.push(chars.join(''));
-        } else {
-          out.push(cur);
-          cur = ch;
-        }
-      } else {
-        cur = next;
-      }
-    }
-    if (cur) out.push(cur);
-    return out;
-  }
-
-  function drawDashedDivider(ctx: CanvasRenderingContext2D, x1: number, x2: number, y: number, color: string) {
-    ctx.save();
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 2.2;
-    ctx.setLineDash([8, 8]);
-    ctx.beginPath();
-    ctx.moveTo(x1, y);
-    ctx.lineTo(x2, y);
-    ctx.stroke();
-    ctx.restore();
-  }
+  import { formatLocalDateKey, type ReceiptActivity, type StatusHealthPayload, type StatusOverviewPayload } from '../utils/siteStatus';
+  import { drawReceipt, receiptData, type ReceiptPeriod } from '../scripts/statusReceipt';
 
   function setupReceiptModal() {
     const backdrop = document.getElementById('status-receipt-backdrop');
@@ -141,244 +127,55 @@ import { siteConfig } from '../config';
     let activity: ReceiptActivity | null = null;
     let pending: AbortController | undefined;
 
-    const drawReceipt = (height = 1220): void => {
-      canvas.height = height;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return;
+    const shareBtn = backdrop.querySelector<HTMLButtonElement>('#share-receipt-btn')!;
+    const options = backdrop.querySelector<HTMLElement>('#receipt-options')!;
+    const toggle = backdrop.querySelector<HTMLButtonElement>('#receipt-options-btn')!;
+    const scroll = backdrop.querySelector<HTMLElement>('#receipt-scroll')!;
+    const fields = [...backdrop.querySelectorAll<HTMLInputElement>('[data-receipt-field]')];
+    const palettes = JSON.parse(backdrop.dataset.palettes!);
+    let style = 'auto';
+    let revision = 0;
+    shareBtn.hidden = !navigator.share || !navigator.canShare;
+    const enable = (enabled: boolean) => { downloadBtn.disabled = shareBtn.disabled = !enabled; };
+    const selected = () => new Set(fields.filter(el => !el.disabled && el.checked).map(el => el.dataset.receiptField!));
+    const render = () => {
+      if (!lastOverview) return;
+      revision++;
+      const data = receiptData(lastOverview, lastHealth, activity, currentPeriod, selected());
+      drawReceipt(canvas, data, backdrop.dataset.siteTitle!, backdrop.dataset.siteAuthor!, style, palettes);
+      enable(data.groups.length > 0 && !pending);
+      if (!data.groups.length && !pending) syncLabel.textContent = '本期暂无选中内容，请更换周期或自定义内容';
+    };
 
-      const styles = getComputedStyle(document.documentElement);
-      const pick = (name: string, fallback: string) => styles.getPropertyValue(name).trim() || fallback;
-      const cPaper = pick('--md-sys-color-surface-container-lowest', 'Canvas');
-      const cBg = pick('--md-sys-color-surface-container', 'Canvas');
-      const cPrimary = pick('--md-sys-color-primary', 'LinkText');
-      const cOnPrimary = pick('--md-sys-color-on-primary', 'Canvas');
-      const cOnSurface = pick('--md-sys-color-on-surface', 'CanvasText');
-      const cMuted = pick('--md-sys-color-on-surface-variant', 'GrayText');
-      const cOutline = pick('--md-sys-color-outline-variant', 'ButtonBorder');
-      const cChip = pick('--md-sys-color-secondary-container', 'ButtonFace');
-      const cOnChip = pick('--md-sys-color-on-secondary-container', 'CanvasText');
-
-      const w = canvas.width;
-      const h = canvas.height;
-      const padX = 56;
-      const paperLeft = 42;
-      const paperRight = w - 42;
-      const paperTop = 36;
-      const paperBottom = h - 54;
-      const innerLeft = paperLeft + padX;
-      const innerRight = paperRight - padX;
-      const innerW = innerRight - innerLeft;
-
-      ctx.clearRect(0, 0, w, h);
-      ctx.fillStyle = cBg;
-      ctx.fillRect(0, 0, w, h);
-
-      // Paper shape with serrated bottom edge
-      const toothW = 24;
-      const toothH = 16;
-      ctx.save();
-      ctx.beginPath();
-      ctx.moveTo(paperLeft + 26, paperTop);
-      ctx.lineTo(paperRight - 26, paperTop);
-      ctx.quadraticCurveTo(paperRight, paperTop, paperRight, paperTop + 26);
-      ctx.lineTo(paperRight, paperBottom);
-      let tx = paperRight;
-      let dir = -1;
-      while (tx > paperLeft) {
-        const nextX = Math.max(paperLeft, tx - toothW);
-        ctx.lineTo((tx + nextX) / 2, paperBottom + (dir === -1 ? toothH : 0));
-        ctx.lineTo(nextX, paperBottom);
-        tx = nextX;
-        dir *= -1;
-      }
-      ctx.lineTo(paperLeft, paperTop + 26);
-      ctx.quadraticCurveTo(paperLeft, paperTop, paperLeft + 26, paperTop);
-      ctx.closePath();
-      ctx.fillStyle = cPaper;
-      ctx.fill();
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = cOutline;
-      ctx.stroke();
-      ctx.restore();
-
-      const siteTitle = backdrop.dataset.siteTitle || 'Sonetto_Library';
-      const siteAuthor = backdrop.dataset.siteAuthor || 'oupawa';
-      const periodLabel = currentPeriod === 'day' ? 'DAILY RECEIPT · 今日' : currentPeriod === 'week' ? 'WEEKLY RECEIPT · 近 7 天' : 'MONTHLY RECEIPT · 近 30 天';
-      const todayStr = lastHealth?.today || formatLocalDateKey(lastOverview?.serverNow ?? Date.now());
-
-      let y = paperTop + 76;
-      ctx.textAlign = 'center';
-      ctx.fillStyle = cPrimary;
-      ctx.font = '800 36px "Google Sans Flex", "Noto Sans SC", sans-serif';
-      ctx.fillText(siteTitle.toUpperCase(), w / 2, y);
-      y += 38;
-      ctx.fillStyle = cMuted;
-      ctx.font = '700 20px "Google Sans Flex", "Noto Sans SC", sans-serif';
-      ctx.fillText('STATUS RECEIPT · 个人状态小票', w / 2, y);
-      y += 34;
-
-      // Pill badge
-      ctx.font = '700 18px "Google Sans Flex", "Noto Sans SC", sans-serif';
-      const pillW = ctx.measureText(periodLabel).width + 44;
-      ctx.fillStyle = cChip;
-      ctx.beginPath();
-      ctx.roundRect((w - pillW) / 2, y - 24, pillW, 38, 19);
-      ctx.fill();
-      ctx.fillStyle = cOnChip;
-      ctx.fillText(periodLabel, w / 2, y + 1);
-      y += 46;
-
-      ctx.textAlign = 'left';
-      ctx.fillStyle = cMuted;
-      ctx.font = '600 19px ui-monospace, SFMono-Regular, Menlo, monospace';
-      ctx.fillText(`DATE: ${todayStr}`, innerLeft, y);
-      ctx.textAlign = 'right';
-      ctx.fillText(`BY ${siteAuthor}`, innerRight, y);
-      y += 28;
-      drawDashedDivider(ctx, innerLeft, innerRight, y, cOutline);
-      y += 44;
-
-      const hidden = new Set(lastOverview?.hidden || []);
-      const drawRow = (label: string, value: string, accent = false) => {
-        ctx.textAlign = 'left';
-        ctx.fillStyle = cMuted;
-        ctx.font = '600 22px "Google Sans Flex", "Noto Sans SC", sans-serif';
-        ctx.fillText(label, innerLeft, y);
-        const available = innerW - ctx.measureText(label).width - 20;
-        ctx.textAlign = 'right';
-        ctx.fillStyle = accent ? cPrimary : cOnSurface;
-        ctx.font = '800 24px ui-monospace, SFMono-Regular, Menlo, monospace';
-        ctx.fillText(value, innerRight, y, available);
-        y += 44;
+    const updateFields = () => {
+      if (!lastOverview) return;
+      const ov = lastOverview;
+      const allowed: Record<string, boolean> = {
+        now: !ov.hidden.includes('now'),
+        notice: !ov.hidden.includes('notice') && Boolean(ov.notice?.text),
+        place: !ov.hidden.includes('place') && Boolean(ov.place),
+        health: !ov.hidden.includes('health') && Boolean(lastHealth && !lastHealth.hidden),
+        media: !ov.hidden.includes('now') && currentPeriod === 'day' && Boolean(ov.presence?.media?.title)
+          && fields.find(f => f.dataset.receiptField === 'now')!.checked,
       };
-
-      // Notice
-      if (!hidden.has('notice') && lastOverview?.notice?.text) {
-        ctx.textAlign = 'left';
-        ctx.fillStyle = cPrimary;
-        ctx.font = '700 18px "Google Sans Flex", "Noto Sans SC", sans-serif';
-        ctx.fillText('NOTICE · 近况', innerLeft, y);
-        y += 32;
-        ctx.fillStyle = cOnSurface;
-        ctx.font = '600 24px "Google Sans Flex", "Noto Sans SC", sans-serif';
-        const lines = wrapLine(ctx, lastOverview.notice.text, innerW).slice(0, 2);
-        for (const line of lines) {
-          ctx.fillText(line, innerLeft, y);
-          y += 34;
-        }
-        y += 8;
-        drawDashedDivider(ctx, innerLeft, innerRight, y, cOutline);
-        y += 42;
+      for (const input of fields) {
+        input.parentElement!.hidden = input.disabled = !allowed[input.dataset.receiptField!];
       }
+    };
 
-      // Now / Presence
-      if (!hidden.has('now')) {
-        const p = lastOverview?.presence;
-        ctx.textAlign = 'left';
-        ctx.fillStyle = cPrimary;
-        ctx.font = '700 18px "Google Sans Flex", "Noto Sans SC", sans-serif';
-        ctx.fillText('PRESENCE · 此刻', innerLeft, y);
-        y += 38;
-        drawRow('当前状态', p?.online ? 'ONLINE · 在线' : 'OFFLINE · 离线', Boolean(p?.online));
-        if (p?.online && p.appName) drawRow('前景应用', p.appName);
-        if (p?.online && p.media?.title) {
-          const shortTitle = Array.from(p.media.title).slice(0, 14).join('');
-          drawRow(p.media.playing ? '正在播放' : '已暂停', shortTitle + (Array.from(p.media.title).length > 14 ? '…' : ''));
-        }
-        if (currentPeriod !== 'day' && activity) {
-          const { activeMinutes, topApp } = activity[currentPeriod];
-          if (activeMinutes > 0) drawRow('活跃时长', fmtHours(activeMinutes));
-          if (topApp) drawRow('最常使用', `${topApp.name} (${fmtHours(topApp.minutes)})`);
-        }
-        y += 6;
-        drawDashedDivider(ctx, innerLeft, innerRight, y, cOutline);
-        y += 42;
-      }
-
-      // Place
-      if (!hidden.has('place') && lastOverview?.place) {
-        const pl = lastOverview.place;
-        const loc = [pl.city, pl.region].filter(Boolean).join(' · ') || `${pl.latCell.toFixed(1)}, ${pl.lonCell.toFixed(1)}`;
-        ctx.textAlign = 'left';
-        ctx.fillStyle = cPrimary;
-        ctx.font = '700 18px "Google Sans Flex", "Noto Sans SC", sans-serif';
-        ctx.fillText('PLACE · 所在区域 (~10 KM)', innerLeft, y);
-        y += 38;
-        drawRow('当前城市', loc);
-        y += 6;
-        drawDashedDivider(ctx, innerLeft, innerRight, y, cOutline);
-        y += 42;
-      }
-
-      // Health summary
-      if (!hidden.has('health')) {
-        ctx.textAlign = 'left';
-        ctx.fillStyle = cPrimary;
-        ctx.font = '700 18px "Google Sans Flex", "Noto Sans SC", sans-serif';
-        ctx.fillText('HEALTH · CMF WATCH PRO 2', innerLeft, y);
-        y += 38;
-
-        const allDaily = lastHealth?.daily || [];
-        if (currentPeriod === 'day') {
-          const td = lastOverview?.healthToday || allDaily.find((d) => d.date === todayStr) || null;
-          drawRow('今日步数', td?.steps != null ? td.steps.toLocaleString('en-US') : '—', td?.steps != null);
-          drawRow('睡眠时长', fmtHours(td?.sleepMinutes));
-          drawRow('运动时长', td?.exerciseMinutes != null ? `${td.exerciseMinutes} min` : '—');
-          if (td?.restingHr != null) drawRow('静息心率', `${Math.round(td.restingHr)} bpm`);
-        } else {
-          const winDays = currentPeriod === 'week' ? 7 : 30;
-          const cut = inDateWindow(allDaily, todayStr, winDays);
-          const stepDays = cut.filter((d) => d.steps != null);
-          const totalSteps = stepDays.reduce((a, b) => a + (b.steps || 0), 0);
-          const avgSteps = stepDays.length ? Math.round(totalSteps / stepDays.length) : 0;
-          const sleepDays = cut.filter((d) => d.sleepMinutes != null && d.sleepMinutes > 0);
-          const avgSleep = sleepDays.length ? Math.round(sleepDays.reduce((a, b) => a + (b.sleepMinutes || 0), 0) / sleepDays.length) : 0;
-          const exTotal = cut.reduce((a, b) => a + (b.exerciseMinutes || 0), 0);
-          drawRow(`总步数 (${stepDays.length}天)`, stepDays.length ? totalSteps.toLocaleString('en-US') : '—', stepDays.length > 0);
-          drawRow('日均步数', stepDays.length ? avgSteps.toLocaleString('en-US') : '—');
-          drawRow('日均睡眠', sleepDays.length ? fmtHours(avgSleep) : '—');
-          drawRow('累计运动', cut.some(d => d.exerciseMinutes != null) ? `${exTotal} min` : '—');
-        }
-        y += 10;
-        drawDashedDivider(ctx, innerLeft, innerRight, y, cOutline);
-        y += 42;
-      }
-
-      // Decorative barcode strip
-      // Measure the final divider before placing the footer, including wrapped notices.
-      const required = Math.ceil(y + 12 + 145 + 54);
-      if (required > h) return drawReceipt(required);
-      const barY = paperBottom - 145;
-      ctx.fillStyle = cOnSurface;
-      let bx = innerLeft + 30;
-      const barMax = innerRight - 30;
-      let seed = todayStr.split('').reduce((acc, ch) => acc * 31 + ch.charCodeAt(0), currentPeriod.length * 17);
-      while (bx < barMax) {
-        seed = (seed * 1103515245 + 12345) >>> 0;
-        const bw = (seed % 4) + 2;
-        const gap = ((seed >>> 4) % 4) + 2;
-        if (bx + bw <= barMax) ctx.fillRect(bx, barY, bw, 46);
-        bx += bw + gap;
-      }
-
-      ctx.textAlign = 'center';
-      ctx.fillStyle = cMuted;
-      ctx.font = '700 18px ui-monospace, SFMono-Regular, Menlo, monospace';
-      ctx.fillText('SONETTO.WIKI / STATUS', w / 2, barY + 78);
-
-      // Primary stamp badge in footer
-      ctx.fillStyle = cPrimary;
-      ctx.beginPath();
-      ctx.arc(paperRight - 72, paperTop + 72, 22, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = cOnPrimary;
-      ctx.font = '800 18px "Google Sans Flex", sans-serif';
-      ctx.fillText('S', paperRight - 72, paperTop + 79);
+    const showOptions = (open: boolean) => {
+      options.classList.toggle('hidden', !open);
+      toggle.setAttribute('aria-expanded', String(open));
+      toggle.textContent = open ? '看预览' : '自定义';
+      scroll.scrollTop = 0;
     };
 
     const trap = createFocusTrapController(backdrop);
 
     const open = (overview: StatusOverviewPayload | null, health: StatusHealthPayload | null) => {
+      if (!overview || overview.hidden.includes('receipt')) return;
+      fields.find(field => field.dataset.receiptField === 'place')!.checked = false;
+      showOptions(false);
       lastOverview = overview;
       lastHealth = health;
       backdrop.setAttribute('data-open', 'true');
@@ -395,6 +192,8 @@ import { siteConfig } from '../config';
       backdrop.setAttribute('data-open', 'false');
       backdrop.setAttribute('aria-hidden', 'true');
       trap.deactivate();
+      revision++;
+      canvas.removeAttribute('aria-label');
       lastOverview = null;
       lastHealth = null;
       canvas.getContext('2d')?.clearRect(0, 0, canvas.width, canvas.height);
@@ -406,12 +205,12 @@ import { siteConfig } from '../config';
       pending?.abort();
       pending = undefined;
       syncLabel.textContent = '';
-      downloadBtn.disabled = false;
-      drawReceipt();
-      if (!lastOverview || activity || currentPeriod === 'day' || lastOverview.hidden.includes('now')) return;
+      updateFields();
+      render();
+      if (!lastOverview || activity || currentPeriod === 'day' || !selected().has('now')) return;
       const request = pending = new AbortController();
       const timer = window.setTimeout(() => request.abort(), 12_000);
-      downloadBtn.disabled = true;
+      enable(false);
       syncLabel.textContent = '正在汇总电脑活动…';
       try {
         const res = await fetch('/api/status/activity', { cache: 'no-store', signal: request.signal });
@@ -425,14 +224,15 @@ import { siteConfig } from '../config';
         if (!result.ok || !result.week || !result.month) throw new Error('activity');
         activity = result;
         syncLabel.textContent = '';
-        drawReceipt();
+        pending = undefined;
+        render();
       } catch {
         if (pending === request) syncLabel.textContent = '电脑统计暂不可用，切换周期可重试';
       } finally {
         window.clearTimeout(timer);
         if (pending === request) {
           pending = undefined;
-          downloadBtn.disabled = false;
+          render();
         }
       }
     };
@@ -465,24 +265,51 @@ import { siteConfig } from '../config';
         currentPeriod = p;
         backdrop.querySelectorAll<HTMLButtonElement>('[data-receipt-period]').forEach((el) => {
           const active = el === btn;
-          el.classList.toggle('is-active', active);
-          el.setAttribute('aria-selected', active ? 'true' : 'false');
+          el.setAttribute('aria-pressed', String(active));
         });
         void refreshReceipt();
       }, { signal });
     });
 
-    downloadBtn?.addEventListener('click', () => {
-      const todayStr = lastHealth?.today || formatLocalDateKey(lastOverview?.serverNow ?? Date.now());
+    toggle.addEventListener('click', () => showOptions(options.classList.contains('hidden')), { signal });
+    fields.forEach(field => field.addEventListener('change', () => void refreshReceipt(), { signal }));
+    backdrop.querySelectorAll<HTMLButtonElement>('[data-paper]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        style = btn.dataset.paper!;
+        backdrop.querySelectorAll('[data-paper]').forEach(el => el.setAttribute('aria-pressed', String(el === btn)));
+        render();
+      }, { signal });
+    });
+
+    const filename = () => `sonetto-status-${currentPeriod}-${formatLocalDateKey(lastOverview!.serverNow)}.png`;
+    const save = () => {
+      if (!lastOverview || downloadBtn.disabled) return;
       const a = document.createElement('a');
-      a.download = `sonetto-status-${currentPeriod}-${todayStr}.png`;
+      a.download = filename();
       a.href = canvas.toDataURL('image/png');
       a.click();
+    };
+    downloadBtn.addEventListener('click', save, { signal });
+    shareBtn.addEventListener('click', () => {
+      const version = revision;
+      canvas.toBlob(async blob => {
+        if (!lastOverview || version !== revision || shareBtn.disabled) return;
+        if (!blob) return save();
+        try {
+          const files = [new File([blob], filename(), { type: 'image/png' })];
+          if (!navigator.canShare?.({ files })) return save();
+          await navigator.share({ files });
+        } catch (e) {
+          if (e instanceof DOMException && e.name === 'AbortError') return;
+          if (version === revision) syncLabel.textContent = '无法调用系统分享，请保存 PNG 后分享';
+        }
+      }, 'image/png');
     }, { signal });
 
     document.addEventListener('astro:before-swap', () => {
       pending?.abort();
       pending = undefined;
+      revision++;
       ac.abort();
       trap.deactivate();
     }, { once: true });
