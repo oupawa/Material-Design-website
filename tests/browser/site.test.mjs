@@ -19,8 +19,8 @@ before(async () => {
 after(async () => browser?.close());
 
 // Serve only the static build. No production accounts, network APIs, audio or models.
-async function site(t, { viewport = desktop, prefs = {}, js = true, shortcuts = true } = {}) {
-  const context = await browser.newContext({ viewport, serviceWorkers: 'block', javaScriptEnabled: js });
+async function site(t, { viewport = desktop, prefs = {}, js = true, hasTouch = false, shortcuts = true } = {}) {
+  const context = await browser.newContext({ viewport, hasTouch, serviceWorkers: 'block', javaScriptEnabled: js });
   const page = await context.newPage();
   page.setDefaultTimeout(8000);
   const errors = [];
@@ -435,6 +435,7 @@ test('calendar offers touch-sized controls, goal switching and cross-month keybo
   await cell.waitFor();
   const rect = await cell.boundingBox();
   assert.ok(rect.width >= 48 && rect.height >= 48);
+  await expectTargets(page, '#status-health-toggle, [data-health-days], #status-calendar .md3-icon-btn');
   assert.equal(await cell.getAttribute('data-note'), 'below');
   assert.equal(await page.locator('[data-week] i').count(), 21);
   assert.ok(await page.locator('.calendar-sheet').evaluate(el => {
@@ -729,6 +730,7 @@ test('timeline can be explored by touch or keyboard, then cleared on privacy cha
   const track = page.locator('#timeline-track');
   await track.waitFor();
   assert.match(await page.textContent('#timeline-delay'), /30 分钟/);
+  await expectTargets(page, '#timeline-prev, #timeline-choice, #timeline-next');
   const choice = page.locator('#timeline-choice');
   assert.equal(await choice.inputValue(), '570');
   await track.press('ArrowLeft');
@@ -771,6 +773,8 @@ test('admin device actions preserve saved visibility and lock controls after a f
   assert.match(await page.textContent('[data-device=now]'), /在线/);
   assert.match(await page.textContent('[data-device=health]'), /超过一天/);
   assert.ok(await page.isDisabled('#device-delay'));
+  await expectTargets(page, '#status-devices button, #device-delay');
+  await expectCompactRow(page, '#device-delay, #device-save-delay', 48);
   const goal = page.locator('#device-goals input[name=steps]');
   await goal.fill('0');
   assert.ok(await page.isDisabled('#device-goals button'));
@@ -827,6 +831,66 @@ async function expectTargets(page, selector) {
   assert.ok(targets.length > 0, selector);
   assert.deepEqual(targets.filter(([, w, h]) => w < 48 || h < 48), []);
 }
+
+async function expectCompactRow(page, selector, maxHeight, maxGap = 12) {
+  const buttons = await page.locator(selector).evaluateAll(items => items.map(el => {
+    const { top, left, height, right } = el.getBoundingClientRect();
+    return { center: top + height / 2, left, height, right };
+  }));
+  assert.ok(buttons.length >= 2, selector);
+  for (const [i, box] of buttons.entries()) {
+    assert.ok(box.height >= 32 && box.height <= maxHeight, selector);
+    assert.ok(Math.abs(box.center - buttons[0].center) < 1, selector + ' wrapped');
+    if (i) {
+      const gap = box.left - buttons[i - 1].right;
+      assert.ok(gap >= 0 && gap <= maxGap, selector + ' gap: ' + gap);
+    }
+  }
+}
+
+test('desktop filters and segmented choices stay compact across pages and settings', async t => {
+  const { page } = await site(t);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto(origin + '/');
+  await expectCompactRow(page, '#home-category-chips .filter-chip, #home-layout-switcher button', 36, 16);
+  await page.click('#open-settings-btn');
+  await page.waitForSelector('#settings-sheet-tabs');
+  await expectCompactRow(page, '#settings-sheet-tabs button', 36);
+  for (const path of ['gallery', 'anime', 'sponsor']) {
+    await page.goto(origin + '/' + path + '/');
+    await expectCompactRow(page, 'main .md3-segmented[role] > button', 36);
+  }
+});
+
+test('desktop status groups date navigation, period choices and receipt actions', async t => {
+  const { page } = await site(t);
+  await page.route('**/api/status', r => r.fulfill({ json: overview }));
+  await page.route('**/api/status/health*', r => r.fulfill({ json: history }));
+  await page.goto(origin + '/status/');
+  await page.click('#status-health-toggle');
+  await page.waitForSelector('.heat-cell');
+  await expectCompactRow(page, '[data-health-days]', 36);
+  await expectCompactRow(page, '#heat-previous, #heat-next', 40, 164);
+  await page.click('#status-receipt-open-btn');
+  await page.click('#receipt-options-btn');
+  await expectCompactRow(page, '[data-receipt-period], #receipt-options-btn', 36);
+  await expectCompactRow(page, '[data-paper]', 36);
+});
+
+test('touch tablets keep full hit boxes around smaller chips and selected segments', async t => {
+  const { page } = await site(t, { viewport: { width: 820, height: 1024 }, hasTouch: true });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto(origin + '/gallery/');
+  await expectTargets(page, '#gallery-section-tabs button, #gallery-cat-filters .filter-chip');
+  await page.tap('#gallery-tab-r1999');
+  await page.waitForSelector('#gallery-tab-r1999[aria-selected=true]');
+  await expectTargets(page, '#r1999-orient-filters button, #r1999-refresh-btn');
+  const paintHeight = await page.locator('#gallery-section-tabs .m3e-seg-indicator').evaluate(el => {
+    const css = getComputedStyle(el);
+    return el.offsetHeight - parseFloat(css.borderTopWidth) - parseFloat(css.borderBottomWidth);
+  });
+  assert.equal(paintHeight, 36);
+});
 
 test('archive chips keep label, results and keyboard state aligned across links and resets', async t => {
   const { page } = await site(t, { viewport: phone });
@@ -921,6 +985,7 @@ test('music controls, queue actions and tabs fit narrow phones without losing st
   await openMusicHall(page);
   const targets = '#music-hall-root button, #mh-volume-slider, #mh-progress-track, #mh-queue-filter';
   await expectTargets(page, targets);
+  await expectCompactRow(page, '#mh-workspace-tabs button', 48);
   const fullscreen = await page.locator('#mh-fullscreen-btn').boundingBox();
   const ambient = await page.locator('#mh-style-ambient').boundingBox();
   assert.ok(Math.abs(fullscreen.y - ambient.y) < 3);
@@ -948,14 +1013,37 @@ test('music controls, queue actions and tabs fit narrow phones without losing st
   await expectUnlocked(page);
 });
 
-test('RSS filters reflect read status, bookmarks and refreshing the current source', async t => {
-  const { page } = await site(t, { viewport: phone });
+async function mockRssFeed(page) {
   await page.route('**/api/rss-feed*', route => route.fulfill({ json: {
     ok: true, title: 'Example', items: [1, 2].map(n => ({
       title: 'Issue ' + n, link: 'https://example.invalid/' + n, pubDate: '', summary: 'Example', cover: '',
       contentHtml: '<h2>Title</h2>' + '<p>Testing the reading toolbar.</p>'.repeat(40),
     })),
   } }));
+}
+
+test('RSS and article actions stay together on desktop and narrow phones', async t => {
+  const { page } = await site(t);
+  await mockRssFeed(page);
+  for (const width of [1440, 390, 320]) {
+    const mobile = width < 640;
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto(origin + '/rss/');
+    await page.waitForSelector('[data-bm-idx="0"]');
+    await expectCompactRow(page, '#rss-filter-chips button, #rss-mark-all-read-btn', mobile ? 48 : 36);
+    await expectCompactRow(page, '#rss-feed-stage article .md3-btn', mobile ? 48 : 40);
+    for (const path of ['/rss/read/?issue=0', '/posts/hello-world/']) {
+      await page.goto(origin + path);
+      await page.waitForSelector('.reader-actions');
+      await expectCompactRow(page, '.reader-actions .md3-btn', mobile ? 48 : 36);
+      if (mobile) await expectTargets(page, '.reader-actions .md3-btn');
+    }
+  }
+});
+
+test('RSS filters reflect read status, bookmarks and refreshing the current source', async t => {
+  const { page } = await site(t, { viewport: phone });
+  await mockRssFeed(page);
   await page.goto(origin + '/rss/');
   await page.waitForSelector('[data-bm-idx="0"]');
   await expectTargets(page, '#rss-hub-root button, #rss-hub-root a');

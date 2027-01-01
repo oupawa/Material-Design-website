@@ -7,9 +7,9 @@ const names = { steps: '步数', sleepMinutes: '睡眠', exerciseMinutes: '运�
 
 <section id="status-calendar" class="m3e-tabular grid min-w-0 gap-4 lg:grid-cols-2" aria-label="活动日历与每日目标">
   <div class="calendar-sheet min-w-0 rounded-[24px] bg-surface-container p-1 sm:p-4">
-    <div class="flex items-center gap-1 px-1">
+    <div class="flex items-center gap-0.5 px-1">
       <h3 id="calendar-month" class="mr-auto pl-2 text-lg font-bold text-on-surface"></h3>
-      <button id="calendar-today" type="button" class="md3-btn h-12 px-3 text-sm font-semibold text-primary">今天</button>
+      <button id="calendar-today" type="button" class="md3-btn h-9 px-3 text-sm font-semibold text-primary">今天</button>
       <button id="month-previous" type="button" class="md3-icon-btn" aria-label="上个月"><Icon name="chevron_left" size={22} /></button>
       <button id="month-next" type="button" class="md3-icon-btn" aria-label="下个月"><Icon name="chevron_right" size={22} /></button>
     </div>
@@ -24,9 +24,9 @@ const names = { steps: '步数', sleepMinutes: '睡眠', exerciseMinutes: '运�
     </div>
   </div>
   <div class="flex min-w-0 flex-col justify-center gap-3">
-    <div class="flex items-center justify-between gap-2">
+    <div class="flex items-center justify-center gap-2">
       <button id="heat-previous" type="button" class="md3-icon-btn tonal" aria-label="前一天"><Icon name="chevron_left" size={20} /></button>
-      <h3 id="heat-selection" aria-live="polite" class="text-lg font-bold text-on-surface"></h3>
+      <h3 id="heat-selection" aria-live="polite" class="min-w-36 text-center text-lg font-bold text-on-surface"></h3>
       <button id="heat-next" type="button" class="md3-icon-btn tonal" aria-label="后一天"><Icon name="chevron_right" size={20} /></button>
     </div>
     <div id="status-heatmap-detail" class="m3e-seg-group" role="group" aria-label="选择日历显示的目标">
@@ -53,7 +53,7 @@ const names = { steps: '步数', sleepMinutes: '睡眠', exerciseMinutes: '运�
 </section>
 
 <style>
-  #status-calendar .md3-icon-btn { width: 48px; height: 48px; flex-shrink: 0; }
+  #status-calendar .md3-icon-btn { width: 36px; height: 36px; flex-shrink: 0; }
   #status-calendar button:disabled { opacity: 0.38; }
   #status-heatmap-detail { touch-action: pan-y pinch-zoom; }
   #status-heatmap-detail [aria-pressed="true"] { border-radius: 20px; }

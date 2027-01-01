@@ -7,13 +7,13 @@ const devices = [
   { key: 'health', name: 'CMF Watch Pro 2', icon: 'monitor_heart' },
 ];
 ---
-<section id="status-devices" aria-labelledby="device-title" class="space-y-4">
+<section id="status-devices" aria-labelledby="device-title" class="compact-controls space-y-4">
   <div class="flex flex-wrap items-center justify-between gap-3 rounded-[22px] bg-secondary-container p-4 text-on-secondary-container">
     <div class="min-w-0 flex-1 basis-52">
       <h3 id="device-title" class="text-sm font-bold">设备与同步</h3>
       <p id="device-privacy" role="status" class="mt-1 text-xs leading-relaxed">正在读取公开范围…</p>
     </div>
-    <button type="button" id="device-stealth" disabled class="md3-btn md3-btn-filled min-h-12 text-xs font-bold disabled:opacity-50">
+    <button type="button" id="device-stealth" disabled class="md3-btn md3-btn-filled h-10 px-4 text-xs font-bold disabled:opacity-50">
       <Icon name="visibility_off" size={18} /><span>一键隐身</span>
     </button>
   </div>
@@ -30,22 +30,24 @@ const devices = [
             </div>
             <p data-device-time class="mt-1 break-words text-pretty text-xs leading-relaxed text-on-surface-variant"></p>
           </div>
-          <button type="button" data-device-toggle={key} disabled class="md3-btn md3-btn-tonal ml-auto min-h-12 px-3 text-xs font-semibold disabled:opacity-40">暂停同步</button>
+          <button type="button" data-device-toggle={key} disabled class="md3-btn md3-btn-tonal ml-auto h-9 px-3 text-xs font-semibold disabled:opacity-40">暂停同步</button>
         </div>
       ))}
     </div>
     <p class="mt-2 px-1 text-xs leading-relaxed text-on-surface-variant">暂停后不再接收这台设备的新数据，同时隐藏对应模块。恢复后仍遵循下方的公开设置。</p>
   </div>
   <div class="space-y-2 rounded-[20px] bg-surface-container p-4">
-    <div class="flex flex-wrap items-center gap-3">
-      <label class="flex min-h-12 flex-1 basis-36 cursor-pointer items-center gap-2 text-sm font-bold">
+    <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <label class="flex min-h-10 max-sm:min-h-12 pointer-coarse:min-h-12 cursor-pointer items-center gap-2 text-sm font-bold">
         <input id="device-timeline" type="checkbox" disabled class="h-4 w-4 accent-primary" />
         今日活动时间轴
       </label>
-      <select id="device-delay" aria-label="时间轴展示延迟" disabled class="h-12 rounded-[16px] bg-surface-container-low px-3 text-xs font-bold text-on-surface">
-        {[30, 0, 15, 60, 120].map(n => <option value={n}>{n ? '延迟 ' + n + ' 分钟' : '每 5 分钟汇总'}</option>)}
-      </select>
-      <button type="button" id="device-save-delay" disabled class="md3-btn md3-btn-tonal min-h-12 px-3 text-xs disabled:opacity-40">保存时间轴</button>
+      <div class="flex flex-wrap items-center gap-2">
+        <select id="device-delay" aria-label="时间轴展示延迟" disabled class="h-10 max-sm:h-12 pointer-coarse:h-12 rounded-[16px] bg-surface-container-low px-3 text-xs font-bold text-on-surface">
+          {[30, 0, 15, 60, 120].map(n => <option value={n}>{n ? '延迟 ' + n + ' 分钟' : '每 5 分钟汇总'}</option>)}
+        </select>
+        <button type="button" id="device-save-delay" disabled class="md3-btn md3-btn-tonal h-10 px-3 text-xs disabled:opacity-40">保存时间轴</button>
+      </div>
     </div>
     <p id="device-delay-state" class="text-xs font-semibold text-primary"></p>
     <p class="text-xs leading-relaxed text-on-surface-variant max-sm:pr-4">只记录当天的活动分类，不含应用名称、窗口标题和播放内容。修改延迟或恢复公开后重新开始记录，建议延迟 30 分钟。延迟仅对时间轴生效。</p>
@@ -63,7 +65,7 @@ const devices = [
     </div>
     <div class="flex flex-wrap items-center justify-between gap-3">
       <p class="flex-1 basis-48 text-xs leading-relaxed text-on-surface-variant">目标随健康模块一起公开，修改后会按新目标重新计算历史达标情况。</p>
-      <button type="submit" class="md3-btn md3-btn-tonal min-h-12 text-sm disabled:opacity-40" disabled>保存目标</button>
+      <button type="submit" class="md3-btn md3-btn-tonal h-10 px-4 text-sm disabled:opacity-40" disabled>保存目标</button>
     </div>
   </form>
 </section>
