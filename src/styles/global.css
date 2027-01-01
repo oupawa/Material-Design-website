@@ -1897,28 +1897,98 @@ html[data-immersive="true"] .layout-shell {
   outline-offset: 2px;
 }
 
-/* Music controls use their compact component sizes on desktops. Keep the
-   larger hit areas on phones and devices whose primary input is touch. */
+/* A compact choice can still have a full touch target. Keep the painted
+   segment and its moving indicator the same size, including before JS loads. */
+.md3-segmented[role] {
+  gap: 2px;
+}
+.md3-segmented[role] > button {
+  min-width: 40px;
+  min-height: 34px;
+  padding: 4px 12px;
+}
+.reader-actions {
+  gap: 2px;
+  padding: 4px;
+}
+.reader-floating-toolbar .md3-icon-btn {
+  min-width: 48px;
+  min-height: 48px;
+  border: 6px solid transparent;
+  background-clip: padding-box;
+}
+
 @media (width < 40rem), (pointer: coarse) {
   :is(#music-hall-root, #music-card, #music-fullscreen-overlay) :where(
     button, .md3-btn, #music-hall-link, input[type="text"], input[type="search"],
     [role="slider"], .music-volume-slider
-  ) {
+  ),
+  #rss-hub-root [data-select-feed], .rss-read-link,
+  .md3-segmented[role] > button,
+  .reader-actions .md3-btn,
+  .compact-controls :is(.md3-btn, .md3-icon-btn),
+  #archive-search-input, #archive-reset-filter-btn, #search-retry-btn {
     min-width: 48px;
     min-height: 48px;
   }
-  #music-card .md3-icon-btn {
+  :is(#music-card, .compact-controls) .md3-icon-btn,
+  #mh-fullscreen-btn, #fs-close-btn {
     border: 6px solid transparent;
     background-clip: padding-box;
   }
+  :is(.reader-actions, .compact-controls) .md3-btn:not(.md3-btn-outlined),
+  #fs-open-hall-btn,
+  #archive-reset-filter-btn {
+    border-block: 4px solid transparent;
+    background-clip: padding-box;
+  }
+  .md3-segmented[role], :is(#music-hall-root, #music-fullscreen-overlay) .cirrus-seg-switch {
+    padding-block: 0;
+  }
+  .md3-segmented[role] > button { padding-inline: 8px; }
+  .md3-segmented[role] > :is(button, .m3e-seg-indicator),
+  :is(#music-hall-root, #music-fullscreen-overlay) .cirrus-seg-btn {
+    border-block: 6px solid transparent;
+    background-clip: padding-box;
+    box-shadow: none;
+  }
+  :is(#music-hall-root, #music-fullscreen-overlay) button.md3-chip {
+    justify-content: center;
+    border: 0;
+    border-block: 7px solid transparent;
+    /* Compensate for the transparent border in the inner corner radius. */
+    border-radius: 10px / 17px;
+    background-clip: padding-box;
+  }
+  :is(#music-hall-root, #music-fullscreen-overlay) button.md3-chip:is(.active, [data-selected="true"]) {
+    border-radius: 17px / 24px;
+  }
+  :is(#music-hall-root, #music-fullscreen-overlay) button.md3-chip:not(.active, [data-selected="true"]) {
+    box-shadow: inset 0 0 0 1px var(--md-sys-color-outline-variant);
+  }
 }
 
-:is(#rss-hub-root, #rss-read-root) :where(button, .md3-icon-btn, .md3-btn, a.md3-chip, input[type="text"], input[type="search"]),
-.md3-segmented:is([role="group"], [role="tablist"]) > button,
-.reader-floating-toolbar .md3-icon-btn {
-  min-width: 48px;
-  min-height: 48px;
+/* Stack icons above their labels so the article and RSS actions fit together. */
+@media (width < 40rem) {
+  .reader-actions {
+    justify-content: center;
+    border-radius: 20px;
+  }
+  .reader-actions .md3-btn {
+    flex-direction: column;
+    gap: 2px;
+    min-width: clamp(48px, 15vw, 60px);
+    padding-inline: 4px;
+    border-radius: 16px;
+    font-size: 0.6875rem;
+    line-height: 1.25;
+  }
+  .reader-actions svg { width: 18px; height: 18px; }
 }
+@media (width < 23rem) {
+  .reader-actions .md3-btn { padding-inline: 2px; }
+}
+
 .md3-segmented > button:focus-visible,
 .reader-floating-toolbar .md3-icon-btn:focus-visible,
 #music-hall-root button:focus-visible,

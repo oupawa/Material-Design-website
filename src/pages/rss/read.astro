@@ -26,7 +26,7 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
   <div
     id="rss-read-root"
     data-feeds={serializedFeeds}
-    class="mx-auto max-w-[1440px] px-3.5 py-4 sm:px-6 sm:py-6 lg:py-8"
+    class="compact-controls mx-auto max-w-[1440px] px-3.5 py-4 sm:px-6 sm:py-6 lg:py-8"
   >
     <div
       id="rss-read-shell"
@@ -132,19 +132,21 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
             <p id="rss-read-summary" class="mt-3 text-sm leading-relaxed text-on-surface-variant sm:text-base"></p>
 
             <!-- M3 Expressive Reader Toolbar Row -->
-            <div class="mt-6 flex flex-wrap items-center justify-between gap-3 border-y border-outline-variant/50 py-3.5">
+            <div class="mt-5 flex flex-wrap items-center gap-x-4 gap-y-1 border-y border-outline-variant/50 py-2">
               <div class="flex flex-wrap items-center gap-1.5">
                 <a
                   id="rss-read-source-chip"
                   href="/rss"
-                  class="md3-chip h-7 px-2.5 text-xs"
+                  class="rss-read-link inline-flex items-center"
                 >
-                  <Icon name="rss" size={13} />
-                  <span id="rss-read-source-name">橘鸦 AI 早报</span>
+                  <span class="md3-chip h-7 px-2.5 text-xs">
+                    <Icon name="rss" size={13} />
+                    <span id="rss-read-source-name">橘鸦 AI 早报</span>
+                  </span>
                 </a>
               </div>
 
-              <div class="m3e-floating-toolbar max-w-full flex-wrap justify-start rounded-[22px] shadow-sm sm:flex-nowrap sm:rounded-full">
+              <div class="m3e-floating-toolbar reader-actions max-w-full flex-wrap shadow-sm">
                 <ReaderTypoPopover idPrefix="rss-typo" />
                 <button
                   id="toggle-rss-bookmark-btn"

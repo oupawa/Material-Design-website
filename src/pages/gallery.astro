@@ -57,7 +57,7 @@ const carouselHighlights = r1999.fallbackWallpapers
       <!-- Reverse 1999 Toolbar (shown when Reverse 1999 section is active) -->
       <div
         id="r1999-toolbar"
-        class="mt-4 hidden flex-wrap items-center justify-between gap-2.5 border-t border-outline-variant/60 pt-3.5 sm:mt-5 sm:gap-3 sm:pt-4"
+        class="compact-controls mt-4 hidden flex-wrap items-center gap-x-4 gap-y-1 border-t border-outline-variant/60 pt-3.5 sm:mt-5 sm:pt-4"
       >
         <div class="m3e-chip-group no-scrollbar flex flex-nowrap items-center gap-1.5 overflow-x-auto sm:flex-wrap" id="r1999-orient-filters" role="group" aria-label="按壁纸方向筛选">
           <FilterChip data-orient="all" selected>全部壁纸</FilterChip>
@@ -65,31 +65,33 @@ const carouselHighlights = r1999.fallbackWallpapers
           <FilterChip data-orient="portrait">竖屏 手机</FilterChip>
         </div>
 
-        <div class="flex flex-wrap items-center gap-2">
+        <div class="flex flex-wrap items-center gap-x-1.5">
           <span
             id="r1999-sync-badge"
             class="rounded-full bg-secondary-container px-2.5 py-1 font-mono text-[11px] font-bold text-on-secondary-container"
           >
             共 {r1999.fallbackWallpapers.length} 张
           </span>
-          <button
-            id="r1999-refresh-btn"
-            type="button"
-            class="md3-btn md3-btn-tonal md3-ripple px-3 py-1.5 text-xs"
-            title="刷新"
-          >
-            <Icon name="restart_alt" size={15} />
-            <span>刷新同步</span>
-          </button>
-          <a
-            href={r1999.officialUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            class="md3-btn md3-btn-outlined px-3 py-1.5 text-xs"
-          >
-            <span>官网原址</span>
-            <Icon name="open_in_new" size={14} />
-          </a>
+          <div class="flex items-center gap-1.5">
+            <button
+              id="r1999-refresh-btn"
+              type="button"
+              class="md3-btn md3-btn-tonal md3-ripple h-9 gap-1.5 px-2.5 text-xs"
+              title="刷新"
+            >
+              <Icon name="restart_alt" size={15} />
+              <span>刷新同步</span>
+            </button>
+            <a
+              href={r1999.officialUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              class="md3-btn md3-btn-text h-9 gap-1.5 px-2.5 text-xs"
+            >
+              <span>官网原址</span>
+              <Icon name="open_in_new" size={14} />
+            </a>
+          </div>
         </div>
       </div>
     </header>
