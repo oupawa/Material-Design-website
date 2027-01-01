@@ -15,7 +15,8 @@ export interface CalendarSelection {
   key: GoalKey;
 }
 
-export function bindCalendar(root: HTMLElement, data: StatusHealthPayload, selection: CalendarSelection, signal: AbortSignal) {
+export function bindCalendar(root: HTMLElement, data: StatusHealthPayload, selection: CalendarSelection, signal: AbortSignal,
+  changed: (state: CalendarSelection) => void) {
   const get = (id: string) => root.querySelector<HTMLElement>('#' + id)!;
   const button = (id: string) => get(id) as HTMLButtonElement;
   const grid = get('status-heatmap-grid');
@@ -28,7 +29,17 @@ export function bindCalendar(root: HTMLElement, data: StatusHealthPayload, selec
   const rows = inDateWindow(data.daily, last, days);
   const byDate = new Map(rows.map(row => [row.date, row]));
   const initial = rows.findLast(r => GOAL_KEYS.some(key => goalState(r, key, goals, last) !== 'missing') || r.restingHr != null);
+  // A drag across the trend changes the date, but never the period totals.
+  const summaries = new Map<GoalKey, { countText: string; values: string }>();
   for (const key of GOAL_KEYS) {
+    const { met, complete } = goalCount(rows, key, goals, last);
+    const count = complete ? `${met} / ${complete} 天达标` : '暂无可统计日期';
+    const countText = `近 ${days} 天 · ${labels[key]} ${count}`;
+    const values = rows.map(d => d[key]).filter((n): n is number => n != null && (key !== 'sleepMinutes' || n > 0));
+    const total = values.reduce((a, b) => a + b, 0);
+    const average = values.length ? format(key, Math.round(total / values.length)) : '—';
+    const sum = values.length && key !== 'sleepMinutes' ? '累计 ' + format(key, total) + ' · ' : '';
+    summaries.set(key, { countText, values: sum + '日均 ' + average });
     const week = detail.querySelector<HTMLElement>('[data-goal="' + key + '"] [data-week]')!;
     week.replaceChildren();
     const names = [];
@@ -91,11 +102,13 @@ export function bindCalendar(root: HTMLElement, data: StatusHealthPayload, selec
         cell.querySelector('i')!.dataset.state = note;
         cell.setAttribute('aria-label', dk + ' ' + labels[key] + text[note]);
       }
+      if (paintedKey && dk !== selection.date && dk !== date) continue;
       const on = dk === date;
       cell.tabIndex = on ? 0 : -1;
       cell.setAttribute('aria-pressed', String(on));
     }
-    paintedKey = selection.key = key;
+    paintedKey = key;
+    selection.key = key;
     selection.date = date;
     get('heat-selection').textContent = date;
     button('heat-previous').disabled = date === first;
@@ -109,15 +122,11 @@ export function bindCalendar(root: HTMLElement, data: StatusHealthPayload, selec
       el.querySelector('[data-value]')!.textContent = state === 'missing' ? '—' : format(k, row![k]!);
       el.querySelector('[data-result]')!.textContent = text[state];
     }
-    const { met, complete } = goalCount(rows, key, goals, last);
-    const count = complete ? `${met} / ${complete} 天达标` : '暂无可统计日期';
-    get('goal-count').textContent = `近 ${days} 天 · ${labels[key]} ${count}`;
     const hr = row?.restingHr == null ? '—' : Math.round(row.restingHr) + ' bpm';
-    const values = rows.map(d => d[key]).filter((n): n is number => n != null && (key !== 'sleepMinutes' || n > 0));
-    const total = values.reduce((a, b) => a + b, 0);
-    const average = values.length ? format(key, Math.round(total / values.length)) : '—';
-    const sum = values.length && key !== 'sleepMinutes' ? '累计 ' + format(key, total) + ' · ' : '';
-    get('goal-meta').textContent = `${sum}日均 ${average} · 所选日静息心率 ${hr}`;
+    const summary = summaries.get(key)!;
+    if (get('goal-count').textContent !== summary.countText) get('goal-count').textContent = summary.countText;
+    get('goal-meta').textContent = `${summary.values} · 所选日静息心率 ${hr}`;
+    changed(selection);
   }
 
   function jumpMonth(delta: number) {
@@ -165,4 +174,5 @@ export function bindCalendar(root: HTMLElement, data: StatusHealthPayload, selec
 
   select(selection.date >= first && selection.date <= last ? selection.date : initial?.date ?? last);
   if (restoreFocus) cells.get(selection.date)?.focus({ preventScroll: true });
+  return select;
 }

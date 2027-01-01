@@ -638,11 +638,27 @@ test('week comparison and sleep chart preserve gaps, zero steps and leap days', 
   assert.deepEqual(series(rows, '2024-03-01', 3, 'sleepMinutes').map(p => p.value), [400, null, 380]);
 });
 
+test('nightly composition separates waking time, incomplete stages and missing nights', async () => {
+  const { sleepBreakdown } = await statusModule('src/utils/statusTrends.ts');
+  const nights = [
+    { date: '2026-12-24', totalMinutes: 500, stages: [{ stage: 'light', minutes: 500 }] },
+    { date: '2026-12-25', totalMinutes: 400, stages: [{ stage: 'deep', minutes: 60 }, { stage: 'awake', minutes: 20 }] },
+    { date: '2026-12-28', totalMinutes: 3, stages: [{ stage: 'awake', minutes: 10 }] },
+    { date: '2026-12-30', totalMinutes: 380, stages: [{ stage: 'rem', minutes: 90 }, { stage: 'light', minutes: 290 }] },
+  ];
+  assert.equal(sleepBreakdown(nights, '2026-12-31', 1).count, 0);
+  const result = sleepBreakdown(nights, '2026-12-31', 7);
+  assert.equal(result.count, 2);
+  assert.equal(result.asleep, 780);
+  assert.deepEqual(result.totals, { deep: 60, light: 290, rem: 90, awake: 20, unknown: 340 });
+});
+
 test('health records include earlier bests and stop a streak at the first gap', async t => {
   const mf = await createStatusWorker(t);
   const db = await mf.getD1Database('STATUS_DB', 'status-test');
   const { today, tomorrow, yesterday } = await fixtureDates(mf);
   const get = async () => (await mf.dispatchFetch('https://sonetto.wiki/api/status/health?days=7')).json();
+  assert.equal((await (await mf.dispatchFetch('https://sonetto.wiki/api/status/health?days=90')).json()).days, 90);
   const insert = (date, steps, exercise) => db.prepare('INSERT INTO health_daily (date, steps, exercise_minutes, updated_at) VALUES (?, ?, ?, ?)')
     .bind(date, steps, exercise, Date.now()).run();
   await insert(tomorrow, 50000, 120);

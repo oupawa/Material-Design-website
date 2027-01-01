@@ -877,7 +877,7 @@ export async function handleStatusPublicRoute(request: Request, env: StatusEnv, 
 
   if (path === '/api/status/health') {
     const rawDays = Number(url.searchParams.get('days') || '30');
-    const days = rawDays > 60 ? 371 : Math.max(7, Math.min(60, Math.round(rawDays) || 30));
+    const days = rawDays === 90 ? 90 : rawDays > 60 ? 371 : Math.max(7, Math.min(60, Math.round(rawDays) || 30));
     const today = formatLocalDateKey(now, DEFAULT_STATUS_TZ_OFFSET_MIN);
     if (hiddenSet.has('health') || !db) {
       const empty: StatusHealthPayload = {

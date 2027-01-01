@@ -1,0 +1,24 @@
+---
+import Icon from './Icon.astro';
+---
+<section id="status-sleep" class="m3e-tabular flex min-w-0 flex-col rounded-[24px] bg-surface-container p-4 sm:p-5" aria-labelledby="status-sleep-title">
+  <header class="flex flex-wrap items-center justify-between gap-1">
+    <h3 id="status-sleep-title" class="inline-flex items-center gap-2 text-base font-bold text-on-surface">
+      <Icon name="bedtime" size={20} class="text-tertiary" />睡眠分期
+    </h3>
+    <div class="health-switch" role="group" aria-label="睡眠分期统计范围">
+      <button type="button" data-nights="1" aria-pressed="true">当晚</button>
+      <button type="button" data-nights="7" aria-pressed="false">近 7 晚</button>
+    </div>
+  </header>
+  <p id="sleep-caption" class="mt-1 text-xs text-on-surface-variant"></p>
+  <div id="sleep-content" class="my-3 flex min-h-32 grow flex-wrap items-center justify-center gap-3 text-sm sm:gap-4"></div>
+  <div class="flex flex-wrap items-center gap-x-1">
+    <p id="sleep-meta" class="flex-1 basis-40 text-xs leading-relaxed text-on-surface-variant"></p>
+    <button type="button" id="sleep-latest" hidden class="md3-btn md3-btn-tonal min-h-12 px-3 text-sm font-bold">最近一晚</button>
+  </div>
+</section>
+
+<style>
+  #sleep-latest[hidden] { display: none; }
+</style>
