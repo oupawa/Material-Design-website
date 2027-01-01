@@ -1,6 +1,7 @@
 ---
 import BaseLayout from '../layouts/BaseLayout.astro';
 import Icon from '../components/Icon.astro';
+import StatusTimeline from '../components/StatusTimeline.astro';
 import StatusOverview from '../components/StatusOverview.astro';
 import M3LoadingIndicator from '../components/M3LoadingIndicator.astro';
 import StatusReceiptModal from '../components/StatusReceiptModal.astro';
@@ -107,6 +108,8 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
           <p id="status-place-coords" class="m3e-tabular hidden font-mono text-[11px] text-on-surface-variant"></p>
         </section>
       </div>
+
+      <StatusTimeline />
 
       <!-- Row 2: Health (CMF Watch Pro 2 via Nothing X -> Health Connect) -->
       <section id="status-health-card" class="md3-card-elevated space-y-5 p-4 sm:p-6">
@@ -477,6 +480,7 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
 </style>
 
 <script>
+  import { bindTimeline } from '../scripts/statusTimeline';
   import { renderTrends } from '../scripts/statusTrends';
   import { watchStatus } from '../scripts/statusPolling';
   import { bindStatusOverview } from '../scripts/statusOverview';
@@ -484,6 +488,7 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
     STATUS_APP_CATALOG,
     STATUS_CATEGORY_META,
     addDaysToDateKey,
+    endOfLocalDayMs,
     formatLocalDateKey,
     inDateWindow,
     type HeartRateBucket,
@@ -680,6 +685,7 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
 
     const ac = new AbortController();
     const { signal } = ac;
+    const renderTimeline = bindTimeline(root, signal);
     setDetails(window.matchMedia('(min-width: 1024px)').matches);
     detailsToggle.addEventListener('click', () => {
       setDetails(details.inert);
@@ -912,6 +918,7 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
       }
 
       renderSummary(data);
+      renderTimeline(data);
 
       // Adaptive grid when Place is hidden or unsynced so PC card expands cleanly and Health stays visible above the fold
       const place = hidden.has('place') ? null : data.place;
@@ -1453,19 +1460,22 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
       const stale = data.presence && data.presence.expiresAt <= now;
       const expiredNotice = data.notice?.untilMs && data.notice.untilMs <= now;
       const expiredPlace = data.place?.expiresAt != null && data.place.expiresAt <= now;
-      if (stale || expiredNotice || expiredPlace) {
+      const midnight = endOfLocalDayMs(data.serverNow) + 1;
+      const expiredTimeline = data.timeline && midnight <= now;
+      if (stale || expiredNotice || expiredPlace || expiredTimeline) {
         data = {
           ...data,
           presence: stale ? null : data.presence,
           notice: expiredNotice ? null : data.notice,
           place: expiredPlace ? null : data.place,
+          timeline: expiredTimeline ? undefined : data.timeline,
         };
         renderOverview(data);
         if (stale && nowDevice) nowDevice.textContent = '上次上报已过期';
         if (offline) markStale();
         invalidateReceipt();
       }
-      const next = Math.min(data.presence?.expiresAt ?? Infinity, data.notice?.untilMs || Infinity, data.place?.expiresAt ?? Infinity);
+      const next = Math.min(data.timeline ? midnight : Infinity, data.presence?.expiresAt ?? Infinity, data.notice?.untilMs || Infinity, data.place?.expiresAt ?? Infinity);
       if (Number.isFinite(next)) {
         expiresTimer = window.setTimeout(() => scheduleExpiry(data, started), Math.min(next - now, 2_000_000_000));
       }
@@ -1520,6 +1530,7 @@ import StatusReceiptModal from '../components/StatusReceiptModal.astro';
           discardHealth();
           currentOverview = null;
           renderSummary(null);
+          renderTimeline(null);
           if (receiptBtn) receiptBtn.disabled = true;
           if (updatedLabel) updatedLabel.textContent = '更新失败';
           for (const el of [nowDevice, nowBody, placeLabel, placeCoords]) el?.replaceChildren();

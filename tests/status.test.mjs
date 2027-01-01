@@ -678,3 +678,91 @@ test('receipt summaries and chart labels obey both switches and selected content
   ov.hidden = ['receipt'];
   assert.equal(draw('now', 'health').groups.length, 0);
 });
+
+test('timeline buckets contain categories only, respect full-bin delay, gaps, privacy changes and midnight', async () => {
+  const { recordTimeline, visibleSpans } = await statusModule('src/worker/statusTimeline.ts');
+  const day = Date.parse('2026-12-31T00:00:00+08:00');
+  const at = n => day + n * 60000;
+  const app = (n, category) => ({ appName: 'Private Editor', device: 'Test PC', media: { title: 'Song' },
+    category, online: true, updatedAt: at(n), expiresAt: at(n + 2) });
+  let log;
+  for (let n = 540; n < 550; n++) log = recordTimeline(log, day, app(n, 'coding'), at(n + 1));
+  assert.doesNotMatch(JSON.stringify(log), /Private|Editor|Test PC|Song/);
+  assert.deepEqual(visibleSpans(log, day, 30, at(574)), []);
+  assert.deepEqual(visibleSpans(log, day, 30, at(575)), [{ start: 540, end: 545, category: 'coding' }]);
+  assert.deepEqual(visibleSpans(log, day, 30, at(580)), [{ start: 540, end: 550, category: 'coding' }]);
+  log = recordTimeline(log, day, app(550, 'chat'), at(552));
+  log = recordTimeline(log, day, app(555, 'game'), at(556));
+  assert.deepEqual(visibleSpans(log, day, 0, at(560)).at(-1), { start: 555, end: 560, category: 'game' });
+  assert.deepEqual(visibleSpans(log, at(555), 0, at(560)), []);
+  assert.deepEqual(visibleSpans(log, day, 0, at(1440)), []);
+  assert.equal(recordTimeline(log, null, app(555, 'chat'), at(556)), undefined);
+  const after = recordTimeline(log, at(560), app(559, 'coding'), at(560));
+  assert.deepEqual(after.buckets, {});
+  const midnight = recordTimeline(log, day, app(1439.5, 'browser'), at(1440.5));
+  assert.deepEqual(midnight.buckets, { 0: { browser: 30000 } });
+});
+
+test('devices can pause independently, privacy hides all reads and restores only saved public sections', async t => {
+  const mf = await createStatusWorker(t);
+  const url = 'https://sonetto.wiki/api/';
+  const login = await mf.dispatchFetch(url + 'admin/login', {
+    method: 'POST', headers: { Origin: 'https://sonetto.wiki', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ password: 'admin-secret-pw' }),
+  });
+  const cookie = login.headers.get('Set-Cookie').split(';')[0];
+  const admin = body => mf.dispatchFetch(url + 'admin/status', {
+    method: body ? 'POST' : 'GET', headers: { Origin: 'https://sonetto.wiki', Cookie: cookie, 'Content-Type': 'application/json' },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const send = (key, data) => mf.dispatchFetch(url + 'status/ingest/' + key, {
+    method: 'POST', headers: { Authorization: 'Bearer ' + TOKEN, 'Content-Type': 'application/json' }, body: JSON.stringify(data),
+  });
+  const get = async (suffix = '') => (await mf.dispatchFetch(url + 'status' + suffix)).json();
+  assert.equal((await get()).timeline, undefined);
+  assert.equal((await admin({ action: 'set_device', enabled: true, source: 'notice' })).status, 400);
+  assert.equal((await admin({ action: 'set_timeline', delay: '0' })).status, 400);
+  assert.equal((await admin({ action: 'set_stealth', enabled: 0 })).status, 400);
+  assert.equal((await admin({ action: 'set_timeline', delay: 30 })).status, 200);
+  assert.equal((await admin({ action: 'set_visibility', hidden: ['health'] })).status, 200);
+  const pc = { sequence: 10, appId: 'chrome', online: true };
+  assert.equal((await send('presence', pc)).status, 200);
+  assert.deepEqual((await get()).timeline, { delay: 30, spans: [] });
+  for (const [source, endpoint] of [['now', 'presence'], ['place', 'place'], ['health', 'health']]) {
+    assert.ok((await admin({ action: 'set_device', source, enabled: false })).ok);
+    assert.equal((await send(endpoint, {})).status, 202);
+    const ov = await get();
+    assert.ok(ov.hidden.includes(source));
+    if (source === 'now') {
+      assert.equal(ov.timeline, undefined);
+      assert.equal(ov.presence, null);
+      assert.equal((await get('/activity')).hidden, true);
+    }
+    assert.ok((await admin({ action: 'set_device', source, enabled: true })).ok);
+    if (source === 'now') {
+      assert.equal((await get()).presence, null, 'wait for a fresh heartbeat after resume');
+      assert.equal((await get('/summary')).presence, null);
+    }
+  }
+  await admin({ action: 'set_stealth', enabled: true });
+  assert.ok((await send('presence', { ...pc, sequence: 11 })).ok);
+  const hidden = await get();
+  assert.equal(hidden.hidden.length, 5);
+  assert.equal(hidden.presence, null);
+  assert.equal(hidden.timeline, undefined);
+  assert.equal((await get('/summary')).presence, null);
+  assert.equal((await get('/activity')).hidden, true);
+  assert.equal((await get('/health')).hidden, true);
+  const state = await (await admin()).json();
+  assert.deepEqual(state.hidden, ['health']);
+  assert.equal(state.stealth, true);
+  assert.equal(state.timelineDelay, 30);
+  assert.equal(state.meta.lastPresenceAt, state.presence.updatedAt);
+  await admin({ action: 'set_stealth', enabled: false });
+  const restored = await get();
+  assert.deepEqual(restored.hidden, ['health']);
+  assert.ok(restored.presence.online);
+  assert.deepEqual(restored.timeline.spans, []);
+  assert.ok((await admin({ action: 'set_timeline', delay: null })).ok);
+  assert.equal((await get()).timeline, undefined);
+});
