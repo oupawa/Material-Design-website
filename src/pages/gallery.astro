@@ -2,7 +2,7 @@
 import BaseLayout from '../layouts/BaseLayout.astro';
 import FilterChip from '../components/FilterChip.astro';
 import Icon from '../components/Icon.astro';
-import ExpressiveShape from '../components/ExpressiveShape.astro';
+import ContentHeader from '../components/ContentHeader.astro';
 import { galleryConfig } from '../config';
 
 const categories = Array.from(new Set(galleryConfig.photos.map((p) => p.category)));
@@ -13,51 +13,38 @@ const carouselHighlights = r1999.fallbackWallpapers
 ---
 
 <BaseLayout title={galleryConfig.title} description={galleryConfig.subtitle}>
-  <div class="mx-auto max-w-6xl px-3.5 py-5 sm:px-6 sm:py-8">
+  <div class="fab-safe-frame px-3.5 py-5 sm:px-6 sm:py-8" style="--frame-width: 72rem">
     <!-- Top Gallery Header + Dedicated Section Switcher -->
-    <header class="md3-card-filled relative mb-5 overflow-hidden p-4 sm:mb-6 sm:p-8">
-      <ExpressiveShape
-        variant="arch"
-        size={156}
-        class="pointer-events-none absolute -right-8 -top-6 text-primary opacity-[0.07]"
-      />
-      <div class="relative z-10 flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <div class="m3e-label-emphasized inline-flex items-center gap-1.5 rounded-full bg-primary-container px-3 py-1 text-xs text-on-primary-container">
-            <Icon name="photo_library" size={14} />
-            <span>Gallery</span>
-          </div>
-          <h1 class="m3e-headline-emphasized mt-3 text-on-surface">{galleryConfig.title}</h1>
-          <p class="mt-1 text-sm text-on-surface-variant">{galleryConfig.subtitle}</p>
-        </div>
-
-        <!-- M3 Expressive Section Switcher: 光影画廊 | Reverse 1999 -->
-        <div class="md3-segmented self-start" id="gallery-section-tabs" role="tablist" aria-label="相册板块切换">
-          <button type="button" role="tab" id="gallery-tab-general" aria-controls="gallery-section-general" data-section="general" class="active" aria-selected="true">
-            <Icon name="photo_library" size={15} />
-            <span>精选画廊</span>
-          </button>
-          <button type="button" role="tab" id="gallery-tab-r1999" aria-controls="gallery-section-r1999" data-section="reverse1999" tabindex="-1" aria-selected="false">
-            <Icon name="auto_awesome" size={15} />
-            <span>Reverse 1999</span>
-          </button>
-        </div>
+    <ContentHeader title={galleryConfig.title} label="Gallery" icon="photo_library" shape="arch">
+      <Fragment slot="summary">{galleryConfig.subtitle}</Fragment>
+      <!-- M3 Expressive Section Switcher: 光影画廊 | Reverse 1999 -->
+      <div slot="actions" class="md3-segmented" id="gallery-section-tabs" role="tablist" aria-label="相册板块切换">
+        <button type="button" role="tab" id="gallery-tab-general" aria-controls="gallery-section-general" data-section="general" class="active" aria-selected="true">
+          <Icon name="photo_library" size={15} />
+          <span>精选画廊</span>
+        </button>
+        <button type="button" role="tab" id="gallery-tab-r1999" aria-controls="gallery-section-r1999" data-section="reverse1999" tabindex="-1" aria-selected="false">
+          <Icon name="auto_awesome" size={15} />
+          <span>Reverse 1999</span>
+        </button>
       </div>
 
       <!-- General Gallery Category Filters -->
-      <div class="m3e-chip-group no-scrollbar mt-4 flex flex-nowrap gap-1.5 overflow-x-auto border-t border-outline-variant/60 pt-3.5 sm:mt-5 sm:flex-wrap sm:pt-4" id="gallery-cat-filters" role="group" aria-label="按相册分类筛选">
-        <FilterChip data-gcat="all" selected>
-          全部 ({galleryConfig.photos.length})
-        </FilterChip>
-        {categories.map((cat) => (
-          <FilterChip data-gcat={cat}>{cat}</FilterChip>
-        ))}
-      </div>
+      {categories.length > 1 && (
+        <div class="m3e-chip-group no-scrollbar flex gap-1.5 overflow-x-auto sm:flex-wrap" id="gallery-cat-filters" role="group" aria-label="按相册分类筛选">
+          <FilterChip data-gcat="all" selected>
+            全部 ({galleryConfig.photos.length})
+          </FilterChip>
+          {categories.map((cat) => (
+            <FilterChip data-gcat={cat}>{cat}</FilterChip>
+          ))}
+        </div>
+      )}
 
       <!-- Reverse 1999 Toolbar (shown when Reverse 1999 section is active) -->
       <div
         id="r1999-toolbar"
-        class="compact-controls mt-4 hidden flex-wrap items-center gap-x-4 gap-y-1 border-t border-outline-variant/60 pt-3.5 sm:mt-5 sm:pt-4"
+        class="compact-controls hidden flex-wrap items-center gap-x-4 gap-y-1"
       >
         <div class="m3e-chip-group no-scrollbar flex flex-nowrap items-center gap-1.5 overflow-x-auto sm:flex-wrap" id="r1999-orient-filters" role="group" aria-label="按壁纸方向筛选">
           <FilterChip data-orient="all" selected>全部壁纸</FilterChip>
@@ -94,13 +81,16 @@ const carouselHighlights = r1999.fallbackWallpapers
           </div>
         </div>
       </div>
-    </header>
+    </ContentHeader>
 
     <!-- =================================================================
          SECTION 1: General Gallery Masonry Grid
          ================================================================= -->
     <section id="gallery-section-general" role="tabpanel" aria-labelledby="gallery-tab-general" data-gallery-section="general">
-      <div class="columns-1 gap-5 space-y-5 sm:columns-2 lg:columns-3" id="gallery-grid">
+      {galleryConfig.photos.length === 0 && (
+        <p class="md3-card-filled p-8 text-center text-sm text-on-surface-variant">精选画廊暂无作品，可切换到 Reverse 1999 查看壁纸。</p>
+      )}
+      <div id="gallery-grid" class="grid gap-5" data-visible={galleryConfig.photos.length}>
         {galleryConfig.photos.map((photo, idx) => (
           <figure
             class="gallery-item md3-card-elevated interactive break-inside-avoid overflow-hidden"
@@ -110,6 +100,7 @@ const carouselHighlights = r1999.fallbackWallpapers
             <button
               type="button"
               class="gallery-trigger group relative block w-full cursor-zoom-in overflow-hidden bg-surface-container-highest text-left"
+              aria-label={`查看大图 · ${photo.title}`}
               data-src={photo.src}
               data-title={photo.title}
               data-desc={photo.description}
@@ -122,13 +113,13 @@ const carouselHighlights = r1999.fallbackWallpapers
                 referrerpolicy="no-referrer"
                 class="h-auto w-full object-cover transition-transform duration-500 group-hover:scale-105"
               />
-              <span class="absolute right-3 top-3 rounded-full bg-black/45 px-2.5 py-1 text-[11px] font-semibold text-white backdrop-blur-md">
-                {photo.category}
-              </span>
             </button>
 
-            <figcaption class="p-4">
-              <h2 class="text-sm font-bold text-on-surface">{photo.title}</h2>
+            <figcaption class="min-w-0 self-center p-4 [overflow-wrap:anywhere]">
+              <span class="inline-flex rounded-full bg-secondary-container px-2.5 py-1 text-xs font-semibold text-on-secondary-container">
+                {photo.category}
+              </span>
+              <h2 class="mt-2 text-base font-bold text-on-surface">{photo.title}</h2>
               <p class="mt-1 text-xs leading-relaxed text-on-surface-variant">{photo.description}</p>
               <div class="mt-3 flex flex-wrap items-center gap-2 text-[11px] text-on-surface-variant">
                 <span class="inline-flex items-center gap-1">
@@ -139,6 +130,7 @@ const carouselHighlights = r1999.fallbackWallpapers
                   <Icon name="location_on" size={13} class="text-primary" />
                   {photo.location}
                 </span>
+                {photo.camera && <span>{photo.camera}</span>}
               </div>
             </figcaption>
           </figure>
@@ -478,6 +470,7 @@ const carouselHighlights = r1999.fallbackWallpapers
     const r1999LoadMoreBtn = document.getElementById('r1999-load-more') as HTMLButtonElement | null;
 
     const filters = Array.from(document.querySelectorAll<HTMLButtonElement>('#gallery-cat-filters [data-gcat]'));
+    const grid = document.getElementById('gallery-grid');
     const items = Array.from(document.querySelectorAll<HTMLElement>('.gallery-item'));
     const orientFilters = Array.from(document.querySelectorAll<HTMLButtonElement>('#r1999-orient-filters [data-orient]'));
 
@@ -697,9 +690,13 @@ const carouselHighlights = r1999.fallbackWallpapers
 
     bindChoices(filters, (btn) => {
       const cat = btn.dataset.gcat || 'all';
+      let visible = 0;
       items.forEach((item) => {
-        item.classList.toggle('hidden', cat !== 'all' && item.dataset.category !== cat);
+        const hidden = cat !== 'all' && item.dataset.category !== cat;
+        item.classList.toggle('hidden', hidden);
+        if (!hidden) visible++;
       });
+      if (grid) grid.dataset.visible = String(visible);
     });
 
     bindChoices(orientFilters, (btn) => {
@@ -948,6 +945,37 @@ const carouselHighlights = r1999.fallbackWallpapers
 </script>
 
 <style>
+  @media (width >= 40rem) {
+    #gallery-grid[data-visible="2"] {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      align-items: start;
+    }
+    #gallery-grid:not([data-visible="1"], [data-visible="2"]) {
+      display: block;
+      columns: 2;
+    }
+    #gallery-grid:not([data-visible="1"], [data-visible="2"]) .gallery-item {
+      margin-bottom: 1.25rem;
+    }
+  }
+  @media (width >= 56rem) {
+    #gallery-grid[data-visible="1"] .gallery-item:not(.hidden) {
+      display: grid;
+      grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+    }
+    #gallery-grid[data-visible="1"] figcaption { padding: clamp(2rem, 3vw, 3rem); }
+    #gallery-grid[data-visible="1"] h2 {
+      margin-block: 1rem 0.5rem;
+      font-size: clamp(1.5rem, 2vw, 2rem);
+      line-height: 1.25;
+    }
+    #gallery-grid[data-visible="1"] p { font-size: 1rem; }
+    #gallery-grid[data-visible="1"] figcaption div { margin-top: 1.5rem; font-size: 0.8125rem; }
+  }
+  @media (width >= 64rem) {
+    #gallery-grid:not([data-visible="1"], [data-visible="2"]) { column-count: 3; }
+  }
+
   .m3e-hero-carousel {
     scrollbar-width: none;
   }

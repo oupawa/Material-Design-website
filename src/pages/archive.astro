@@ -2,7 +2,7 @@
 import BaseLayout from '../layouts/BaseLayout.astro';
 import FilterChip from '../components/FilterChip.astro';
 import Icon from '../components/Icon.astro';
-import ExpressiveShape from '../components/ExpressiveShape.astro';
+import ContentHeader from '../components/ContentHeader.astro';
 import {
   formatDate,
   getCategoriesMap,
@@ -26,63 +26,44 @@ const years = Array.from(groupedByYear.entries()).sort((a, b) => b[0] - a[0]);
 ---
 
 <BaseLayout title="归档" description="按时间线、分类与标签探索全部历史文章。">
-  <div class="mx-auto max-w-5xl px-3.5 py-5 sm:px-6 sm:py-8">
+  <div class="fab-safe-frame px-3.5 py-5 sm:px-6 sm:py-8" style="--frame-width: 64rem">
     <!-- Page Header -->
-    <header class="md3-card-filled relative mb-5 overflow-hidden p-4 sm:mb-6 sm:p-8">
-      <ExpressiveShape
-        variant="slanted"
-        size={150}
-        class="pointer-events-none absolute -right-8 -top-8 text-primary opacity-[0.07]"
-      />
-      <div class="relative z-10 flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <div class="m3e-label-emphasized inline-flex items-center gap-1.5 rounded-full bg-primary-container px-3 py-1 text-xs text-on-primary-container">
-            <Icon name="inventory" size={14} />
-            <span>Archive</span>
-          </div>
-          <h1 class="m3e-headline-emphasized mt-3 text-on-surface">全站归档</h1>
-          <p class="mt-1 text-sm text-on-surface-variant">
-            共收录 <strong class="text-primary">{posts.length}</strong> 篇文章 · {categories.length} 个分类 · {tags.length} 个标签
-          </p>
-        </div>
-
-        <!-- Inline Quick Filter Search -->
-        <div class="relative w-full sm:w-72">
-          <span class="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-on-surface-variant">
-            <Icon name="search" size={18} />
-          </span>
-          <input
-            id="archive-search-input"
-            type="search"
-            placeholder="快速筛选标题或标签..."
-            class="h-10 w-full rounded-full border border-outline-variant bg-surface-container-lowest pl-11 pr-4 text-sm text-on-surface focus:border-primary focus:outline-none"
-          />
-        </div>
+    <ContentHeader title="全站归档" label="Archive" icon="inventory" shape="slanted">
+      <Fragment slot="summary">共收录 <strong class="text-primary">{posts.length}</strong> 篇文章 · {categories.length} 个分类 · {tags.length} 个标签</Fragment>
+      <!-- Inline Quick Filter Search -->
+      <div slot="actions" class="relative w-full sm:w-72">
+        <span class="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-on-surface-variant">
+          <Icon name="search" size={18} />
+        </span>
+        <input
+          id="archive-search-input"
+          type="search"
+          aria-label="按标题或标签筛选归档"
+          placeholder="快速筛选标题或标签…"
+          class="h-10 w-full rounded-full border border-outline-variant bg-surface-container-lowest pl-11 pr-4 text-sm text-on-surface focus:border-primary focus:outline-none"
+        />
       </div>
 
-      <!-- Category Chips -->
-      <div class="mt-4 border-t border-outline-variant/60 pt-2 sm:space-y-1 sm:pt-3">
-        <div class="m3e-chip-group no-scrollbar flex flex-nowrap items-center gap-1.5 overflow-x-auto sm:flex-wrap" id="archive-cat-chips" role="group" aria-label="按分类筛选归档">
-          <span class="mr-1 shrink-0 text-xs font-bold text-on-surface-variant">分类：</span>
-          <FilterChip data-filter-cat="all" selected>全部</FilterChip>
-          {categories.map((c) => (
-            <FilterChip data-filter-cat={c.name}>
-              {c.name} ({c.count})
-            </FilterChip>
-          ))}
-        </div>
-
-        <div class="m3e-chip-group no-scrollbar flex flex-nowrap items-center gap-1.5 overflow-x-auto sm:flex-wrap" id="archive-tag-chips" role="group" aria-label="按标签筛选归档">
-          <span class="mr-1 shrink-0 text-xs font-bold text-on-surface-variant">标签：</span>
-          <FilterChip data-filter-tag="all" selected>全部</FilterChip>
-          {tags.map((t) => (
-            <FilterChip data-filter-tag={t.name}>
-              # {t.name}
-            </FilterChip>
-          ))}
-        </div>
+      <div class:list={['m3e-chip-group no-scrollbar flex flex-nowrap items-center gap-1.5 overflow-x-auto sm:flex-wrap', categories.length < 2 && 'hidden']} id="archive-cat-chips" role="group" aria-label="按分类筛选归档">
+        <span class="mr-1 shrink-0 text-xs font-bold text-on-surface-variant">分类：</span>
+        <FilterChip data-filter-cat="all" selected>全部</FilterChip>
+        {categories.map((c) => (
+          <FilterChip data-filter-cat={c.name}>
+            {c.name} ({c.count})
+          </FilterChip>
+        ))}
       </div>
-    </header>
+
+      <div class:list={['m3e-chip-group no-scrollbar flex flex-nowrap items-center gap-1.5 overflow-x-auto sm:flex-wrap', tags.length === 0 && 'hidden']} id="archive-tag-chips" role="group" aria-label="按标签筛选归档">
+        <span class="mr-1 shrink-0 text-xs font-bold text-on-surface-variant">标签：</span>
+        <FilterChip data-filter-tag="all" selected>全部</FilterChip>
+        {tags.map((t) => (
+          <FilterChip data-filter-tag={t.name}>
+            # {t.name}
+          </FilterChip>
+        ))}
+      </div>
+    </ContentHeader>
 
     <!-- Timeline by Year (M3 Expressive Segmented Lists with Canvas Eyebrows) -->
     <div id="archive-timeline" class="space-y-6 sm:space-y-7">
@@ -166,7 +147,7 @@ const years = Array.from(groupedByYear.entries()).sort((a, b) => b[0] - a[0]);
 </BaseLayout>
 
 <script>
-  import { bindChoices, syncChoice } from '../scripts/filters';
+  import { bindChoices, filterSegments, syncChoice } from '../scripts/filters';
 
   function setupArchiveFilters() {
     const timeline = document.getElementById('archive-timeline');
@@ -176,7 +157,10 @@ const years = Array.from(groupedByYear.entries()).sort((a, b) => b[0] - a[0]);
     const searchInput = document.getElementById('archive-search-input') as HTMLInputElement | null;
     const catBtns = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-filter-cat]'));
     const tagBtns = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-filter-tag]'));
-    const yearGroups = Array.from(document.querySelectorAll<HTMLElement>('.archive-year-group'));
+    const yearGroups = Array.from(document.querySelectorAll<HTMLElement>('.archive-year-group'), (group) => ({
+      group,
+      rows: Array.from(group.querySelectorAll<HTMLElement>('.archive-row')),
+    }));
     const emptyEl = document.getElementById('archive-empty');
 
     const params = new URLSearchParams(window.location.search);
@@ -184,11 +168,13 @@ const years = Array.from(groupedByYear.entries()).sort((a, b) => b[0] - a[0]);
     let activeTag = tagBtns.find((b) => b.dataset.filterTag === params.get('tag'))?.dataset.filterTag || 'all';
     let query = '';
 
+    // A category link still needs its selected chip and a way back to all posts.
+    if (activeCat !== 'all') document.getElementById('archive-cat-chips')?.classList.remove('hidden');
+
     const apply = () => {
       let totalVisible = 0;
-      yearGroups.forEach((group) => {
-        let groupCount = 0;
-        group.querySelectorAll<HTMLElement>('.archive-row').forEach((row) => {
+      yearGroups.forEach(({ group, rows }) => {
+        const groupCount = filterSegments(rows, (row) => {
           const catMatch = activeCat === 'all' || row.dataset.category === activeCat;
           const rowTags = (row.dataset.tags || '').split(',');
           const tagMatch = activeTag === 'all' || rowTags.includes(activeTag);
@@ -198,14 +184,10 @@ const years = Array.from(groupedByYear.entries()).sort((a, b) => b[0] - a[0]);
             (row.dataset.tags || '').toLowerCase().includes(query) ||
             (row.dataset.category || '').toLowerCase().includes(query);
 
-          const visible = catMatch && tagMatch && qMatch;
-          row.classList.toggle('hidden', !visible);
-          if (visible) {
-            groupCount++;
-            totalVisible++;
-          }
+          return catMatch && tagMatch && qMatch;
         });
 
+        totalVisible += groupCount;
         group.classList.toggle('hidden', groupCount === 0);
         const countEl = group.querySelector('.year-count');
         if (countEl) countEl.textContent = `${groupCount} 篇`;

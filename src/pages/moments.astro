@@ -4,7 +4,7 @@ import 'katex/dist/katex.min.css';
 import BaseLayout from '../layouts/BaseLayout.astro';
 import FilterChip from '../components/FilterChip.astro';
 import Icon from '../components/Icon.astro';
-import ExpressiveShape from '../components/ExpressiveShape.astro';
+import ContentHeader from '../components/ContentHeader.astro';
 import { formatDate, getPublishedMoments } from '../utils/posts';
 import { profileConfig } from '../config';
 
@@ -12,43 +12,27 @@ const moments = await getPublishedMoments();
 const renderedMoments = await Promise.all(
   moments.map(async (m) => {
     const { Content } = await render(m);
-    return { entry: m, Content };
+    const compact = !m.data.tags.length && !m.data.images.length && !m.data.mood && !m.body?.trim().includes('\n');
+    return { entry: m, Content, compact };
   })
 );
 const allTags = Array.from(new Set(moments.flatMap((m) => m.data.tags)));
 ---
 
 <BaseLayout title="动态与瞬间" description="记录日常碎片、设计灵感与技术随想的轻量时间线。">
-  <div class="mx-auto max-w-4xl px-3.5 py-5 sm:px-6 sm:py-8">
+  <div class="fab-safe-frame px-3.5 py-5 sm:px-6 sm:py-8" style="--frame-width: 56rem">
     <!-- Header -->
-    <header class="md3-card-filled relative mb-5 overflow-hidden p-4 sm:mb-6 sm:p-8">
-      <ExpressiveShape
-        variant="sunny"
-        size={150}
-        class="pointer-events-none absolute -right-8 -top-8 text-tertiary opacity-[0.08]"
-      />
-      <div class="relative z-10 flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <div class="m3e-label-emphasized inline-flex items-center gap-1.5 rounded-full bg-primary-container px-3 py-1 text-xs text-on-primary-container">
-            <Icon name="bolt" size={14} />
-            <span>Moments</span>
-          </div>
-          <h1 class="m3e-headline-emphasized mt-2.5 text-on-surface sm:mt-3">动态时间线</h1>
-          <p class="mt-1 text-xs text-on-surface-variant sm:text-sm">
-            共 <strong class="text-primary">{moments.length}</strong> 条
-          </p>
-        </div>
-      </div>
-
+    <ContentHeader title="动态时间线" label="Moments" icon="bolt" shape="sunny" accent="text-tertiary">
+      <Fragment slot="summary">共 <strong class="text-primary">{moments.length}</strong> 条</Fragment>
       {allTags.length > 0 && (
-        <div class="m3e-chip-group no-scrollbar relative z-10 mt-4 flex flex-nowrap items-center gap-1.5 overflow-x-auto border-t border-outline-variant/60 pt-3.5 sm:mt-5 sm:flex-wrap sm:pt-4" id="moment-tag-filters" role="group" aria-label="按动态标签筛选">
+        <div class="m3e-chip-group no-scrollbar flex items-center gap-1.5 overflow-x-auto sm:flex-wrap" id="moment-tag-filters" role="group" aria-label="按动态标签筛选">
           <FilterChip data-mtag="all" selected>全部瞬间</FilterChip>
           {allTags.map((tag) => (
             <FilterChip data-mtag={tag}># {tag}</FilterChip>
           ))}
         </div>
       )}
-    </header>
+    </ContentHeader>
 
     <!-- Moments Stream -->
     {renderedMoments.length === 0 ? (
@@ -59,21 +43,21 @@ const allTags = Array.from(new Set(moments.flatMap((m) => m.data.tags)));
         <h2 class="text-base font-extrabold text-on-surface">暂无动态</h2>
       </section>
     ) : (
-      <div class="space-y-4 sm:space-y-5">
-        {renderedMoments.map(({ entry, Content }) => (
+      <div class="m3e-seg-group">
+        {renderedMoments.map(({ entry, Content, compact }) => (
           <article
-            class="moment-card md3-card-elevated p-4 sm:p-6"
+            class="moment-card m3e-seg-item grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 p-4 [overflow-wrap:anywhere] sm:pr-6"
             data-tags={entry.data.tags.join(',')}
           >
-            <div class="flex items-start justify-between gap-3">
-              <div class="flex items-center gap-3">
+            <div class:list={['flex flex-wrap items-start justify-between gap-2', !compact && 'col-span-full']}>
+              <div class="flex min-w-0 items-center gap-3">
                 <img
                   src={profileConfig.avatar}
                   alt={profileConfig.name}
-                  class="h-11 w-11 rounded-2xl object-cover ring-2 ring-primary-container"
+                  class="h-10 w-10 shrink-0 rounded-2xl object-cover ring-2 ring-primary-container"
                 />
                 <div>
-                  <div class="flex items-center gap-2">
+                  <div class="flex flex-wrap items-center gap-2">
                     <span class="text-sm font-bold text-on-surface">{profileConfig.name}</span>
                     {entry.data.pinned && (
                       <span class="inline-flex items-center gap-0.5 rounded-full bg-primary px-2 py-0.5 text-[10px] font-bold text-on-primary">
@@ -100,12 +84,12 @@ const allTags = Array.from(new Set(moments.flatMap((m) => m.data.tags)));
               )}
             </div>
 
-            <div class="md3-prose mt-4 text-sm sm:text-base">
+            <div class="md3-prose col-span-full min-w-0">
               <Content />
             </div>
 
             {entry.data.images.length > 0 && (
-              <div class:list={['mt-4 grid gap-2.5', entry.data.images.length === 1 ? 'grid-cols-1 max-w-lg' : 'grid-cols-2']}>
+              <div class:list={['col-span-full grid gap-2.5', entry.data.images.length === 1 ? 'grid-cols-1 max-w-lg' : 'grid-cols-2']}>
                 {entry.data.images.map((img) => (
                   <a
                     href={img}
@@ -124,26 +108,28 @@ const allTags = Array.from(new Set(moments.flatMap((m) => m.data.tags)));
               </div>
             )}
 
-            <div class="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-outline-variant/50 pt-3">
+            {entry.data.tags.length > 0 && (
               <div class="flex flex-wrap gap-1.5">
                 {entry.data.tags.map((tag) => (
-                  <span class="rounded-lg bg-surface-container px-2.5 py-0.5 text-xs font-medium text-on-surface-variant">
+                  <span class="rounded-lg bg-surface-container-high px-2.5 py-0.5 text-xs font-medium text-on-surface-variant">
                     # {tag}
                   </span>
                 ))}
               </div>
+            )}
 
-              <button
-                type="button"
-                class="moment-like-btn md3-chip h-8"
-                data-moment-id={entry.id}
-                aria-pressed="false"
-                aria-label="点赞该动态"
-              >
+            <button
+              type="button"
+              class:list={['moment-like-btn col-start-2 inline-flex min-h-12 min-w-12 cursor-pointer items-center justify-end rounded-xl', compact && 'row-start-1']}
+              data-moment-id={entry.id}
+              aria-pressed="false"
+              aria-label="点赞该动态"
+            >
+              <span class="md3-chip h-8">
                 <Icon name="favorite" size={15} />
                 <span class="like-count m3e-tabular">0</span>
-              </button>
-            </div>
+              </span>
+            </button>
           </article>
         ))}
       </div>
@@ -151,8 +137,13 @@ const allTags = Array.from(new Set(moments.flatMap((m) => m.data.tags)));
   </div>
 </BaseLayout>
 
+<style>
+  .md3-prose > :global(:first-child) { margin-block-start: 0; }
+  .md3-prose > :global(:last-child) { margin-block-end: 0; }
+</style>
+
 <script>
-  import { bindChoices } from '../scripts/filters';
+  import { bindChoices, filterSegments } from '../scripts/filters';
   import { likeBatches, toggleMomentLike, type MomentLikeState } from '../utils/momentLikes';
 
   function setupMomentsPage() {
@@ -170,10 +161,7 @@ const allTags = Array.from(new Set(moments.flatMap((m) => m.data.tags)));
 
     bindChoices(filterBtns, (btn) => {
       const tag = btn.dataset.mtag || 'all';
-      cards.forEach((card) => {
-        const tags = (card.dataset.tags || '').split(',');
-        card.classList.toggle('hidden', tag !== 'all' && !tags.includes(tag));
-      });
+      filterSegments(cards, (card) => tag === 'all' || (card.dataset.tags || '').split(',').includes(tag));
     }, signal);
 
     const likeBtns = Array.from(document.querySelectorAll<HTMLButtonElement>('.moment-like-btn'));
@@ -183,7 +171,7 @@ const allTags = Array.from(new Set(moments.flatMap((m) => m.data.tags)));
     >();
 
     const renderBtn = (state: { btn: HTMLButtonElement; countEl: HTMLElement | null; count: number; liked: boolean }) => {
-      state.btn.classList.toggle('active', state.liked);
+      state.btn.querySelector('.md3-chip')?.classList.toggle('active', state.liked);
       state.btn.setAttribute('aria-pressed', state.liked ? 'true' : 'false');
       if (state.countEl) state.countEl.textContent = String(Math.max(0, state.count));
     };

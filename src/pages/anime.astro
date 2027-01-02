@@ -1,7 +1,7 @@
 ---
 import BaseLayout from '../layouts/BaseLayout.astro';
 import Icon from '../components/Icon.astro';
-import ExpressiveShape from '../components/ExpressiveShape.astro';
+import ContentHeader from '../components/ContentHeader.astro';
 import { animeConfig, type AnimeStatus } from '../config';
 
 const statusMeta: Record<AnimeStatus, { label: string; badgeClass: string }> = {
@@ -21,44 +21,33 @@ const counts = {
 ---
 
 <BaseLayout title="追番与观影" description="动画、剧集与 Bangumi 观影进度及短评清单。">
-  <div class="mx-auto max-w-6xl px-3.5 py-5 sm:px-6 sm:py-8">
-    <header class="md3-card-filled relative mb-5 overflow-hidden p-4 sm:mb-6 sm:p-8">
-      <ExpressiveShape
-        variant="cookie-6"
-        size={150}
-        class="pointer-events-none absolute -right-8 -top-8 text-tertiary opacity-[0.08]"
-      />
-      <div class="relative z-10 flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <div class="m3e-label-emphasized inline-flex items-center gap-1.5 rounded-full bg-primary-container px-3 py-1 text-xs text-on-primary-container">
-            <Icon name="movie" size={14} />
-            <span>Bangumi</span>
-          </div>
-          <h1 class="m3e-headline-emphasized mt-3 text-on-surface">追番清单</h1>
-        </div>
-
-        <!-- M3 Segmented Filter Tabs (horizontally scrollable on narrow phones) -->
-        <div class="no-scrollbar max-w-full overflow-x-auto pb-0.5">
-          <div class="md3-segmented whitespace-nowrap" id="anime-status-tabs" role="group" aria-label="按观看状态筛选">
-            <button type="button" data-status="all" class="active whitespace-nowrap" aria-pressed="true">全部 ({counts.all})</button>
-            <button type="button" data-status="watching" class="whitespace-nowrap" aria-pressed="false">在看 ({counts.watching})</button>
-            <button type="button" data-status="completed" class="whitespace-nowrap" aria-pressed="false">看过 ({counts.completed})</button>
-            <button type="button" data-status="planned" class="whitespace-nowrap" aria-pressed="false">想看 ({counts.planned})</button>
-            {counts.onhold > 0 && (
-              <button type="button" data-status="onhold" class="whitespace-nowrap" aria-pressed="false">搁置 ({counts.onhold})</button>
-            )}
-          </div>
+  <div class="fab-safe-frame px-3.5 py-5 sm:px-6 sm:py-8" style="--frame-width: 72rem">
+    <ContentHeader title="追番清单" label="Bangumi" icon="movie" shape="cookie-6" accent="text-tertiary">
+      <!-- M3 Segmented Filter Tabs (horizontally scrollable on narrow phones) -->
+      <div slot="actions" class="no-scrollbar max-w-full overflow-x-auto pb-0.5">
+        <div class="md3-segmented whitespace-nowrap" id="anime-status-tabs" role="group" aria-label="按观看状态筛选">
+          <button type="button" data-status="all" class="active whitespace-nowrap" aria-pressed="true">全部 ({counts.all})</button>
+          <button type="button" data-status="watching" class="whitespace-nowrap" aria-pressed="false">在看 ({counts.watching})</button>
+          <button type="button" data-status="completed" class="whitespace-nowrap" aria-pressed="false">看过 ({counts.completed})</button>
+          <button type="button" data-status="planned" class="whitespace-nowrap" aria-pressed="false">想看 ({counts.planned})</button>
+          {counts.onhold > 0 && (
+            <button type="button" data-status="onhold" class="whitespace-nowrap" aria-pressed="false">搁置 ({counts.onhold})</button>
+          )}
         </div>
       </div>
-    </header>
+    </ContentHeader>
 
-    <div id="anime-grid" class="grid gap-5 md:grid-cols-2">
-      {animeConfig.items.map((item) => {
+    <div id="anime-grid" class="grid gap-3 sm:gap-5 lg:grid-cols-2">
+      {animeConfig.items.map((item, index) => {
         const pct = item.totalEpisodes > 0 ? Math.min(100, Math.round((item.watchedEpisodes / item.totalEpisodes) * 100)) : 0;
         const meta = statusMeta[item.status];
+        const detailsId = `anime-details-${index}`;
         return (
-          <article class="anime-card md3-card-elevated interactive flex flex-col overflow-hidden sm:flex-row" data-status={item.status}>
-            <div class="relative aspect-[3/4] max-h-[340px] w-full shrink-0 overflow-hidden bg-surface-container-highest sm:aspect-[3/4] sm:max-h-none sm:w-44">
+          <article
+            class="anime-card md3-card-elevated grid grid-cols-[clamp(5.5rem,27vw,8rem)_minmax(0,1fr)] overflow-hidden sm:grid-cols-[10rem_minmax(0,1fr)] sm:grid-rows-[auto_1fr_auto]"
+            data-status={item.status}
+          >
+            <div class="relative row-span-2 min-h-36 overflow-hidden bg-surface-container-highest sm:row-span-3 sm:min-h-60">
               <div class="anime-cover-fallback pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-surface-container-high text-on-surface-variant/75">
                 <Icon name="movie" size={28} />
                 <span class="px-3 text-center text-[11px] font-semibold line-clamp-2">{item.title}</span>
@@ -70,19 +59,16 @@ const counts = {
                 decoding="async"
                 referrerpolicy="no-referrer"
                 data-anime-cover="true"
-                class="relative z-10 h-full w-full object-cover object-top transition-[transform,opacity] duration-500 hover:scale-105"
+                class="absolute inset-0 z-10 h-full w-full object-cover object-top transition-opacity duration-300"
               />
-              <span class:list={['absolute left-3 top-3 z-20 rounded-full px-2.5 py-0.5 text-[11px] font-bold shadow-xs', meta.badgeClass]}>
+              <span class:list={['absolute left-2 top-2 z-20 rounded-full px-2.5 py-0.5 text-[11px] font-bold shadow-xs sm:left-3 sm:top-3', meta.badgeClass]}>
                 {meta.label}
               </span>
             </div>
 
-            <div class="flex flex-1 flex-col p-5">
+            <div class="min-w-0 px-3 pt-3 sm:px-5 sm:pt-5">
               <div class="flex items-start justify-between gap-2">
-                <div class="min-w-0">
-                  <h2 class="text-base font-extrabold text-on-surface">{item.title}</h2>
-                  <p class="mt-0.5 truncate text-xs text-on-surface-variant">{item.originalTitle} · {item.year}</p>
-                </div>
+                <h2 class="min-w-0 text-base font-extrabold text-on-surface [overflow-wrap:anywhere]">{item.title}</h2>
                 <span
                   class="m3e-tabular inline-flex shrink-0 items-center gap-0.5 rounded-full bg-primary-container px-2.5 py-0.5 text-xs font-bold text-on-primary-container"
                   title="Bangumi 评分"
@@ -91,12 +77,11 @@ const counts = {
                   {item.rating > 0 ? item.rating.toFixed(1) : '暂无'}
                 </span>
               </div>
-
-              <p class="mt-2.5 flex-1 whitespace-pre-line text-xs leading-relaxed text-on-surface-variant">{item.review}</p>
+              <p class="mt-0.5 text-xs text-on-surface-variant [overflow-wrap:anywhere]">{item.originalTitle} · {item.year}</p>
 
               <!-- Official M3 Expressive Determinate Linear Progress Indicator -->
-              <div class="mt-3.5">
-                <div class="mb-2 flex items-center justify-between text-[11px] font-semibold text-on-surface-variant">
+              <div class="mt-2.5 sm:mt-3.5">
+                <div class="mb-2 flex flex-wrap items-center justify-between gap-x-1 text-[11px] font-semibold text-on-surface-variant">
                   <span>观看进度</span>
                   <span class="m3e-tabular font-mono text-primary">
                     {item.totalEpisodes > 0
@@ -109,10 +94,10 @@ const counts = {
                 <div
                   class="m3e-linear-progress"
                   role="progressbar"
-                  aria-valuenow={pct}
+                  aria-valuenow={item.totalEpisodes > 0 ? pct : undefined}
                   aria-valuemin={0}
                   aria-valuemax={100}
-                  aria-label={`${item.title} 观看进度 ${pct}%`}
+                  aria-label={`${item.title} 观看进度`}
                 >
                   {pct > 0 && <span class="m3e-linear-progress-active" style={`width: ${pct}%`} />}
                   {pct < 100 && (
@@ -122,24 +107,44 @@ const counts = {
                   )}
                 </div>
               </div>
+            </div>
 
-              <div class="mt-3.5 flex flex-wrap items-center justify-between gap-2">
-                <div class="flex flex-wrap gap-1.5">
-                  {item.genres.map((g) => (
-                    <span class="rounded-full bg-surface-container px-2.5 py-0.5 text-[11px] font-medium text-on-surface-variant">{g}</span>
-                  ))}
+            <div class="compact-controls col-start-2 row-start-2 flex flex-wrap items-center justify-between px-1.5 sm:row-start-3 sm:justify-end sm:px-3 sm:pb-1">
+              <button
+                type="button"
+                class="anime-toggle md3-btn md3-btn-text min-h-12 gap-1 px-1.5 text-xs"
+                aria-controls={detailsId}
+                aria-expanded="true"
+                aria-label={`${item.title} 简介`}
+                hidden
+              >
+                <span>简介</span>
+                <Icon name="expand_more" size={16} />
+              </button>
+              {item.link && (
+                <a
+                  href={item.link}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="md3-btn md3-btn-text h-9 gap-1 px-1.5 text-xs"
+                  aria-label={`在 Bangumi 查看${item.title}`}
+                >
+                  <span>Bangumi</span>
+                  <Icon name="open_in_new" size={13} />
+                </a>
+              )}
+            </div>
+
+            <div id={detailsId} class="anime-details col-span-full sm:col-start-2 sm:row-start-2">
+              <div class="min-h-0 overflow-hidden">
+                <div class="px-4 py-3 [overflow-wrap:anywhere] sm:px-5">
+                  <p class="whitespace-pre-line text-sm leading-relaxed text-on-surface-variant">{item.review}</p>
+                  <div class="mt-3 flex flex-wrap gap-1.5">
+                    {item.genres.map((g) => (
+                      <span class="rounded-full bg-surface-container px-2.5 py-0.5 text-[11px] font-medium text-on-surface-variant">{g}</span>
+                    ))}
+                  </div>
                 </div>
-                {item.link && (
-                  <a
-                    href={item.link}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    class="inline-flex min-h-[36px] items-center gap-1 rounded-full px-3 py-1.5 text-xs font-bold text-primary transition-colors hover:bg-primary/10"
-                  >
-                    <span>Bangumi</span>
-                    <Icon name="open_in_new" size={13} />
-                  </a>
-                )}
               </div>
             </div>
           </article>
@@ -159,7 +164,7 @@ const counts = {
         <Icon name="movie" size={26} />
       </span>
       <h2 id="anime-empty-title" class="text-base font-extrabold text-on-surface">暂无番剧记录</h2>
-      <div class="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+      <div class="compact-controls mt-5 flex flex-wrap items-center justify-center gap-2.5">
         <button id="anime-reset-status-btn" type="button" class="md3-btn md3-btn-tonal h-10 px-5 text-xs">
           <Icon name="restart_alt" size={16} />
           <span>查看全部番剧 ({counts.all})</span>
@@ -168,6 +173,20 @@ const counts = {
     </div>
   </div>
 </BaseLayout>
+
+<style>
+  .anime-toggle[hidden] { display: none; }
+  .anime-toggle[aria-expanded="true"] :global(svg) { transform: rotate(180deg); }
+  .anime-details {
+    display: grid;
+    grid-template-rows: 1fr;
+  }
+  .anime-details[inert] { grid-template-rows: 0fr; }
+  @media (prefers-reduced-motion: no-preference) and (width < 40rem) {
+    .anime-toggle :global(svg) { transition: transform 200ms var(--md-sys-motion-emphasized); }
+    .anime-details[data-interacted] { transition: grid-template-rows 240ms var(--md-sys-motion-emphasized); }
+  }
+</style>
 
 <script>
   import { bindChoices, syncChoice } from '../scripts/filters';
@@ -185,6 +204,28 @@ const counts = {
     const emptyEl = document.getElementById('anime-empty');
     const emptyTitleEl = document.getElementById('anime-empty-title');
     const resetBtn = document.getElementById('anime-reset-status-btn');
+
+    // Keep the full text available without JS and remember each phone choice across resizes.
+    const compact = matchMedia('(width < 40rem)');
+    cards.forEach((card) => {
+      const toggle = card.querySelector<HTMLButtonElement>('.anime-toggle');
+      const panel = card.querySelector<HTMLElement>('.anime-details');
+      if (!toggle || !panel) return;
+      let open = false;
+      const sync = () => {
+        const expanded = !compact.matches || open;
+        toggle.hidden = !compact.matches;
+        toggle.setAttribute('aria-expanded', String(expanded));
+        panel.inert = !expanded;
+      };
+      toggle.addEventListener('click', () => {
+        panel.dataset.interacted = '';
+        open = !open;
+        sync();
+      }, { signal });
+      compact.addEventListener('change', sync, { signal });
+      sync();
+    });
 
     // Graceful external cover fallback when Bangumi CDN is unreachable/slow
     document.querySelectorAll<HTMLImageElement>('img[data-anime-cover="true"]').forEach((img) => {
