@@ -2,7 +2,7 @@
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import Icon from '../../components/Icon.astro';
 import M3LoadingIndicator from '../../components/M3LoadingIndicator.astro';
-import ReaderTypoPopover from '../../components/ReaderTypoPopover.astro';
+import ReaderActions from '../../components/ReaderActions.astro';
 import { rssConfig, siteConfig } from '../../config';
 
 const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
@@ -26,7 +26,7 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
   <div
     id="rss-read-root"
     data-feeds={serializedFeeds}
-    class="compact-controls mx-auto max-w-[1440px] px-3.5 py-4 sm:px-6 sm:py-6 lg:py-8"
+    class="compact-controls fab-safe-frame px-3.5 py-4 sm:px-6 sm:py-6 lg:py-8" style="--frame-width: 1208px"
   >
     <div
       id="rss-read-shell"
@@ -132,7 +132,7 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
             <p id="rss-read-summary" class="mt-3 text-sm leading-relaxed text-on-surface-variant sm:text-base"></p>
 
             <!-- M3 Expressive Reader Toolbar Row -->
-            <div class="mt-5 flex flex-wrap items-center gap-x-4 gap-y-1 border-y border-outline-variant/50 py-2">
+            <div class="@container/reader mt-5 flex flex-wrap items-center gap-x-4 gap-y-1 border-y border-outline-variant/50 py-2">
               <div class="flex flex-wrap items-center gap-1.5">
                 <a
                   id="rss-read-source-chip"
@@ -146,49 +146,7 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
                 </a>
               </div>
 
-              <div class="m3e-floating-toolbar reader-actions max-w-full flex-wrap shadow-sm">
-                <ReaderTypoPopover idPrefix="rss-typo" />
-                <button
-                  id="toggle-rss-bookmark-btn"
-                  type="button"
-                  aria-pressed="false"
-                  class="md3-btn md3-btn-text h-9 shrink-0 whitespace-nowrap px-2.5 text-xs text-on-surface sm:px-3"
-                  title="加入稍后阅读"
-                >
-                  <span class="bm-off"><Icon name="bookmark_border" size={16} /></span>
-                  <span class="bm-on hidden text-primary"><Icon name="bookmark" size={16} /></span>
-                  <span id="rss-bookmark-label">稍后阅读</span>
-                </button>
-                {siteConfig.features.immersiveReading && (
-                  <button
-                    id="toggle-rss-immersive-btn"
-                    type="button"
-                    class="md3-btn md3-btn-text h-9 shrink-0 whitespace-nowrap px-2.5 text-xs text-on-surface sm:px-3"
-                    title="沉浸阅读模式"
-                  >
-                    <Icon name="fullscreen" size={16} />
-                    <span data-i18n="action.immersive">沉浸阅读</span>
-                  </button>
-                )}
-                <a
-                  id="rss-read-origin-btn"
-                  href="#"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  class="md3-btn md3-btn-tonal h-9 shrink-0 whitespace-nowrap px-2.5 text-xs sm:px-3.5"
-                >
-                  <Icon name="open_in_new" size={15} />
-                  <span>查看原文</span>
-                </a>
-                <button
-                  id="copy-rss-article-url-btn"
-                  type="button"
-                  class="md3-btn md3-btn-text h-9 shrink-0 whitespace-nowrap px-2.5 text-xs text-on-surface sm:px-3"
-                >
-                  <Icon name="content_copy" size={15} />
-                  <span data-i18n="action.copyLink">复制链接</span>
-                </button>
-              </div>
+              <ReaderActions kind="rss" />
             </div>
 
             <!-- Full Article Prose Body -->
@@ -252,6 +210,7 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
     class="reader-floating-toolbar fixed bottom-[calc(0.875rem+env(safe-area-inset-bottom,0px))] left-1/2 z-[48] lg:hidden"
     role="toolbar"
     aria-label="文章阅读快捷工具栏"
+    data-i18n-label="reader.tools"
   >
     <div
       id="reader-toc-popover"
@@ -260,7 +219,7 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
       class="reader-toc-popover absolute bottom-full left-1/2 mb-3 w-[min(320px,calc(100vw-2rem))] overflow-hidden rounded-[24px] bg-surface-container-high p-3 text-on-surface shadow-2xl ring-1 ring-outline-variant/55"
     >
       <div class="mb-2 flex items-center justify-between px-2">
-        <span class="text-xs font-extrabold text-on-surface">文章目录</span>
+        <span class="text-xs font-extrabold text-on-surface" data-i18n="widget.toc">文章目录</span>
         <span class="m3e-tabular font-mono text-[11px] font-bold text-primary" id="reader-toc-pct">0%</span>
       </div>
       <nav id="rss-mobile-toc-nav" class="max-h-60 space-y-0.5 overflow-y-auto overscroll-contain pr-1"></nav>
@@ -297,6 +256,7 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
         class="md3-icon-btn hidden h-9 w-9"
         aria-expanded="false"
         aria-label="展开文章目录"
+        data-i18n-label="widget.toc"
         title="文章目录"
       >
         <Icon name="toc" size={18} />
@@ -308,6 +268,7 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
           type="button"
           class="md3-icon-btn h-9 w-9"
           aria-label="切换沉浸阅读"
+          data-i18n-label="action.immersive"
           title="沉浸阅读"
         >
           <Icon name="fullscreen" size={18} />
@@ -319,6 +280,7 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
         type="button"
         class="md3-icon-btn h-9 w-9"
         aria-label="复制文章链接"
+        data-i18n-label="action.copyLink"
         title="复制文章链接"
       >
         <Icon name="content_copy" size={17} />
@@ -331,6 +293,7 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
         rel="noopener noreferrer"
         class="md3-icon-btn tonal h-9 w-9"
         aria-label="访问原文"
+        data-i18n-label="reader.source"
         title="访问原文"
       >
         <Icon name="open_in_new" size={17} />
@@ -442,7 +405,6 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
     const floatCopyBtn = document.getElementById('reader-copy-btn');
     const floatOriginLink = document.getElementById('reader-origin-fab') as HTMLAnchorElement | null;
     const bookmarkBtn = document.getElementById('toggle-rss-bookmark-btn');
-    const bookmarkLabel = document.getElementById('rss-bookmark-label');
 
     const RING_CIRC = 2 * Math.PI * 7.5;
     let activeHeadings: HTMLElement[] = [];
@@ -462,9 +424,6 @@ const serializedFeeds = JSON.stringify(rssConfig.subscriptions);
       if (!bookmarkBtn || !currentBookmarkPayload) return;
       const saved = isRssBookmarked(currentBookmarkPayload.key);
       bookmarkBtn.setAttribute('aria-pressed', saved ? 'true' : 'false');
-      bookmarkBtn.querySelector('.bm-off')?.classList.toggle('hidden', saved);
-      bookmarkBtn.querySelector('.bm-on')?.classList.toggle('hidden', !saved);
-      if (bookmarkLabel) bookmarkLabel.textContent = saved ? '已收藏' : '稍后阅读';
     };
 
     const getApi = () =>

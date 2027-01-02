@@ -13,7 +13,7 @@ const ROOM_STATUS_PRESETS = ['Coding', 'Chilling', 'Night Owl', 'Focus', 'Vibing
   title="Netease Music(雾"
   description="Sonetto_Library 沉浸流光歌词播放页、多歌单管理、本地听歌统计看板与轻量一起听房间。"
 >
-  <div id="music-hall-root" class="mx-auto max-w-[1200px] space-y-6 px-3.5 py-5 sm:px-6 sm:py-8">
+  <div id="music-hall-root" class="fab-safe-frame space-y-6 px-3.5 py-5 sm:px-6 sm:py-8" style="--frame-width: 1200px">
     <!-- ======================================================================
          1. CirrusMusic-Inspired M3 Expressive Now-Playing Stage
          ====================================================================== -->
@@ -31,16 +31,27 @@ const ROOM_STATUS_PRESETS = ['Coding', 'Chilling', 'Night Owl', 'Focus', 'Vibing
 
       <!-- Stage Top Toolbar -->
       <div class="relative z-10 mb-5 flex flex-wrap items-center justify-between gap-2.5">
-        <div class="flex min-w-0 flex-wrap items-center gap-2.5">
-          <span class="m3e-icon-badge tone-primary h-10 w-10">
+        <div class="flex w-full min-w-0 flex-wrap items-center gap-2.5 lg:w-auto">
+          <span class="m3e-icon-badge tone-primary h-10 w-10 max-[380px]:hidden">
             <Icon name="music_note" size={20} />
           </span>
-          <div class="min-w-0">
-            <h1 class="m3e-title-emphasized truncate text-lg text-on-surface sm:text-xl">Netease Music(雾</h1>
+          <div class="min-w-0 flex-1 lg:flex-initial">
+            <h1 class="m3e-title-emphasized truncate text-lg max-[380px]:text-base text-on-surface sm:text-xl">Netease Music(雾</h1>
             <p id="mh-active-pl-label" class="truncate text-xs text-on-surface-variant">
               {musicConfig.playlists[0]?.name || 'Tranquil Repose'}
             </p>
           </div>
+          <button
+            id="mh-library-jump"
+            type="button"
+            class="md3-btn md3-btn-tonal h-12 gap-1 rounded-full border-y-[6px] border-transparent bg-clip-padding px-2 text-xs sm:px-3 lg:hidden"
+            aria-controls="mh-panel-playlists"
+          >
+            <span>曲库</span>
+            <span id="mh-library-count" class="m3e-tabular"></span>
+            <span class="sr-only">，前往歌单与队列</span>
+            <Icon name="expand_more" size={16} />
+          </button>
           <button
             id="mh-room-pill"
             type="button"
@@ -874,6 +885,8 @@ const ROOM_STATUS_PRESETS = ['Coding', 'Chilling', 'Night Owl', 'Focus', 'Vibing
 
     const stageEl = document.getElementById('mh-stage');
     const activePlLabel = document.getElementById('mh-active-pl-label');
+    const libraryJump = document.getElementById('mh-library-jump');
+    const libraryCount = document.getElementById('mh-library-count');
     const roomPill = document.getElementById('mh-room-pill');
     const roomPillText = document.getElementById('mh-room-pill-text');
     const stageReactBar = document.getElementById('mh-stage-react-bar');
@@ -1260,6 +1273,9 @@ const ROOM_STATUS_PRESETS = ['Coding', 'Chilling', 'Night Owl', 'Focus', 'Vibing
       if (queueCountEl) {
         queueCountEl.textContent = kw ? `${filtered.length}/${snap.tracks.length}` : String(snap.tracks.length);
       }
+      if (libraryCount) {
+        libraryCount.textContent = snap.tracks.length ? `${snap.tracks.length} 首` : '';
+      }
 
       if (snap.tracks.length === 0) {
         if (snap.isLoadingPlaylist) {
@@ -1602,6 +1618,15 @@ const ROOM_STATUS_PRESETS = ['Coding', 'Chilling', 'Night Owl', 'Focus', 'Vibing
     );
 
     bindChoices(tabButtons, (btn) => switchTab(btn.dataset.mhTab || 'playlists'), signal);
+    libraryJump?.addEventListener('click', () => {
+      switchTab('playlists');
+      const tab = document.getElementById('mh-tab-playlists');
+      tab?.focus({ preventScroll: true });
+      tab?.parentElement?.scrollIntoView({
+        block: 'start',
+        behavior: prefersReducedMotion.matches ? 'instant' : 'smooth',
+      });
+    }, { signal });
 
     playlistsListEl?.addEventListener(
       'click',

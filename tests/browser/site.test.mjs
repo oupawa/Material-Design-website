@@ -1143,6 +1143,24 @@ test('music controls, queue actions and tabs fit narrow phones without losing st
   await expectUnlocked(page);
 });
 
+test('phone music count jumps to the playlist tab without changing the queue or playback', async t => {
+  const { page } = await site(t, { viewport: phone, hasTouch: true });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await openMusicHall(page, 12);
+  const jump = page.locator('#mh-library-jump');
+  assert.equal(await page.textContent('#mh-library-count'), '12 首');
+  assert.ok((await jump.boundingBox()).y < phone.height / 2);
+  await page.tap('#mh-tab-prefs');
+  await jump.tap();
+  await page.waitForSelector('#mh-tab-playlists[aria-selected=true]:focus');
+  const tabs = await page.locator('#mh-workspace-tabs').boundingBox();
+  assert.ok(tabs.y >= 64 && tabs.y + tabs.height < phone.height - 64);
+  assert.ok(await page.isVisible('#mh-panel-playlists'));
+  assert.equal(await page.locator('[data-mh-play-idx]').count(), 12);
+  assert.equal(await page.textContent('#mh-title'), 'Sample track 1');
+  assert.ok(await page.evaluate(() => Array.from(document.querySelectorAll('audio')).every(el => el.paused)));
+});
+
 async function mockRssFeed(page) {
   await page.route('**/api/rss-feed*', route => route.fulfill({ json: {
     ok: true, title: 'Example', items: [1, 2].map(n => ({
@@ -1168,6 +1186,113 @@ test('RSS and article actions stay together on desktop and narrow phones', async
       await expectCompactRow(page, '.reader-actions .md3-btn', mobile ? 48 : 36);
       if (mobile) await expectTargets(page, '.reader-actions .md3-btn');
     }
+  }
+});
+
+test('RSS source details disclose copy and origin without reloading or changing the filter', async t => {
+  const { page, requests } = await site(t, { viewport: phone, hasTouch: true });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: text => { window.copied = text; } } });
+  });
+  await mockRssFeed(page);
+  await page.goto(origin + '/rss/');
+  const first = page.locator('#rss-feed-stage article').first();
+  await first.waitFor();
+  const row = page.locator('[data-feed-source-row]').first();
+  const toggle = row.locator('[data-feed-toggle]');
+  const copy = row.locator('[data-copy-rss]');
+  const panel = page.locator('#' + await toggle.getAttribute('aria-controls'));
+  assert.equal(await page.locator('#rss-hub-root a[href="/rss.xml"]').count(), 1);
+  assert.ok(await panel.evaluate(el => el.inert && !el.offsetHeight));
+  assert.ok(await row.locator('[data-refresh-feed]').isVisible());
+  if (await page.locator('[data-feed-source-row]').count() === 1) {
+    assert.ok((await first.boundingBox()).y < phone.height * 0.6);
+  }
+  await page.tap('[data-rss-filter=unread]');
+  const fetches = () => requests.filter(path => path === '/api/rss-feed').length;
+  const before = fetches();
+  await toggle.press('Enter');
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
+  assert.ok(await panel.evaluate(el => !el.inert && el.offsetHeight > 0));
+  await expectTargets(page, '[data-feed-source-row] :is(button, a)');
+  await copy.tap();
+  assert.equal(await page.evaluate(() => window.copied), await copy.getAttribute('data-copy-rss'));
+  await toggle.tap();
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+  assert.ok(await panel.evaluate(el => el.inert));
+  assert.equal(await page.getAttribute('[data-rss-filter=unread]', 'aria-pressed'), 'true');
+  assert.equal(fetches(), before);
+});
+
+test('translated reading actions fit a phone and a narrow column beside the contents list', async t => {
+  for (const [lang, shortCopy, fullCopy, saved] of [['en', 'Copy', 'Copy Link', 'Saved'], ['ja', 'コピー', 'リンクをコピー', '保存済み']]) {
+    const { page } = await site(t, { viewport: { width: 320, height: 844 }, prefs: { lang }, hasTouch: true });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await mockRssFeed(page);
+    for (const path of ['/rss/read/?issue=0', '/posts/hello-world/']) {
+      await page.setViewportSize({ width: 320, height: 844 });
+      await page.goto(origin + path);
+      await page.waitForSelector('.reader-actions');
+      const actions = '.reader-actions .md3-btn';
+      await expectCompactRow(page, actions, 48);
+      await expectTargets(page, actions);
+      const copy = page.locator('.reader-actions [data-i18n-label="action.copyLink"]');
+      assert.equal((await copy.innerText()).trim(), shortCopy);
+      assert.equal(await copy.getAttribute('aria-label'), fullCopy);
+      await page.locator('[data-typo-toggle]').press('Enter');
+      await page.waitForSelector('[data-typo-popover][data-open=true]');
+      await expectTargets(page, '[data-typo-popover] button');
+      await page.keyboard.press('Escape');
+      await page.waitForSelector('[data-typo-toggle][aria-expanded=false]:focus');
+      if (path.startsWith('/rss/')) {
+        const save = page.locator('#toggle-rss-bookmark-btn');
+        assert.equal(await save.locator('svg:visible').count(), 1);
+        await save.tap();
+        assert.equal(await save.getAttribute('aria-pressed'), 'true');
+        assert.equal((await save.innerText()).trim(), saved);
+        assert.equal(await save.locator('svg:visible').count(), 1);
+        await expectCompactRow(page, actions, 48);
+        await save.tap();
+      }
+      await page.setViewportSize({ width: 1024, height: 900 });
+      await expectCompactRow(page, actions, 48);
+    }
+  }
+});
+
+test('article recommendations never repeat adjacent links or leave an empty heading', async t => {
+  const { page } = await site(t);
+  await page.goto(origin + '/posts/hello-world/');
+  const adjacent = await page.locator('main nav[aria-label="相邻文章"] a').evaluateAll(links => links.map(a => a.href));
+  assert.ok(adjacent.length);
+  const title = page.locator('[data-i18n="post.related"]');
+  const related = await page.locator('main section').filter({ has: title }).locator('a').evaluateAll(links => links.map(a => a.href));
+  assert.equal(await title.count(), related.length ? 1 : 0);
+  assert.ok(related.every(href => !adjacent.includes(href)));
+  assert.ok(await page.isVisible('#post-comments-anchor'));
+});
+
+test('project and sponsor actions have one destination per card with full touch targets', async t => {
+  const { page } = await site(t, { viewport: phone, hasTouch: true });
+  await page.goto(origin + '/projects/');
+  await expectTargets(page, 'main article a');
+  assert.ok(await page.locator('main article').evaluateAll(cards => cards.every(card => {
+    const links = Array.from(card.querySelectorAll('a'), el => el.href);
+    return new Set(links).size === links.length;
+  })));
+  await page.goto(origin + '/sponsor/');
+  await expectTargets(page, '#sponsor-method-tabs button, .sponsor-panel a');
+  const active = page.locator('.sponsor-panel:visible');
+  const action = active.locator('a');
+  assert.equal(await action.count(), 1);
+  const rect = await action.boundingBox();
+  assert.ok(rect.y + rect.height < phone.height - 64);
+  for (const button of await page.locator('#sponsor-method-tabs button').all()) {
+    await button.tap();
+    assert.equal(await active.getAttribute('id'), await button.getAttribute('aria-controls'));
+    assert.ok(await active.locator('a').count() <= 1);
+    assert.ok(await active.locator('img, a').count() || (await active.innerText()).includes('暂未提供收款码'));
   }
 });
 

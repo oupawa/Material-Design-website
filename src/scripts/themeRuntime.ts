@@ -141,6 +141,12 @@ export function applyLanguage(lang: LanguageCode, root: ParentNode = document): 
       el.textContent = dict[key];
     }
   });
+  root.querySelectorAll<HTMLElement>('[data-i18n-label]').forEach((el) => {
+    const key = el.dataset.i18nLabel;
+    if (!key || !dict[key]) return;
+    el.setAttribute('aria-label', dict[key]);
+    if (el.hasAttribute('title')) el.title = dict[key];
+  });
   root.querySelectorAll<HTMLInputElement>('[data-i18n-placeholder]').forEach((el) => {
     const key = el.dataset.i18nPlaceholder;
     if (key && dict[key]) {
