@@ -1,0 +1,90 @@
+---
+import { siteConfig } from '../config';
+import Icon from './Icon.astro';
+import ReaderTypoPopover from './ReaderTypoPopover.astro';
+
+interface Props {
+  kind: 'post' | 'rss';
+}
+
+const { kind } = Astro.props;
+const rss = kind === 'rss';
+const textButton = 'md3-btn md3-btn-text h-9 shrink-0 whitespace-nowrap px-2 text-xs text-on-surface sm:px-3';
+const tonalButton = 'md3-btn md3-btn-tonal h-9 shrink-0 whitespace-nowrap px-2.5 text-xs sm:px-3.5';
+---
+
+<div class="m3e-floating-toolbar reader-actions max-w-full flex-wrap shadow-sm">
+  <ReaderTypoPopover idPrefix={`${kind}-typo`} />
+  {rss && (
+    <button
+      id="toggle-rss-bookmark-btn"
+      type="button"
+      class:list={[textButton, 'group']}
+      aria-pressed="false"
+      aria-label="稍后阅读"
+      data-i18n-label="reader.save"
+    >
+      <Icon name="bookmark_border" size={16} class="group-aria-pressed:hidden" />
+      <span class="hidden text-primary group-aria-pressed:inline"><Icon name="bookmark" size={16} /></span>
+      <span class="group-aria-pressed:hidden">
+        <span class="@2xl/reader:hidden" data-i18n="reader.saveShort">稍后阅读</span>
+        <span class="hidden @2xl/reader:inline" data-i18n="reader.save">稍后阅读</span>
+      </span>
+      <span class="hidden group-aria-pressed:inline" data-i18n="reader.saved">已收藏</span>
+    </button>
+  )}
+  {siteConfig.features.immersiveReading && (
+    <button
+      id={rss ? 'toggle-rss-immersive-btn' : 'toggle-immersive-btn'}
+      type="button"
+      class={textButton}
+      aria-label="沉浸阅读"
+      data-i18n-label="action.immersive"
+    >
+      <Icon name="fullscreen" size={16} />
+      <span class="@2xl/reader:hidden" data-i18n="reader.focusShort">沉浸阅读</span>
+      <span class="hidden @2xl/reader:inline" data-i18n="action.immersive">沉浸阅读</span>
+    </button>
+  )}
+  {rss ? (
+    <a
+      id="rss-read-origin-btn"
+      href="#"
+      target="_blank"
+      rel="noopener noreferrer"
+      class={tonalButton}
+      aria-label="查看原文"
+      data-i18n-label="reader.source"
+    >
+      <Icon name="open_in_new" size={15} />
+      <span class="@2xl/reader:hidden" data-i18n="reader.sourceShort">查看原文</span>
+      <span class="hidden @2xl/reader:inline" data-i18n="reader.source">查看原文</span>
+    </a>
+  ) : siteConfig.features.sharePoster && (
+    <button
+      id="open-poster-btn"
+      type="button"
+      class={tonalButton}
+      aria-label="生成分享海报"
+      data-i18n-label="action.sharePoster"
+    >
+      <Icon name="share" size={15} />
+      <span class="@2xl/reader:hidden" data-i18n="reader.posterShort">分享海报</span>
+      <span class="hidden @2xl/reader:inline" data-i18n="action.sharePoster">生成分享海报</span>
+    </button>
+  )}
+  <button
+    id={rss ? 'copy-rss-article-url-btn' : 'copy-post-url-btn'}
+    type="button"
+    class:list={[textButton, 'group']}
+    aria-label="复制链接"
+    data-i18n-label="action.copyLink"
+  >
+    <Icon name="content_copy" size={15} />
+    <span class="group-data-copied:hidden">
+      <span class="@2xl/reader:hidden" data-i18n="reader.copyShort">复制链接</span>
+      <span class="hidden @2xl/reader:inline" data-i18n="action.copyLink">复制链接</span>
+    </span>
+    <span class="hidden group-data-copied:inline" data-i18n="action.copied">已复制</span>
+  </button>
+</div>

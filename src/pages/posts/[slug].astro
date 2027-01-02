@@ -5,7 +5,7 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
 import TocWidget from '../../components/widgets/TocWidget.astro';
 import CommentSection from '../../components/CommentSection.astro';
 import SharePosterModal from '../../components/SharePosterModal.astro';
-import ReaderTypoPopover from '../../components/ReaderTypoPopover.astro';
+import ReaderActions from '../../components/ReaderActions.astro';
 import Icon from '../../components/Icon.astro';
 import { formatDate, getPublishedPosts, getRelatedPosts, type PostMeta } from '../../utils/posts';
 import {
@@ -38,7 +38,9 @@ interface Props {
 
 const { post, allPosts, prevPost, nextPost } = Astro.props;
 const { data } = post.entry;
-const related = getRelatedPosts(post, allPosts, 3);
+const related = getRelatedPosts(post, allPosts.filter((item) =>
+  item.slug !== prevPost?.slug && item.slug !== nextPost?.slug
+), 3);
 
 const isKvEncrypted = Boolean(data.encrypted && data.encryptedStorage === 'kv');
 const isEncrypted = data.encrypted;
@@ -83,7 +85,7 @@ const hasToc = tocHeadings.length > 0;
     />
   </div>
 
-  <div class="mx-auto max-w-[1440px] px-3.5 py-4 sm:px-6 sm:py-6 lg:py-8">
+  <div class="fab-safe-frame px-3.5 py-4 sm:px-6 sm:py-6 lg:py-8" style="--frame-width: 1208px">
     <div
       class="layout-shell"
       data-layout-mode="reading"
@@ -131,7 +133,7 @@ const hasToc = tocHeadings.length > 0;
             </p>
 
             <!-- M3 Expressive Reader Floating Toolbar Row -->
-            <div class="mt-5 flex flex-wrap items-center gap-x-4 gap-y-1 border-y border-outline-variant/50 py-2">
+            <div class="@container/reader mt-5 flex flex-wrap items-center gap-x-4 gap-y-1 border-y border-outline-variant/50 py-2">
               <div class="flex flex-wrap gap-1.5">
                 {data.tags.map((tag) => (
                   <a href={`/archive?tag=${encodeURIComponent(tag)}`} class="md3-chip h-7 px-2.5 text-xs">
@@ -140,39 +142,7 @@ const hasToc = tocHeadings.length > 0;
                 ))}
               </div>
 
-              <div class="m3e-floating-toolbar reader-actions max-w-full flex-wrap shadow-sm">
-                <ReaderTypoPopover idPrefix="post-typo" />
-                {siteConfig.features.immersiveReading && (
-                  <button
-                    id="toggle-immersive-btn"
-                    type="button"
-                    class="md3-btn md3-btn-text h-9 shrink-0 whitespace-nowrap px-2 text-xs text-on-surface sm:px-3"
-                    title="沉浸阅读模式"
-                  >
-                    <Icon name="fullscreen" size={16} />
-                    <span data-i18n="action.immersive">沉浸阅读</span>
-                  </button>
-                )}
-                {siteConfig.features.sharePoster && (
-                  <button
-                    id="open-poster-btn"
-                    type="button"
-                    class="md3-btn md3-btn-tonal h-9 shrink-0 whitespace-nowrap px-2.5 text-xs sm:px-3.5"
-                    title="生成分享海报"
-                  >
-                    <Icon name="share" size={15} />
-                    <span data-i18n="action.sharePoster">分享海报</span>
-                  </button>
-                )}
-                <button
-                  id="copy-post-url-btn"
-                  type="button"
-                  class="md3-btn md3-btn-text h-9 shrink-0 whitespace-nowrap px-2 text-xs text-on-surface sm:px-3"
-                >
-                  <Icon name="content_copy" size={15} />
-                  <span data-i18n="action.copyLink">复制链接</span>
-                </button>
-              </div>
+              <ReaderActions kind="post" />
             </div>
 
             <!-- Article Body OR Private KV / AES-GCM Encrypted Gate -->
@@ -360,6 +330,7 @@ const hasToc = tocHeadings.length > 0;
     class="reader-floating-toolbar fixed bottom-[calc(0.875rem+env(safe-area-inset-bottom,0px))] left-1/2 z-[48] lg:hidden"
     role="toolbar"
     aria-label="文章阅读快捷工具栏"
+    data-i18n-label="reader.tools"
   >
     {hasToc && (
       <div
@@ -369,7 +340,7 @@ const hasToc = tocHeadings.length > 0;
         class="reader-toc-popover absolute bottom-full left-1/2 mb-3 w-[min(320px,calc(100vw-2rem))] overflow-hidden rounded-[24px] bg-surface-container-high p-3 text-on-surface shadow-2xl ring-1 ring-outline-variant/55"
       >
         <div class="mb-2 flex items-center justify-between px-2">
-          <span class="text-xs font-extrabold text-on-surface">文章目录</span>
+          <span class="text-xs font-extrabold text-on-surface" data-i18n="widget.toc">文章目录</span>
           <span class="font-mono text-[11px] font-bold text-primary" id="reader-toc-pct">0%</span>
         </div>
         <nav class="max-h-60 space-y-0.5 overflow-y-auto overscroll-contain pr-1">
@@ -421,6 +392,7 @@ const hasToc = tocHeadings.length > 0;
           class="md3-icon-btn h-9 w-9"
           aria-expanded="false"
           aria-label="展开文章目录"
+          data-i18n-label="widget.toc"
           title="文章目录"
         >
           <Icon name="toc" size={18} />
@@ -433,6 +405,7 @@ const hasToc = tocHeadings.length > 0;
           type="button"
           class="md3-icon-btn h-9 w-9"
           aria-label="切换沉浸阅读"
+          data-i18n-label="action.immersive"
           title="沉浸阅读"
         >
           <Icon name="fullscreen" size={18} />
@@ -445,6 +418,7 @@ const hasToc = tocHeadings.length > 0;
           type="button"
           class="md3-icon-btn tonal h-9 w-9"
           aria-label="生成分享海报"
+          data-i18n-label="action.sharePoster"
           title="生成分享海报"
         >
           <Icon name="share" size={17} />
@@ -456,6 +430,7 @@ const hasToc = tocHeadings.length > 0;
         type="button"
         class="md3-icon-btn h-9 w-9"
         aria-label="复制文章链接"
+        data-i18n-label="action.copyLink"
         title="复制文章链接"
       >
         <Icon name="content_copy" size={17} />
@@ -466,6 +441,7 @@ const hasToc = tocHeadings.length > 0;
         type="button"
         class="md3-icon-btn h-9 w-9"
         aria-label="跳转到评论区"
+        data-i18n-label="post.comments"
         title="评论区"
       >
         <Icon name="forum" size={17} />
@@ -609,14 +585,10 @@ const hasToc = tocHeadings.length > 0;
       try {
         await navigator.clipboard.writeText(window.location.href);
         getApi()?.showSnackbar?.('已复制文章链接');
-        const span = btn?.querySelector('span');
-        if (span) {
-          if (!span.dataset.origLabel) span.dataset.origLabel = span.textContent || '复制链接';
-          span.textContent = '已复制 ✓';
+        if (btn) {
+          btn.dataset.copied = '';
           window.clearTimeout(copyLinkTimer);
-          copyLinkTimer = window.setTimeout(() => {
-            if (span.dataset.origLabel) span.textContent = span.dataset.origLabel;
-          }, 1800);
+          copyLinkTimer = window.setTimeout(() => delete btn.dataset.copied, 1800);
         }
       } catch {
         getApi()?.showSnackbar?.('复制失败，请手动复制地址栏链接');

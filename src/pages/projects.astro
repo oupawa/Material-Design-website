@@ -1,7 +1,7 @@
 ---
 import BaseLayout from '../layouts/BaseLayout.astro';
 import Icon from '../components/Icon.astro';
-import ExpressiveShape from '../components/ExpressiveShape.astro';
+import ContentHeader from '../components/ContentHeader.astro';
 import { projectsConfig } from '../config';
 
 const statusStyles: Record<string, string> = {
@@ -13,29 +13,14 @@ const statusStyles: Record<string, string> = {
 
 const items = projectsConfig.items;
 const isSingle = items.length === 1;
-const singleProj = isSingle ? items[0] : null;
 ---
 
 <BaseLayout title={projectsConfig.title} description={projectsConfig.subtitle}>
-  <div class="mx-auto max-w-6xl px-3.5 py-5 sm:px-6 sm:py-8">
-    <header class="md3-card-filled relative mb-5 overflow-hidden p-4 sm:mb-6 sm:p-8">
-      <ExpressiveShape
-        variant="gem"
-        size={146}
-        class="pointer-events-none absolute -right-6 -top-6 text-primary opacity-[0.07]"
-      />
-      <div class="relative z-10 flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <div class="m3e-label-emphasized inline-flex items-center gap-1.5 rounded-full bg-primary-container px-3 py-1 text-xs text-on-primary-container">
-            <Icon name="code" size={14} />
-            <span>Projects</span>
-          </div>
-          <h1 class="m3e-headline-emphasized mt-3 text-on-surface">{projectsConfig.title}</h1>
-          <p class="mt-1 text-sm text-on-surface-variant">{projectsConfig.subtitle}</p>
-        </div>
-        <span class="m3e-count-pill px-3 py-1">共 {items.length} 个项目</span>
-      </div>
-    </header>
+  <div class="fab-safe-frame compact-controls px-3.5 py-5 sm:px-6 sm:py-8" style={`--frame-width: ${isSingle ? '56rem' : '72rem'}`}>
+    <ContentHeader title={projectsConfig.title} label="Projects" icon="code" shape="gem">
+      <Fragment slot="summary">{projectsConfig.subtitle}</Fragment>
+      <span slot="actions" class="m3e-count-pill">共 {items.length} 个项目</span>
+    </ContentHeader>
 
     {items.length === 0 ? (
       <div class="md3-card-filled flex flex-col items-center justify-center px-6 py-12 text-center">
@@ -48,190 +33,62 @@ const singleProj = isSingle ? items[0] : null;
           <span>返回首页</span>
         </a>
       </div>
-    ) : singleProj ? (
-      <div class="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
-        <article class="md3-card-elevated relative min-w-0 overflow-hidden p-5 sm:p-8 lg:col-span-7">
-          <ExpressiveShape
-            variant="soft-burst"
-            size={170}
-            class="pointer-events-none absolute -bottom-10 -right-10 text-primary opacity-[0.06]"
-          />
-          <div class="relative z-10 min-w-0">
-            <div class="flex flex-wrap items-start justify-between gap-3">
-              <div class="flex min-w-0 flex-1 items-center gap-3.5 sm:gap-4">
-                <span class="m3e-icon-badge tone-primary h-12 w-12 sm:h-14 sm:w-14">
-                  <Icon name={singleProj.icon} size={24} />
-                </span>
-                <div class="min-w-0 flex-1">
-                  <h2 class="break-words text-xl font-extrabold tracking-tight text-on-surface sm:text-2xl">{singleProj.name}</h2>
-                  <p class="mt-0.5 break-words text-xs font-semibold text-primary sm:text-sm">{singleProj.tagline}</p>
-                </div>
-              </div>
-              <span class:list={['shrink-0 rounded-full px-3 py-1 text-xs font-bold', statusStyles[singleProj.status] || statusStyles.Active]}>
-                {singleProj.status}
-              </span>
-            </div>
-
-            <p class="mt-5 text-sm leading-relaxed text-on-surface-variant sm:text-[15px]">
-              {singleProj.description}
-            </p>
-
-            <div class="mt-5 flex flex-wrap gap-2">
-              {singleProj.techStack.map((tech) => (
-                <span class="rounded-full bg-surface-container-high px-3 py-1 text-xs font-semibold text-on-surface-variant">
-                  {tech}
-                </span>
-              ))}
-            </div>
-
-            <div class="mt-6 flex flex-wrap items-center gap-2.5">
-              {singleProj.repoUrl && (
-                <a
-                  href={singleProj.repoUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  class="md3-btn md3-btn-filled h-10 px-5 text-xs"
-                >
-                  <Icon name="github" size={16} />
-                  <span>查看源码</span>
-                </a>
-              )}
-              {singleProj.demoUrl && (
-                <a
-                  href={singleProj.demoUrl}
-                  class="md3-btn md3-btn-tonal h-10 px-5 text-xs"
-                >
-                  <Icon name="open_in_new" size={16} />
-                  <span>在线预览</span>
-                </a>
-              )}
-            </div>
-          </div>
-        </article>
-
-        <aside class="min-w-0 lg:col-span-5" aria-label="项目信息">
-          <div class="m3e-section-eyebrow">
-            <span>项目信息</span>
-          </div>
-          <div class="m3e-seg-group">
-            {singleProj.stats && (
-              <div class="m3e-seg-item flex min-h-[64px] items-center gap-3.5 py-3 pl-4 pr-5">
-                <span class="m3e-icon-badge tone-tertiary h-10 w-10">
-                  <Icon name="auto_awesome" size={19} />
-                </span>
-                <div class="min-w-0 flex-1">
-                  <div class="text-sm font-bold text-on-surface">运行指标</div>
-                  <div class="m3e-tabular truncate font-mono text-xs text-on-surface-variant">{singleProj.stats}</div>
-                </div>
-                <span class:list={['shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-bold', statusStyles[singleProj.status] || statusStyles.Active]}>
-                  {singleProj.status}
-                </span>
-              </div>
-            )}
-
-            <div class="m3e-seg-item flex min-h-[64px] items-center gap-3.5 py-3 pl-4 pr-5">
-              <span class="m3e-icon-badge tone-secondary h-10 w-10">
-                <Icon name="code" size={19} />
-              </span>
-              <div class="min-w-0 flex-1">
-                <div class="text-sm font-bold text-on-surface">核心技术栈</div>
-                <div class="truncate text-xs text-on-surface-variant">{singleProj.techStack.join(' · ')}</div>
-              </div>
-              <span class="m3e-count-pill">{singleProj.techStack.length}</span>
-            </div>
-
-            {singleProj.repoUrl && (
-              <a
-                href={singleProj.repoUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                class="m3e-seg-item flex min-h-[64px] items-center gap-3.5 py-3 pl-4 pr-5"
-              >
-                <span class="m3e-icon-badge tone-primary h-10 w-10">
-                  <Icon name="github" size={19} />
-                </span>
-                <div class="min-w-0 flex-1">
-                  <div class="text-sm font-bold text-on-surface">GitHub 开源仓库</div>
-                </div>
-                <Icon name="open_in_new" size={17} class="text-on-surface-variant" />
-              </a>
-            )}
-
-            {singleProj.demoUrl && (
-              <a
-                href={singleProj.demoUrl}
-                class="m3e-seg-item flex min-h-[64px] items-center gap-3.5 py-3 pl-4 pr-5"
-              >
-                <span class="m3e-icon-badge tone-mix-pt h-10 w-10">
-                  <Icon name="globe" size={19} />
-                </span>
-                <div class="min-w-0 flex-1">
-                  <div class="text-sm font-bold text-on-surface">在线预览</div>
-                </div>
-                <Icon name="chevron_right" size={18} class="text-on-surface-variant" />
-              </a>
-            )}
-          </div>
-        </aside>
-      </div>
     ) : (
-      <div class="grid grid-cols-1 gap-5 md:grid-cols-2">
+      <div class:list={['grid gap-5', !isSingle && 'lg:grid-cols-2']}>
         {items.map((proj) => (
-          <article class:list={['flex min-w-0 flex-col p-5 sm:p-6', proj.featured ? 'md3-card-elevated interactive' : 'md3-card-filled interactive']}>
-            <div class="flex items-start justify-between gap-3">
-              <div class="flex min-w-0 flex-1 items-center gap-3.5">
-                <span class="m3e-icon-badge tone-primary h-12 w-12">
-                  <Icon name={proj.icon} size={23} />
-                </span>
-                <div class="min-w-0 flex-1">
-                  <h2 class="truncate text-lg font-extrabold text-on-surface">{proj.name}</h2>
-                  <p class="truncate text-xs font-medium text-primary">{proj.tagline}</p>
-                </div>
-              </div>
-              <span class:list={['shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-bold', statusStyles[proj.status] || statusStyles.Active]}>
-                {proj.status}
+          <article class:list={[
+            'flex min-w-0 flex-col gap-4 p-4 [overflow-wrap:anywhere] sm:gap-5',
+            isSingle ? 'sm:p-8' : 'sm:p-6',
+            isSingle || proj.featured ? 'md3-card-elevated' : 'md3-card-filled',
+          ]}>
+            <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+              <span class="m3e-icon-badge tone-primary h-11 w-11 sm:h-14 sm:w-14">
+                <Icon name={proj.icon} size={24} />
               </span>
-            </div>
-
-            <p class="mt-4 flex-1 text-sm leading-relaxed text-on-surface-variant">{proj.description}</p>
-
-            <div class="mt-4 flex flex-wrap gap-1.5">
-              {proj.techStack.map((tech) => (
-                <span class="rounded-full bg-surface-container-high px-2.5 py-0.5 text-xs font-medium text-on-surface-variant">
-                  {tech}
+              <div class="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2">
+                <h2 class="text-lg font-extrabold tracking-tight text-on-surface sm:text-2xl">{proj.name}</h2>
+                <span class:list={['rounded-full px-3 py-1 text-xs font-bold', statusStyles[proj.status]]}>
+                  {proj.status}
                 </span>
-              ))}
-            </div>
-
-            <div class="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-surface-container px-4 py-2.5">
-              {proj.stats ? (
-                <span class="m3e-tabular font-mono text-xs font-semibold text-on-surface-variant">{proj.stats}</span>
-              ) : (
-                <span class="text-xs font-medium text-on-surface-variant">Open Source</span>
-              )}
-              <div class="flex items-center gap-2">
-                {proj.repoUrl && (
-                  <a
-                    href={proj.repoUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    class="md3-btn md3-btn-outlined h-9 px-4 text-xs"
-                  >
-                    <Icon name="github" size={15} />
-                    <span>源码</span>
-                  </a>
-                )}
-                {proj.demoUrl && (
-                  <a
-                    href={proj.demoUrl}
-                    class="md3-btn md3-btn-tonal h-9 px-4 text-xs"
-                  >
-                    <Icon name="open_in_new" size={15} />
-                    <span>预览</span>
-                  </a>
-                )}
               </div>
             </div>
+            <div class="flex-1">
+              <p class="text-balance text-sm font-bold text-primary">{proj.tagline}</p>
+              <p class="mt-2 text-sm leading-relaxed text-on-surface-variant sm:text-[15px]">{proj.description}</p>
+            </div>
+            {proj.techStack.length > 0 && (
+              <ul class="flex flex-wrap gap-2" aria-label="技术栈">
+                {proj.techStack.map((tech) => (
+                  <li class="rounded-full bg-surface-container-high px-3 py-1 text-xs font-semibold text-on-surface-variant">{tech}</li>
+                ))}
+              </ul>
+            )}
+            {(proj.stats || proj.repoUrl || proj.demoUrl) && (
+              <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+                {proj.stats && (
+                  <span class="m3e-tabular inline-flex items-center gap-2 text-sm font-bold text-on-surface">
+                    <Icon name="auto_awesome" size={18} class="text-tertiary" />
+                    {proj.stats}
+                  </span>
+                )}
+                {(proj.repoUrl || proj.demoUrl) && (
+                  <div class="flex flex-wrap items-center gap-2">
+                    {proj.repoUrl && (
+                      <a href={proj.repoUrl} target="_blank" rel="noopener noreferrer" class="md3-btn md3-btn-filled h-10 px-4 text-xs">
+                        <Icon name="github" size={16} />
+                        <span>查看源码</span>
+                      </a>
+                    )}
+                    {proj.demoUrl && (
+                      <a href={proj.demoUrl} class="md3-btn md3-btn-tonal h-10 px-4 text-xs">
+                        <Icon name="open_in_new" size={16} />
+                        <span>在线预览</span>
+                      </a>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
           </article>
         ))}
       </div>
