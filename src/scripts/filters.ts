@@ -1,3 +1,19 @@
+/** Keep rounded ends in sync even when a browser skips restyling siblings after .hidden changes. */
+export function filterSegments(items: HTMLElement[], matches: (item: HTMLElement) => boolean) {
+  const visible = items.filter((item) => {
+    const show = matches(item);
+    item.classList.toggle('hidden', !show);
+    delete item.dataset.segFirst;
+    delete item.dataset.segLast;
+    return show;
+  });
+  if (visible.length) {
+    visible[0].dataset.segFirst = 'true';
+    visible[visible.length - 1].dataset.segLast = 'true';
+  }
+  return visible.length;
+}
+
 /** Keep server defaults, deep links and programmatic resets in sync with the visual indicator. */
 export function syncChoice(buttons: HTMLButtonElement[], current: HTMLButtonElement | undefined) {
   for (const button of buttons) {

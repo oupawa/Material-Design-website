@@ -901,11 +901,15 @@ test('archive chips keep label, results and keyboard state aligned across links 
   await page.goto(origin + '/archive/');
   const cat = page.locator('[data-filter-cat]').nth(1);
   const tag = page.locator('[data-filter-tag]').nth(1);
+  const categoryCount = await page.locator('[data-filter-cat]').count() - 1;
+  assert.equal(await cat.isVisible(), categoryCount > 1);
+  assert.ok(await tag.isVisible());
   const params = new URLSearchParams({
     category: await cat.getAttribute('data-filter-cat'), tag: await tag.getAttribute('data-filter-tag'),
   });
   await page.goto(origin + '/archive/?' + params);
   await page.waitForSelector('#archive-timeline[data-bound=true]', { state: 'attached' });
+  assert.ok(await cat.isVisible());
   await expectTargets(page, '.filter-chip');
   for (const button of [cat, tag]) {
     assert.equal(await button.getAttribute('aria-pressed'), 'true');
@@ -929,6 +933,129 @@ test('archive chips keep label, results and keyboard state aligned across links 
   assert.equal(await page.locator('.filter-chip[aria-pressed=true][tabindex="0"]').count(), 2);
   assert.equal(await page.locator('#archive-search-input:focus').count(), 1);
   assert.ok(await page.locator('.archive-row:visible').count());
+});
+
+test('short moments keep a full like target beside the author and preserve it across filtering', async t => {
+  const { page } = await site(t, { viewport: phone, hasTouch: true });
+  await page.route('**/api/likes', r => r.fulfill({ json: { persisted: true, count: 7 } }));
+  await page.goto(origin + '/moments/');
+  await expectTargets(page, '.moment-like-btn, [data-mtag]');
+  const card = page.locator('.moment-card[data-tags=""]').first();
+  const like = card.locator('.moment-like-btn');
+  const body = await card.locator('.md3-prose').boundingBox();
+  const button = await like.boundingBox();
+  assert.ok(button.y + button.height <= body.y);
+  await like.tap();
+  await page.waitForFunction(() => document.querySelector('.moment-like-btn[aria-pressed=true] .like-count')?.textContent === '7');
+  const filter = page.locator('[data-mtag]').nth(1);
+  await filter.tap();
+  assert.ok(await card.isHidden());
+  const visible = page.locator('.moment-card:visible');
+  assert.ok(await visible.count());
+  await page.waitForFunction(() => {
+    const top = document.querySelector('.moment-card:not(.hidden)');
+    return top && getComputedStyle(top).borderTopLeftRadius === '18px';
+  });
+  await page.tap('[data-mtag=all]');
+  assert.equal(await like.getAttribute('aria-pressed'), 'true');
+  assert.equal(await like.locator('.like-count').textContent(), '7');
+  await page.waitForFunction(() => {
+    const next = document.querySelector('.moment-card + .moment-card');
+    return next && getComputedStyle(next).borderTopLeftRadius === '4px';
+  });
+});
+
+test('gallery keeps the caption with the photo and returns focus after zooming', async t => {
+  const { page } = await site(t);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto(origin + '/gallery/');
+  const gallery = page.locator('#gallery-grid');
+  const photos = gallery.locator('.gallery-item');
+  const categories = await photos.evaluateAll(items => new Set(items.map(i => i.dataset.category)).size);
+  assert.equal(await page.isVisible('#gallery-cat-filters'), categories > 1);
+  const first = photos.first();
+  const zoom = first.locator('.gallery-trigger');
+  const caption = first.locator('figcaption');
+  if (await photos.count() === 1) {
+    const image = await zoom.boundingBox();
+    assert.ok((await caption.boundingBox()).x >= image.x + image.width - 1);
+  }
+  await zoom.press('Enter');
+  await page.waitForSelector('#gallery-lightbox[data-open=true]');
+  assert.equal(await page.textContent('#lightbox-title'), await first.locator('h2').textContent());
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('#gallery-lightbox[data-open=false]', { state: 'attached' });
+  assert.ok(await zoom.evaluate(el => el === document.activeElement));
+  await page.setViewportSize(phone);
+  const image = await zoom.boundingBox();
+  assert.ok((await caption.boundingBox()).y >= image.y + image.height - 1);
+  await page.click('#gallery-tab-r1999');
+  assert.ok(await gallery.isHidden());
+  assert.ok(await page.isVisible('#r1999-toolbar'));
+  await page.click('#gallery-tab-general');
+  assert.ok(await first.isVisible());
+  assert.ok(await page.isHidden('#r1999-toolbar'));
+});
+
+test('anime summaries keep progress visible, remember phone choices and recover from empty filters', async t => {
+  const { page } = await site(t, { viewport: phone, hasTouch: true });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto(origin + '/anime/');
+  const first = page.locator('.anime-card').first();
+  const toggle = first.locator('.anime-toggle');
+  const panel = first.locator('.anime-details');
+  await toggle.waitFor();
+  await expectTargets(page, '#anime-status-tabs button, .anime-toggle, .anime-card a');
+  assert.equal(await toggle.getAttribute('aria-controls'), await panel.getAttribute('id'));
+  assert.equal(await panel.evaluate(el => el.inert && el.offsetHeight === 0), true);
+  const progress = await first.locator('[role=progressbar]').boundingBox();
+  assert.ok(progress.y < phone.height / 2);
+  await toggle.press('Space');
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
+  assert.ok(await panel.evaluate(el => !el.inert && el.offsetHeight > 0));
+  await page.setViewportSize(desktop);
+  await toggle.waitFor({ state: 'hidden' });
+  assert.equal(await page.locator('.anime-details[inert]').count(), 0);
+  await page.setViewportSize(phone);
+  await toggle.waitFor();
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
+  await toggle.tap();
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+  const empty = page.locator('#anime-status-tabs button').filter({ hasText: '(0)' });
+  if (await empty.count()) {
+    await empty.first().tap();
+    assert.equal(await page.locator('.anime-card:visible').count(), 0);
+    await expectTargets(page, '#anime-reset-status-btn');
+    await page.tap('#anime-reset-status-btn');
+    assert.ok(await first.isVisible());
+    assert.equal(await page.locator('#anime-status-tabs [data-status=all]:focus').count(), 1);
+  }
+});
+
+test('friends separate the exchange panel on desktop and keep the full copy text on phones', async t => {
+  const { page } = await site(t, { hasTouch: true });
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: text => { window.copied = text; } } });
+  });
+  await page.goto(origin + '/friends/');
+  const cards = page.locator('.friend-card:visible');
+  const info = page.locator('#copy-friend-info-btn');
+  const left = await cards.first().boundingBox();
+  assert.ok((await info.boundingBox()).x > left.x + left.width);
+  await page.locator('[data-fcat]').nth(1).tap();
+  assert.equal(Number(await page.textContent('#friends-visible-count')), await cards.count());
+  await page.waitForFunction(() => {
+    const last = Array.from(document.querySelectorAll('.friend-card:not(.hidden)')).at(-1);
+    return last && getComputedStyle(last).borderBottomLeftRadius === '20px';
+  });
+  await page.setViewportSize({ width: 320, height: phone.height });
+  await expectTargets(page, '[data-fcat], #copy-friend-info-btn');
+  const last = await cards.last().boundingBox();
+  assert.ok((await info.boundingBox()).y > last.y + last.height);
+  const snippet = page.locator('main pre');
+  assert.ok(await snippet.evaluate(el => el.scrollWidth <= el.clientWidth));
+  await info.tap();
+  assert.equal(await page.evaluate(() => window.copied), await snippet.textContent());
 });
 
 test('search scope selects and labels the results panel on arrow navigation', async t => {

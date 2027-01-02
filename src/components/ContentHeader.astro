@@ -1,0 +1,41 @@
+---
+import type { ComponentProps } from 'astro/types';
+import ExpressiveShape from './ExpressiveShape.astro';
+import Icon from './Icon.astro';
+
+interface Props {
+  title: string;
+  label: string;
+  icon: string;
+  shape: ComponentProps<typeof ExpressiveShape>['variant'];
+  accent?: 'text-primary' | 'text-secondary' | 'text-tertiary';
+}
+
+const { title, label, icon, shape, accent = 'text-primary' } = Astro.props;
+---
+
+<header class="md3-card-filled relative mb-4 overflow-hidden p-4 sm:mb-6 sm:p-8">
+  <ExpressiveShape
+    variant={shape}
+    size={150}
+    class={`pointer-events-none absolute -right-8 -top-8 opacity-[0.07] ${accent}`}
+  />
+  <div class="relative flex flex-wrap items-center justify-between gap-3 sm:gap-4">
+    <div class="min-w-0">
+      <div class="m3e-label-emphasized hidden items-center gap-1.5 rounded-full bg-primary-container px-3 py-1 text-xs text-on-primary-container sm:inline-flex">
+        <Icon name={icon} size={14} />
+        <span>{label}</span>
+      </div>
+      <h1 class="m3e-headline-emphasized text-on-surface sm:mt-3">{title}</h1>
+      {Astro.slots.has('summary') && (
+        <p class="mt-1 text-xs text-on-surface-variant sm:text-sm"><slot name="summary" /></p>
+      )}
+    </div>
+    <slot name="actions" />
+  </div>
+  {Astro.slots.has('default') && (
+    <div class="relative mt-2 flex min-w-0 flex-col gap-1 sm:mt-4 sm:border-t sm:border-outline-variant/60 sm:pt-3 not-has-[>:not(.hidden)]:hidden">
+      <slot />
+    </div>
+  )}
+</header>
